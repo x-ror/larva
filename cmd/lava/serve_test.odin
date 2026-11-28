@@ -103,6 +103,36 @@ FIXTURES := [?]struct {
 	},
 	// Answered after ORIGIN_SLOW_MS, like /data.
 	{"/slow.js", `document.getElementById('out').textContent = 'script ran ' + document.readyState;`},
+	// The actions DSL's page: a counter a click increments (recording the event order it
+	// saw and, from a 0 ms timer, what a settled loop shows), an input echoed on `change`,
+	// a select whose pick is echoed, a #lazy element a click inserts 80 ms later (only a
+	// waitFor sees it), a fetch a click starts (only a network-idle settle sees its
+	// answer), and a link and a submit button that would navigate.
+	{
+		"/actions",
+		`<!doctype html><body><button id="inc">+</button><p id="count">0</p><p id="order"></p>` +
+		`<p id="settled"></p><input id="name"><p id="echo"></p><p id="typed"></p>` +
+		`<select id="pick"><option value="a">A</option><option value="b">B</option></select><p id="picked"></p>` +
+		`<button id="load">load</button><p id="out">empty</p><input id="ok" type="checkbox"><p id="checked"></p>` +
+		`<a id="away" href="/elsewhere">away</a><a id="frag" href="#top">top</a>` +
+		`<form id="f" action="/submit"><button id="go">go</button></form><script>` +
+		`const $ = (id) => document.getElementById(id); let n = 0; const order = [];` +
+		`for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])` +
+		`$('inc').addEventListener(t, (e) => order.push(t + (e.bubbles ? '' : '!nobubble')));` +
+		`$('inc').addEventListener('click', () => { $('count').textContent = String(++n);` +
+		`$('order').textContent = order.join(','); order.length = 0;` +
+		`setTimeout(() => { $('settled').textContent = String(n); }, 0);` +
+		`setTimeout(() => { if (!$('lazy')) { const d = document.createElement('p'); d.id = 'lazy';` +
+		`d.textContent = 'lazy'; document.body.appendChild(d); } }, 80); });` +
+		`$('name').addEventListener('input', () => { $('typed').textContent = 'input:' + $('name').value; });` +
+		`document.addEventListener('change', (e) => {` +
+		`if (e.target === $('name')) $('echo').textContent = 'changed:' + e.target.value; });` +
+		`$('pick').addEventListener('change', () => { $('picked').textContent = $('pick').value; });` +
+		`$('load').addEventListener('click', () => fetch('/data').then((r) => r.text())` +
+		`.then((t) => { $('out').textContent = t; }));` +
+		`$('ok').addEventListener('change', () => { $('checked').textContent = String($('ok').checked); });` +
+		`</script></body>`,
+	},
 }
 
 // How long the fixture origin sits on /data and /slow.js before answering.
@@ -611,6 +641,246 @@ serve_script_scrolls_to_the_bottom :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.body, `{"pages":4,"items":320,"bottom":true,"grew":true}`)
 }
 
+@(private = "file")
+actions_param :: proc(json: string, extra := "") -> string {
+	return fmt.tprintf("&actions=%s%s", net.percent_encode(json, context.temp_allocator), extra)
+}
+
+// The actions DSL runs after `load`, in order, each on a settled page: a click
+// dispatches pointerdown, mousedown, pointerup, mouseup, click (all bubbling) and its
+// handler's 0 ms timer has run before the next action starts; an XPath selector finds
+// the same button; fill sets the value and fires input then a bubbling change; select
+// picks an option and fires change; eval's return value is the action's result. Every
+// action's result is in HEADER_ACTIONS, and the capture is the document they left.
+@(test)
+serve_runs_actions_after_load :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	r := render(
+		s.server.port,
+		origin.port,
+		"/actions",
+		actions_param(
+			`[{"type":"click","selector":"#inc"},` +
+			`{"type":"eval","script":"return document.getElementById('settled').textContent"},` +
+			`{"type":"click","selector":"xpath=//button[@id='inc']"},` +
+			`{"type":"fill","selector":"#name","text":"hello"},` +
+			`{"type":"type","selector":"#name","text":" world"},` +
+			`{"type":"select","selector":"#pick","value":"b"},` +
+			`{"type":"scroll","y":300},{"type":"scroll","selector":"#away"},{"type":"wait","ms":10},` +
+			`{"type":"click","selector":"#frag"},{"type":"click","selector":"#ok"},` +
+			`{"type":"eval","script":"return {count: document.getElementById('count').textContent}"}]`,
+		),
+	)
+	defer reply_destroy(&r)
+	testing.expectf(t, r.status == 200, "want 200: %s", describe(r))
+	testing.expect_value(t, element_text(r.body, "count"), "2")
+	testing.expect_value(t, element_text(r.body, "order"), "pointerdown,mousedown,pointerup,mouseup,click")
+	testing.expect_value(t, element_text(r.body, "settled"), "2")
+	testing.expect_value(t, element_text(r.body, "typed"), "input:hello world")
+	testing.expect_value(t, element_text(r.body, "echo"), "changed:hello world")
+	testing.expect_value(t, element_text(r.body, "picked"), "b")
+	testing.expect_value(t, element_text(r.body, "checked"), "true")
+	testing.expect_value(
+		t,
+		reply_header(r, adapters.HEADER_ACTIONS),
+		`[{"type":"click","ok":true},{"type":"eval","ok":true,"value":"1"},{"type":"click","ok":true},` +
+		`{"type":"fill","ok":true},{"type":"type","ok":true},{"type":"select","ok":true},` +
+		`{"type":"scroll","ok":true},{"type":"scroll","ok":true},{"type":"wait","ok":true},` +
+		`{"type":"click","ok":true},{"type":"click","ok":true},{"type":"eval","ok":true,"value":{"count":"2"}}]`,
+	)
+
+	// A feed taller than the viewport scrolls: to a y, then to an element further down.
+	scrolled := render(
+		s.server.port,
+		origin.port,
+		"/feed",
+		actions_param(
+			`[{"type":"scroll","y":300},{"type":"eval","script":"return scrollY"},` +
+			`{"type":"scroll","selector":"xpath=(//div[@class='item'])[40]"},{"type":"eval","script":"return scrollY > 300"}]`,
+		),
+	)
+	defer reply_destroy(&scrolled)
+	testing.expect_value(
+		t,
+		reply_header(scrolled, adapters.HEADER_ACTIONS),
+		`[{"type":"scroll","ok":true},{"type":"eval","ok":true,"value":300},` +
+		`{"type":"scroll","ok":true},{"type":"eval","ok":true,"value":true}]`,
+	)
+}
+
+// waitFor polls past the settle for an element a click's 80 ms timer inserts, which the
+// capture then holds; one that never appears fails the request with action_failed once
+// its own timeout passes — not the request's. With wait=networkidle each action settles
+// until the network is quiet, so the fetch a click starts has rendered before the next
+// action reads it.
+@(test)
+serve_actions_wait_for_elements_and_network :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+	lazy := render(
+		port,
+		origin.port,
+		"/actions",
+		actions_param(`[{"type":"click","selector":"#inc"},{"type":"waitFor","selector":"#lazy","timeout":3000}]`),
+	)
+	defer reply_destroy(&lazy)
+	testing.expectf(t, lazy.status == 200, "want 200: %s", describe(lazy))
+	testing.expectf(
+		t,
+		strings.contains(lazy.body, `<p id="lazy">lazy</p>`),
+		"the awaited element is missing: %s",
+		lazy.body,
+	)
+
+	never := render(
+		port,
+		origin.port,
+		"/actions",
+		actions_param(`[{"type":"waitFor","selector":"#never","timeout":100}]`, "&timeout=20000"),
+	)
+	defer reply_destroy(&never)
+	testing.expectf(
+		t,
+		never.status == 500 && reply_header(never, adapters.HEADER_ERROR) == "action_failed",
+		"want action_failed: %s",
+		describe(never),
+	)
+	testing.expectf(
+		t,
+		strings.contains(
+			reply_header(never, adapters.HEADER_ACTIONS),
+			`"ok":false,"error":"no element matched #never within 100 ms"`,
+		),
+		"the failed action's result: %q",
+		reply_header(never, adapters.HEADER_ACTIONS),
+	)
+	testing.expectf(t, never.elapsed < 5 * time.Second, "a 100 ms waitFor took %v", never.elapsed)
+
+	fetched := render(
+		port,
+		origin.port,
+		"/actions",
+		actions_param(
+			`[{"type":"click","selector":"#load"},{"type":"eval","script":"return document.getElementById('out').textContent"}]`,
+			"&wait=networkidle&idle_ms=50",
+		),
+	)
+	defer reply_destroy(&fetched)
+	testing.expectf(t, fetched.status == 200, "want 200: %s", describe(fetched))
+	testing.expect_value(
+		t,
+		reply_header(fetched, adapters.HEADER_ACTIONS),
+		`[{"type":"click","ok":true},{"type":"eval","ok":true,"value":"data-from-fetch"}]`,
+	)
+}
+
+// An action that fails stops the list and fails the request — action_failed, with the
+// results so far — and a click that would navigate (a link, a form's submit button) is
+// `unsupported`, so the caller takes the page to Chrome. A malformed list is
+// actions_invalid before any navigation; an action type this stage lacks is unsupported.
+@(test)
+serve_reports_failed_actions :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+	cases := [?]struct {
+		actions, code: string,
+		status:        int,
+		result:        string,
+	} {
+		{
+			`[{"type":"click","selector":"#inc"},{"type":"click","selector":"#missing"},` +
+			`{"type":"click","selector":"#inc"}]`,
+			"action_failed",
+			500,
+			`[{"type":"click","ok":true},{"type":"click","ok":false,"error":"no element matched #missing"}]`,
+		},
+		{
+			`[{"type":"click","selector":"#away"}]`,
+			"unsupported",
+			501,
+			`[{"type":"click","ok":false,"error":"navigation is not supported: the click follows a link to http://`,
+		},
+		{
+			`[{"type":"click","selector":"#go"}]`,
+			"unsupported",
+			501,
+			`[{"type":"click","ok":false,"error":"navigation is not supported: the click submits a form"}]`,
+		},
+		{
+			`[{"type":"eval","script":"throw new TypeError('boom')"}]`,
+			"action_failed",
+			500,
+			`[{"type":"eval","ok":false,"error":"TypeError: boom"}]`,
+		},
+		{`[{"type":"select","selector":"#pick","value":"zz"}]`, "action_failed", 500, `"error":"no option with value zz"`},
+		{`[{"type":"click","selector":"[["}]`, "action_failed", 500, `"error":"SyntaxError`},
+		{`{"type":"click"}`, "actions_invalid", 400, ""},
+		{`[{"type":"click"}]`, "actions_invalid", 400, ""},
+		{`[{"type":"wait","ms":-1}]`, "actions_invalid", 400, ""},
+		{`[{"type":"click","selector":"#inc","extra":1}]`, "actions_invalid", 400, ""},
+		{`[{"type":"scroll"}]`, "actions_invalid", 400, ""},
+		{`[{"type":"click",`, "actions_invalid", 400, ""},
+		{`[{"type":"hover","selector":"#inc"}]`, "unsupported", 501, ""},
+	}
+	for c in cases {
+		r := render(port, origin.port, "/actions", actions_param(c.actions))
+		defer reply_destroy(&r)
+		header := reply_header(r, adapters.HEADER_ACTIONS)
+		testing.expectf(
+			t,
+			r.status == c.status &&
+			reply_header(r, adapters.HEADER_ERROR) == c.code &&
+			(c.result == "" ? header == "" : strings.contains(header, c.result)),
+			"%s: want %d %s with %q: %s, actions %q",
+			c.actions,
+			c.status,
+			c.code,
+			c.result,
+			describe(r),
+			header,
+		)
+	}
+}
+
 // The hard timeout covers the whole request: a page that never reaches `load` is
 // answered kill_timeout once it passes, not later.
 @(test)
@@ -1006,6 +1276,17 @@ serve_allocations_pair_through_its_allocator :: proc(t: ^testing.T) {
 		{"/a", "&cookies=__Host-x%3D1", 400},
 		// The proxy is parsed, cloned into the transfer and freed with both.
 		{"/a", "&proxy=http%3A%2F%2Fu%3Ap%40127.0.0.1%3A1", 502},
+		// The actions' results, and a failed action's message, are the job's until the
+		// answer is written; a timeout in the middle of the list leaves none.
+		{
+			"/actions",
+			actions_param(`[{"type":"click","selector":"#inc"},{"type":"eval","script":"return 'x'.repeat(64)"}]`),
+			200,
+		},
+		{"/actions", actions_param(`[{"type":"click","selector":"#missing"}]`), 500},
+		{"/actions", actions_param(`[{"type":"click","selector":"#away"}]`), 501},
+		{"/actions", actions_param(`[{"type":"wait","ms":5000}]`, "&timeout=200"), 504},
+		{"/actions", actions_param(`[{"type":"click","selector":"#inc","x":[1,{"y":2}]}]`), 400},
 	}
 	for e in ends {
 		r := render(port, origin.port, e.path, e.extra)

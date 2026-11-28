@@ -601,6 +601,7 @@ on_navigated :: proc(resp: http.Response, user_data: rawptr) {
 	job.crawl = {
 		document      = text,
 		url           = c.final_url,
+		actions       = c.req.actions,
 		selector      = c.req.selector,
 		script        = c.req.script,
 		script_result = c.req.script_result,
@@ -667,7 +668,12 @@ on_render_done :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 	switch crawl.outcome {
 	case .Ok:
 		content_type := crawl.script_result ? "application/json" : "text/html; charset=utf-8"
-		conn_respond(c, .None, content_type, crawl.body, job.rendered)
+		conn_respond(c, .None, content_type, crawl.body, job.rendered, crawl.actions_result)
+	// A failed action's results go with the error: the last entry says what failed.
+	case .Action_Failed:
+		conn_fail(c, .Action_Failed, crawl.message, job.rendered, crawl.actions_result)
+	case .Action_Unsupported:
+		conn_fail(c, .Unsupported, crawl.message, job.rendered, crawl.actions_result)
 	case .Timeout:
 		conn_fail(c, .Kill_Timeout, crawl.message, job.rendered)
 	case .Selector_Invalid:
@@ -704,6 +710,7 @@ render_job_free :: proc(s: ^Server, job: ^Render_Job) {
 	delete(job.document)
 	delete(job.crawl.body)
 	delete(job.crawl.message)
+	delete(job.crawl.actions_result)
 	delete(job.message)
 	free(job)
 }
@@ -711,14 +718,14 @@ render_job_free :: proc(s: ^Server, job: ^Render_Job) {
 // conn_fail answers with an error code; `rendered` is when the page ended, zero when it
 // never ran.
 @(private = "file")
-conn_fail :: proc(c: ^Conn, code: Error_Code, message: string, rendered := time.Tick{}) {
+conn_fail :: proc(c: ^Conn, code: Error_Code, message: string, rendered := time.Tick{}, actions := "") {
 	body := fmt.tprintf("%s: %s\n", ERROR_NAME[code], message)
-	conn_respond(c, code, "text/plain; charset=utf-8", body, rendered)
+	conn_respond(c, code, "text/plain; charset=utf-8", body, rendered, actions)
 }
 
 // conn_respond queues the whole response and starts writing it.
 @(private = "file")
-conn_respond :: proc(c: ^Conn, code: Error_Code, content_type, body: string, rendered: time.Tick) {
+conn_respond :: proc(c: ^Conn, code: Error_Code, content_type, body: string, rendered: time.Tick, actions := "") {
 	s := c.s
 	b := strings.builder_make(0, 512 + len(body), s.allocator)
 	status := ERROR_STATUS[code]
@@ -735,6 +742,12 @@ conn_respond :: proc(c: ^Conn, code: Error_Code, content_type, body: string, ren
 
 	if c.status != 0 {
 		fmt.sbprintf(&b, "%s: %d\r\n", HEADER_STATUS, c.status)
+	}
+
+	// ASCII by construction (page_crawl_actions.odin escapes it), checked all the same:
+	// an eval's value is the page's to choose.
+	if actions != "" && header_safe(actions) {
+		fmt.sbprintf(&b, "%s: %s\r\n", HEADER_ACTIONS, actions)
 	}
 
 	// write_json takes the jar's lock: a page of the same session still running stores
