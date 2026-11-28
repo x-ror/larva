@@ -612,7 +612,7 @@ script_prepare_module :: proc(dom: ^Dom_Page, node: html.Node, src: string, has_
 		// Its imports start fetching now, as HTML's "fetch the descendants" does at
 		// preparation; on a page with no URL to fetch from they are read at the run.
 		if s.document_url != "" {
-			job.imports = module_scan(dom.page, job.source, s.document_url)
+			job.imports = module_scan(dom.page, job.source, module_document_url(s, context.temp_allocator))
 		}
 	}
 

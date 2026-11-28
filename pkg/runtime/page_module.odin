@@ -126,18 +126,20 @@ page_run_module_script :: proc(page: ^Page, source, url, name: string) -> (ok: b
 }
 
 // module_document_url is the URL an inline module's specifiers resolve against: the
-// document's http(s) URL, else its `file:` URL, or about:blank for a page with neither,
-// where only absolute specifiers resolve.
+// document's `file:` URL when it has a file — as a classic script's relative `src` is
+// read from disk on such a page even when `--origin` gives it an http(s) URL — else its
+// http(s) URL, or about:blank for a page with neither, where only absolute specifiers
+// resolve.
 module_document_url :: proc(s: ^Page_Scripts, allocator: runtime.Allocator) -> string {
+	if s.document_path != "" {
+		return module_file_url(s.document_path, allocator)
+	}
+
 	if s.document_url != "" {
 		return s.document_url
 	}
 
-	if s.document_path == "" {
-		return "about:blank"
-	}
-
-	return module_file_url(s.document_path, allocator)
+	return "about:blank"
 }
 
 // module_file_url is the `file:` URL of the file at `path`, made absolute (a `lava page`
