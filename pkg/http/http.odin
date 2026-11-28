@@ -72,6 +72,11 @@ Error :: enum {
 	// The proxy failed: it could not be resolved or reached, refused the CONNECT tunnel
 	// (any non-2xx), or answered an absolute-form request with 407.
 	Proxy,
+	// An HTTP/2 failure: the server reset the stream (RST_STREAM) or refused it, ended the
+	// connection with an error GOAWAY, or broke the protocol (a malformed frame or
+	// response, which nghttp2 answers with a reset or GOAWAY of its own). Chrome reports
+	// these as its ERR_HTTP2_* errors.
+	HTTP2,
 }
 
 // Response owns every string and buffer in it, in the allocator the request ran with.

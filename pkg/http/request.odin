@@ -136,6 +136,46 @@ build_request :: proc(
 	out^ = sb.buf
 }
 
+// h2_request_headers appends the regular fields of an HTTP/2 request to `fields`,
+// after its pseudo-fields: build_request's defaults and rules in build_request's order,
+// less what HTTP/2 does not carry. Host becomes :authority (h2_submit); Connection and
+// the other connection-specific fields RFC 9113 §8.2.2 forbids are dropped, the default
+// `Connection: close` and a caller's alike, as Chrome drops them. Views, not copies:
+// `fields` must not outlive the arguments.
+@(private)
+h2_request_headers :: proc(
+	fields: ^[dynamic]Header,
+	method: string,
+	url: Url,
+	headers: []Header,
+	body: []byte,
+	cookie: string,
+) {
+	for &d in DEFAULT_HEADERS {
+		if !has_header(headers, d.name) && !is_connection_specific(d.name) {
+			append(fields, d)
+		}
+	}
+
+	if !has_header(headers, "Accept-Encoding") {
+		append(fields, Header{"Accept-Encoding", accept_encoding(url)})
+	}
+
+	if cookie != "" && !has_header(headers, "Cookie") {
+		append(fields, Header{"Cookie", cookie})
+	}
+
+	if (len(body) > 0 || method_has_body(method)) && !has_header(headers, "Content-Length") {
+		append(fields, Header{"Content-Length", length_text(len(body))})
+	}
+
+	for &h in headers {
+		if !is_connection_specific(h.name) && !ascii_equal_fold(h.name, "Host") {
+			append(fields, h)
+		}
+	}
+}
+
 // drop_headers removes every header named in `names`, freeing its strings and keeping
 // the list's allocation, so it is freed with the size it was made with.
 @(private)
@@ -193,6 +233,27 @@ has_header :: proc(headers: []Header, name: string) -> bool {
 	}
 
 	return false
+}
+
+// RFC 9113 §8.2.2's connection-specific fields, which an HTTP/2 request must not carry.
+// TE is among them unless it is `trailers`, which this client never sends.
+@(private = "file")
+is_connection_specific :: proc(name: string) -> bool {
+	for n in ([]string{"Connection", "Keep-Alive", "Proxy-Connection", "Transfer-Encoding", "Upgrade", "TE"}) {
+		if ascii_equal_fold(name, n) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// length_text formats a Content-Length in the temp allocator.
+@(private = "file")
+length_text :: proc(n: int) -> string {
+	sb := strings.builder_make(context.temp_allocator)
+	strings.write_int(&sb, n)
+	return strings.to_string(sb)
 }
 
 @(private = "file")
