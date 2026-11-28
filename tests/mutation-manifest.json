@@ -4356,10 +4356,19 @@
       "name": "dom-script-defer.page dies when the deferred scripts are not run before DOMContentLoaded",
       "why": "Chrome runs defer scripts after the interactive readystatechange and before DOMContentLoaded; skipping them drops their effects and their load events.",
       "source": "pkg/runtime/page_html.odin",
-      "find": "\tscripts_run_deferred(page)\n",
+      "find": "\t\tif !scripts_run_deferred(page) {\n\t\t\treturn page_dom_live(page)\n\t\t}\n",
       "replace": "",
       "gate": "make:test-dom",
       "expect_detail": "FAIL dom-script-defer.page"
+    },
+    {
+      "name": "page_network_scripts_run_in_document_order dies when a network src is not fetched",
+      "why": "Without the fetch every http(s) script on a page with a URL fails with `error`, so `lava serve` renders real sites without their external scripts.",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "\t\t\tscript_fetch_start(dom, &job, absolute)\n",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.page_network_scripts_run_in_document_order",
+      "expect_detail": "the page saw"
     },
     {
       "name": "dom-script-write.page dies when document.write does not parse its text before returning",
@@ -4423,6 +4432,24 @@
       "replace": "",
       "gate": "odin:cmd/lava:main.serve_waits_for_network_idle",
       "expect_detail": "the fetch and XHR renders are missing"
+    },
+    {
+      "name": "serve_network_idle_waits_for_script_fetches dies when a script fetch does not count as in flight",
+      "why": "A network-idle wait blind to `<script src>` fetches closes its quiet window while a script inserted at load is still in flight, and the capture lacks what that script renders.",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "\tpage_net_begin(page.state)\n",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.serve_network_idle_waits_for_script_fetches",
+      "expect_detail": "captured before the script inserted at load ran"
+    },
+    {
+      "name": "serve_network_idle_waits_for_script_fetches dies when an async script in flight does not delay load",
+      "why": "Chrome delays `load` for an async script still being fetched; firing it at DOMContentLoaded under a network-idle wait runs the script after `load`, against a `complete` document.",
+      "source": "pkg/runtime/page_crawl.odin",
+      "find": " || scripts_fetching(page)) {",
+      "replace": ") {",
+      "gate": "odin:cmd/lava:main.serve_network_idle_waits_for_script_fetches",
+      "expect_detail": "the async script did not delay load"
     },
     {
       "name": "serve_runs_the_custom_script dies when a throw in the script does not reject the job",

@@ -21,16 +21,18 @@ import eventloop "lava:pkg/runtime/eventloop"
 // The wait order is #15's production order, cut to what this stage has:
 //   load → network idle (when asked) → selector wait → custom script → capture.
 // `load` is the HTML loader's (page_html.odin). Without a network-idle wait it fires once
-// the loop has idled after DOMContentLoaded, so a page whose loop never idles before then
-// (a setInterval started at parse time) never reaches it and ends at its deadline: kept
-// as it was, because callers of `wait=load` rely on timers and fetches the document
-// starts while parsing having run by the capture. With a network-idle wait (#13), load
-// fires at the first tick after DOMContentLoaded that finds nothing ready to run — timers
-// due later and requests still in flight do not hold it — and the wait after it is what
-// lets the page settle: it ends once no more than Crawl_Job.idle_inflight network
-// requests (page_net.odin: fetch and XMLHttpRequest) have been in flight for idle_ms,
-// whatever timers keep running. The actions DSL, the fixed body wait and capture of
-// cookies or network bodies are later work (#15).
+// the loop has idled after DOMContentLoaded — the page's script fetches are on that loop,
+// so it waits for them — so a page whose loop never idles before then (a setInterval
+// started at parse time) never reaches it and ends at its deadline: kept as it was,
+// because callers of `wait=load` rely on timers and fetches the document starts while
+// parsing having run by the capture. With a network-idle wait (#13), load fires at the
+// first tick after DOMContentLoaded that finds nothing ready to run and no async or
+// inserted script pending — as Chrome's does, those delay `load` — while timers due later
+// and fetch/XHR requests still in flight do not hold it; the wait after it is what lets
+// the page settle: it ends once no more than Crawl_Job.idle_inflight network requests
+// (page_net.odin: fetch, XMLHttpRequest and `<script src>`) have been in flight for
+// idle_ms, whatever timers keep running. The actions DSL, the fixed body wait and capture
+// of cookies or network bodies are later work (#15).
 
 // Crawl_Outcome is how the driver ended a crawl job. `.None` means it did not: the
 // page's Result says why (a limit kill, a cancel, a failed install or parse).
@@ -175,9 +177,10 @@ crawl_start :: proc(page: ^Page, data: rawptr) -> bool {
 		return false
 	}
 
-	// No document path: a `src` is never read from the server's disk, so every external
-	// script fails its fetch (its `error` event), as page_script.odin does for "".
-	return html_page_begin(page, job.document, job.url, "")
+	// No document path: a `src` is never read from the server's disk. It is resolved
+	// against the document's URL and fetched over the network on the page's loop
+	// (page_script.odin), which the Loading phase ticks until it idles.
+	return html_page_begin(page, job.document, job.url, "", job.url)
 }
 
 // crawl_tick is one round of the job: one page tick, then as many steps of the wait order
@@ -211,8 +214,9 @@ crawl_tick :: proc(page: ^Page, data: rawptr) -> (alive: bool, did_work: bool) {
 			// A tick that ran something may have left more for the next one. A
 			// network-idle wait does not need the loop idle, only nothing ready now and
 			// DOMContentLoaded behind it — a script still being fetched holds the
-			// parse, and so `load` (see the header).
-			if ticked && (did_work || !job.network_idle || !crawl_content_loaded(page)) {
+			// parse, and so `load` (see the header) — and no async or inserted script
+			// still being fetched, which delays `load` as in Chrome.
+			if ticked && (did_work || !job.network_idle || !crawl_content_loaded(page) || scripts_fetching(page)) {
 				return true, did_work
 			}
 

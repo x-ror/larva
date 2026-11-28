@@ -50,6 +50,14 @@ FIXTURES := [?]struct {
 	},
 	// `load` waits 300 ms for a timer: a request that is in flight for a while.
 	{"/slow", `<!doctype html><script>setTimeout(() => { document.body.id = 'slow-done'; }, 300)</script>`},
+	// The DOM write comes from a parser-blocking script fetched from this origin; the
+	// inline script after it sees its effect, so the parser waited for it.
+	{
+		"/ext",
+		`<!doctype html><body><p id="x">static</p><script src="ext.js"></script>` +
+		`<script>document.body.setAttribute('data-after', document.getElementById('x').textContent);</script></body>`,
+	},
+	{"/ext.js", `document.getElementById('x').textContent = 'external ran';`},
 	// An SPA: `load` starts a fetch, whose answer starts an XMLHttpRequest, each rendering
 	// what it got. A capture at load has neither; a network-idle wait has both.
 	{
@@ -67,9 +75,24 @@ FIXTURES := [?]struct {
 	{"/more", "more-from-xhr"},
 	// Never network-idle: a request is always in flight.
 	{"/poll", `<!doctype html><script>setInterval(() => fetch('/data'), 40)</script>`},
+	// An async script slower than the page: it delays `load`, so it runs `interactive`.
+	{
+		"/async-script",
+		`<!doctype html><body><p id="out">empty</p><script async src="slow.js"></script>` +
+		`<script>setInterval(() => {}, 20)</script></body>`,
+	},
+	// A script inserted at `load`: only its fetch, in flight, holds a network-idle wait.
+	{
+		"/late-script",
+		`<!doctype html><body><p id="out">empty</p><script>setInterval(() => {}, 20);` +
+		`addEventListener('load', () => { const s = document.createElement('script'); s.src = 'slow.js';` +
+		`document.body.appendChild(s); });</script></body>`,
+	},
+	// Answered after ORIGIN_SLOW_MS, like /data.
+	{"/slow.js", `document.getElementById('out').textContent = 'script ran ' + document.readyState;`},
 }
 
-// How long the fixture origin sits on /data before answering.
+// How long the fixture origin sits on /data and /slow.js before answering.
 @(private = "file")
 ORIGIN_SLOW_MS :: 150
 
@@ -160,7 +183,7 @@ origin_serve :: proc(o: ^Origin) {
 				target[len("/go"):],
 			)
 		} else {
-			if target == "/data" {
+			if target == "/data" || target == "/slow.js" {
 				time.sleep(ORIGIN_SLOW_MS * time.Millisecond)
 			}
 
@@ -354,6 +377,35 @@ serve_renders_the_document_after_load :: proc(t: ^testing.T) {
 	defer reply_destroy(&missing)
 	testing.expectf(t, missing.status == 200, "a 404 page is still a page: %s", describe(missing))
 	testing.expect_value(t, reply_header(missing, adapters.HEADER_STATUS), "404")
+}
+
+// A page's external script is fetched from its origin over the network on the worker's
+// loop (pkg/runtime/page_script.odin), with the parser paused until it has run.
+@(test)
+serve_runs_external_scripts_from_the_origin :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	r := render(s.server.port, origin.port, "/ext")
+	defer reply_destroy(&r)
+	testing.expectf(t, r.status == 200, "want 200: %s", describe(r))
+	testing.expectf(
+		t,
+		strings.contains(r.body, `<body data-after="external ran"><p id="x">external ran</p>`),
+		"the external script did not run before the parser went on: %s",
+		r.body,
+	)
 }
 
 // A selector wait runs past `load`: the element the load listener's timer inserts is in
@@ -589,6 +641,48 @@ serve_waits_for_network_idle :: proc(t: ^testing.T) {
 		strings.contains(busy.body, "network did not go idle"),
 		"want kill_timeout for a network that never idles: %s",
 		describe(busy),
+	)
+}
+
+// A `<script src>` fetched over the network counts toward a network-idle wait (#13) as a
+// fetch does: one inserted at `load`, behind a timer that keeps the loop alive, is still
+// in flight when the quiet window (50 ms, shorter than ORIGIN_SLOW_MS) would close, and
+// the wait sits it out. An async script still being fetched at DOMContentLoaded delays
+// `load` itself, as in Chrome, so it runs while the document is `interactive`.
+@(test)
+serve_network_idle_waits_for_script_fetches :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+
+	late := render(port, origin.port, "/late-script", "&wait=networkidle&idle_ms=50")
+	defer reply_destroy(&late)
+	testing.expectf(
+		t,
+		late.status == 200 && strings.contains(late.body, `<p id="out">script ran complete</p>`),
+		"wait=networkidle captured before the script inserted at load ran: %s",
+		describe(late),
+	)
+
+	early := render(port, origin.port, "/async-script", "&wait=networkidle&idle_ms=50")
+	defer reply_destroy(&early)
+	testing.expectf(
+		t,
+		early.status == 200 && strings.contains(early.body, `<p id="out">script ran interactive</p>`),
+		"wait=networkidle: the async script did not delay load: %s",
+		describe(early),
 	)
 }
 
