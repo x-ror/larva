@@ -34,11 +34,12 @@ import eventloop "lava:pkg/runtime/eventloop"
 //     file's path and read from disk at once;
 //   - a page with an http(s) URL (`lava serve`'s documents, `lava page --origin=<url>`):
 //     a `src` that names no local file is resolved against that URL (http.resolve) and
-//     fetched over pkg/http on the page's own loop, with the page's cookie jar and a
-//     script request's headers (script_fetch_start). The fetch is asynchronous: the job
-//     waits, not ready, until it completes (script_fetch_done) — a parser-blocking one
-//     as the pending parsing-blocking script, with the parser paused (page_html.odin
-//     html_page_continue) while the loop goes on with the page's other tasks;
+//     fetched over pkg/http on the page's own loop, with the page's cookie jar, its proxy
+//     (Runtime_State.proxy) and a script request's headers (script_fetch_start). The
+//     fetch is asynchronous: the job waits, not ready, until it completes
+//     (script_fetch_done) — a parser-blocking one as the pending parsing-blocking script,
+//     with the parser paused (page_html.odin html_page_continue) while the loop goes on
+//     with the page's other tasks;
 //   - anything else (data:, blob:, another scheme, a page with neither) fails: the
 //     element gets `error`, as an unreachable URL would in Chrome. So does a non-2xx
 //     answer or a network error.
@@ -841,8 +842,9 @@ url_scheme_end :: proc(url: string) -> int {
 
 // script_fetch_start starts the network fetch of `url` for `job` on the page's loop:
 // a GET with the page's cookie jar (Cookie sent, Set-Cookie stored, redirects
-// included), the profile's User-Agent and Accept (pkg/http's defaults), and what a
-// classic `<script src>` without `crossorigin` sends besides. On success the job holds
+// included) through the page's proxy (Runtime_State.proxy), the profile's User-Agent
+// and Accept (pkg/http's defaults), and what a classic `<script src>` without
+// `crossorigin` sends besides. On success the job holds
 // the fetch and is not ready; otherwise it stays failed (no loop, the page's script
 // bytes spent, a request pkg/http refuses).
 //
@@ -886,6 +888,9 @@ script_fetch_start :: proc(dom: ^Dom_Page, job: ^Script_Job, url: string) {
 		headers        = headers[:],
 		max_body_bytes = min(SCRIPT_MAX_BYTES, budget),
 		cookie_jar     = page.state.cookie_jar,
+		// A `lava serve` request's proxy (page_crawl.odin) takes the page's scripts as it
+		// takes its document and its fetch()/XHR; pkg/http clones it into the transfer.
+		proxy          = page.state.proxy,
 	}
 
 	// The heap, not the page's allocator: pkg/http may decode a body on a pool worker

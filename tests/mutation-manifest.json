@@ -4795,6 +4795,24 @@
       "replace": "",
       "gate": "make:test-dom",
       "expect_detail": "FAIL dom-reflect-elements.page"
+    },
+    {
+      "name": "serve_sessions_share_cookies_across_requests dies when the page keeps its own jar",
+      "why": "Without the session's jar on the crawl job, the page's fetch, XHR and document.cookie use a jar of their own: a cookie the page sets is lost to the session's next request, and seed and navigation cookies are invisible to document.cookie.",
+      "source": "pkg/adapters/serve.odin",
+      "find": "\t\tcookie_jar    = &c.session.jar,\n",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.serve_sessions_share_cookies_across_requests",
+      "expect_detail": "captured cookies"
+    },
+    {
+      "name": "serve_routes_through_a_proxy dies when a page's <script src> fetch ignores the request's proxy",
+      "why": "Without the page's proxy on the script request, an external script goes direct to the target (port 1, nothing listening) and fails: the session's proxy would cover the document and fetch()/XHR but leak every <script src> past it.",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "\t\tproxy          = page.state.proxy,\n",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.serve_routes_through_a_proxy",
+      "expect_detail": "proxied script"
     }
   ]
 }
