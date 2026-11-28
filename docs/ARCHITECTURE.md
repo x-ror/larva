@@ -390,14 +390,16 @@ pseudo-header order — comes from the client profile's `h2` section, recorded f
 `pkg/http/h2_fingerprint_test.odin`. One stream per connection: the connection closes
 with the transfer, and a stream the server refuses fails rather than being retried.
 
-The runtime's `fetch()` still has its own transport and chunked decoder, bound to JS
-callbacks, and speaks HTTP/1.1 alone: it offers only http/1.1 by ALPN, without ALPS, so
-its ClientHello is the one place Larva's is not Chrome's. Moving it onto `pkg/http` is
-stage-2 work.
+A page's `fetch()` and `XMLHttpRequest` run on this transfer too
+(`pkg/runtime/fetch.odin`, #8), one exchange per call with `Redirect_Mode.Manual`, so
+`fetch.js` keeps the redirect modes and the per-credentials-mode cookies. Every request
+carries its destination's header set from the profile (`profile.Request_Headers`,
+recorded from Chrome 158 in `tests/headers` by `scripts/record-request-headers.mjs`,
+compared by `pkg/http/request_headers_test.odin`): the field order, the client hints,
+and Sec-Fetch-Site/Referer/Origin computed from `Request.initiator` on every hop.
 
 `pkg/tls` holds the TLS client bindings that used to live in `pkg/runtime/tls.odin`, so
-the client and the runtime's `fetch()` share one set without the
-client importing the runtime. Since #6 they bind BoringSSL, built static from a pinned
+the client has one set without importing the runtime. Since #6 they bind BoringSSL, built static from a pinned
 commit, and configure the ClientHello from the client profile's `tls` section
 (`pkg/profile`), ALPN h2,http/1.1 and ALPS included, so a JA3/JA4 capture of Larva
 reads as Chrome 158's; `pkg/tls/fingerprint_test.odin` compares it with Chrome's

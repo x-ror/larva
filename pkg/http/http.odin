@@ -17,7 +17,7 @@ DEFAULT_USER_AGENT :: profile.DEFAULT_USER_AGENT
 // A page larger than this is refused rather than buffered: the server picks the size,
 // and the timeout alone does not bound memory on a fast link.
 DEFAULT_MAX_BODY_BYTES :: 64 * 1024 * 1024
-// Status line and headers together. The same bound the runtime's fetch uses.
+// Status line and headers together.
 MAX_HEAD_BYTES :: 64 * 1024
 
 // A set of ASCII bytes, tested with `b in set`; any byte >= 128 is simply not in it.

@@ -9,7 +9,7 @@ package larva_http
 // `remaining` from overflowing. Leading zeros do not count, but do count as line bytes.
 @(private = "file")
 MAX_SIZE_DIGITS :: 15
-// One size line with its extensions — the same bound the runtime's fetch uses. Without
+// One size line with its extensions — the bound the runtime's own fetch used. Without
 // it, `0000…` or `5;aaaa…` would grow nothing in the body and never hit max_body.
 @(private = "file")
 MAX_CHUNK_LINE :: 16 * 1024
