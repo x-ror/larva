@@ -5023,6 +5023,15 @@
       "replace": "\tfree(f)\n}\n",
       "gate": "odin:cmd/lava:main.eval_fetch_requests_free_through_the_runtime_allocator",
       "expect_detail": "never went back to the runtime allocator"
+    },
+    {
+      "name": "cancel_finishes_the_transfer_at_once dies when cancel does not finish the transfer",
+      "why": "An aborted page fetch() would keep its connection and the page's loop alive until the transfer's 30 s timeout, and its Fetch_Request until then.",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "\t\tfinish(t, Error.Cancelled)\n",
+      "replace": "\t\t_ = t\n",
+      "gate": "odin:pkg/http:larva_http.cancel_finishes_the_transfer_at_once",
+      "expect_detail": "not started: on_done ran 0 times inside cancel"
     }
   ]
 }

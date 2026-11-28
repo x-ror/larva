@@ -354,6 +354,68 @@ fetch_from_an_on_done_run_by_destroy_is_refused :: proc(t: ^testing.T) {
 	response_destroy(&r.first)
 }
 
+// cancel ends a transfer wherever it is — before its first turn, and waiting on a server
+// that never answers — with on_done run from inside cancel with .Cancelled, and the loop
+// then has nothing left to wait for: a page's aborted fetch() (pkg/runtime/fetch.odin)
+// must not hold the page open until the transfer's timeout.
+@(test)
+cancel_finishes_the_transfer_at_once :: proc(t: ^testing.T) {
+	server, ok := fixture_server_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer fixture_server_stop(&server)
+
+	Cancel :: struct {
+		handle: Handle,
+		resp:   Response,
+		calls:  int,
+	}
+
+	done :: proc(resp: Response, user_data: rawptr) {
+		c := cast(^Cancel)user_data
+		c.resp = resp
+		c.calls += 1
+	}
+
+	cancel_now :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
+		cancel((cast(^Cancel)user_data).handle)
+	}
+
+	for started in ([]bool{false, true}) {
+		loop := eventloop.init(real_time = true)
+		c: Cancel
+		url := fmt.tprintf("http://127.0.0.1:%d/stall/none", server.port)
+		err := fetch(&loop, {url = url}, done, &c, handle = &c.handle)
+		testing.expectf(t, err == .None && c.handle != nil, "fetch: %v", err)
+
+		if started {
+			// Once the request is out and the server is sitting on it.
+			eventloop.set_timeout(&loop, cancel_now, 100, &c)
+		} else {
+			cancel(c.handle)
+			testing.expectf(t, c.calls == 1, "not started: on_done ran %d times inside cancel", c.calls)
+		}
+
+		begin := time.tick_now()
+		eventloop.run(&loop)
+		took := time.tick_since(begin)
+		testing.expectf(
+			t,
+			c.calls == 1 && c.resp.error == .Cancelled,
+			"started=%v: on_done %d calls, %v",
+			started,
+			c.calls,
+			c.resp.error,
+		)
+		testing.expectf(t, took < 5 * time.Second, "started=%v: the loop ran %v after the cancel", started, took)
+		response_destroy(&c.resp)
+		eventloop.destroy(&loop)
+	}
+}
+
 // A redirect's Set-Cookie reaches the jar before the redirect is followed, so the next
 // hop sends it, path-matched (x=1's path keeps it off /cookies/echo), HttpOnly included;
 // a folded head stores the joined line. Without a jar nothing is sent, and a caller's

@@ -218,13 +218,15 @@ transfer_start :: proc(
 	return .None
 }
 
-// transfer_cancel finishes the transfer with .Cancelled, wherever it is.
+// transfer_cancel finishes the transfer with .Cancelled, wherever it is. The enum is
+// spelled out so on_loop_closed's `finish(t, .Cancelled)` stays the one a recorded
+// mutation finds.
 @(private)
 transfer_cancel :: proc(h: Handle) {
 	t := cast(^Transfer)h
 
 	if t != nil {
-		finish(t, .Cancelled)
+		finish(t, Error.Cancelled)
 	}
 }
 
