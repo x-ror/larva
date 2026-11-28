@@ -49,6 +49,12 @@ Runtime_State :: struct {
 	// initial JSEvaluateScript returned cleanly (see resolve_exit_code).
 	async_failed:      bool,
 	rejection_handler: jsc.JSValueRef, // GC-protected fn registered with JSC; unprotected on destroy
+	// internal/error_event's reporters, GC-protected, set once before page code by
+	// deferred.js (deferred_set_reporters_cb): report_uncaught fires the window's `error`
+	// through the first, unhandled_rejection_cb its `unhandledrejection` through the
+	// second. Each answers true when a handler canceled the event.
+	error_reporter:     jsc.JSValueRef,
+	rejection_reporter: jsc.JSValueRef,
 	// The microtask shim's `dispatch` (js/bootstrap/microtasks.js), GC-protected: every
 	// event-loop callback runs through it (invoke_user_callback), so its stack shows the
 	// same one frame of the runtime whatever scheduled it.
@@ -191,6 +197,8 @@ destroy_runtime_state :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) {
 	delete(state.error_intrinsics)
 	unprotect_before_eval_exit(ctx, state.loader)
 	unprotect_before_eval_exit(ctx, state.rejection_handler)
+	unprotect_before_eval_exit(ctx, state.error_reporter)
+	unprotect_before_eval_exit(ctx, state.rejection_reporter)
 	unprotect_before_eval_exit(ctx, state.dispatch_fn)
 	unprotect_before_eval_exit(ctx, state.dispatch_cleanups)
 	unprotect_before_eval_exit(ctx, state.symbol_to_primitive)
@@ -367,8 +375,7 @@ js_callback_trampoline :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 	exception: jsc.JSValueRef
 	invoke_user_callback(cb.ctx, cb.func, raw_data(cb.args), c.size_t(len(cb.args)), &exception)
 
-	if exception != nil {
-		report_uncaught(cb.ctx, exception)
+	if exception != nil && !report_uncaught(cb.ctx, exception) {
 		mark_async_failed(cb.ctx)
 	}
 
@@ -398,7 +405,37 @@ js_callback_dispose :: proc(user_data: rawptr) {
 	free_js_callback(cb)
 }
 
-report_uncaught :: proc(ctx: jsc.JSContextRef, exception: jsc.JSValueRef) {
+// report_uncaught is HTML's "report an exception" for an error no page code caught: the
+// window's `error` event first (internal/error_event), then, unless a handler canceled it,
+// "Uncaught …" on stderr.
+//
+// Returns:
+//   true when a handler canceled the event: the page handled the error, so nothing is
+//   printed and the caller does not mark the page failed (mark_async_failed).
+// Node:
+//   n/a — Chrome 158, tests/dom/cases/dom-error-events.page: a script's, a microtask's
+//   and a listener's throw each reach window.onerror; one it cancels is not logged.
+report_uncaught :: proc(ctx: jsc.JSContextRef, exception: jsc.JSValueRef) -> (handled: bool) {
+	if state := get_state_from_ctx(ctx); state != nil && state.error_reporter != nil {
+		args := [1]jsc.JSValueRef{exception}
+		thrown: jsc.JSValueRef
+		reporter := cast(jsc.JSObjectRef)state.error_reporter
+		result := jsc.JSObjectCallAsFunction(ctx, reporter, nil, 1, raw_data(args[:]), &thrown)
+
+		// A throw out of the reporter itself (a limit's termination) leaves the error
+		// unhandled: it is printed below.
+		if thrown == nil && result != nil && jsc.JSValueToBoolean(ctx, result) {
+			return true
+		}
+	}
+
+	report_uncaught_print(ctx, exception)
+	return false
+}
+
+// report_uncaught_print writes "Uncaught <error>" to stderr: an error no `error` handler
+// canceled.
+report_uncaught_print :: proc(ctx: jsc.JSContextRef, exception: jsc.JSValueRef) {
 	msg, allocated := jsc_value_to_string_or_default(ctx, exception)
 	defer if allocated {
 		delete(msg, context.allocator)
@@ -432,6 +469,18 @@ unhandled_rejection_cb :: proc "c" (
 
 	if argument_count >= 2 {
 		reason = arguments[1]
+	}
+
+	// The window's `unhandledrejection` first (internal/error_event); one a handler
+	// canceled is the page's to have handled: not printed, not a failure.
+	if state := get_state_from_ctx(ctx); state != nil && state.rejection_reporter != nil && argument_count >= 2 {
+		thrown: jsc.JSValueRef
+		reporter := cast(jsc.JSObjectRef)state.rejection_reporter
+		result := jsc.JSObjectCallAsFunction(ctx, reporter, nil, 2, arguments, &thrown)
+
+		if thrown == nil && result != nil && jsc.JSValueToBoolean(ctx, result) {
+			return jsc.JSValueMakeUndefined(ctx)
+		}
 	}
 
 	msg, allocated := jsc_value_to_string_or_default(ctx, reason)
@@ -1330,8 +1379,7 @@ microtask_report_uncaught_cb :: proc "c" (
 ) -> jsc.JSValueRef {
 	context = runtime.default_context()
 
-	if argument_count >= 1 {
-		report_uncaught(ctx, arguments[0])
+	if argument_count >= 1 && !report_uncaught(ctx, arguments[0]) {
 		mark_async_failed(ctx)
 	}
 

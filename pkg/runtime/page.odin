@@ -501,8 +501,10 @@ page_run_element_script :: proc(page: ^Page, source, source_name: string) -> boo
 
 	if exception != nil {
 		ctx := cast(jsc.JSContextRef)page.ctx
-		report_uncaught(ctx, exception)
-		mark_async_failed(ctx)
+
+		if !report_uncaught(ctx, exception) {
+			mark_async_failed(ctx)
+		}
 	}
 
 	// Last, once nothing unrooted (the exception) is held: the check allocates.

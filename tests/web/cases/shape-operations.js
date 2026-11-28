@@ -125,3 +125,4 @@ shape('setTimeout');
 shape('setInterval');
 shape('clearTimeout');
 shape('clearInterval');
+shape('reportError');

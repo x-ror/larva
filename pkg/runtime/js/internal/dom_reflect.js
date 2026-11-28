@@ -444,8 +444,9 @@
    *   no row.
    * @node Chrome 158, tests/dom/cases/dom-reflect-shape.page: the members are a subset of
    *   Object.getOwnPropertyNames of each prototype, in its order.
-   * @deviates Only the members REFLECT lists exist; the rest of Blink's (event handlers,
-   *   layout, form state such as HTMLInputElement.value and .checked) are absent.
+   * @deviates Only the members REFLECT lists exist (the event handlers are
+   *   internal/event_handlers'); the rest of Blink's (layout, form state such as
+   *   HTMLInputElement.value and .checked) are absent.
    *   img width/height reflect the content attribute even for a rendered image, where
    *   Chrome answers its layout size (Larva has no layout); the cases read detached
    *   images, where the two agree.

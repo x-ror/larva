@@ -991,8 +991,7 @@ fetch_deliver_headers :: proc(
 	exception: jsc.JSValueRef
 	invoke_user_callback(req.ctx, req.on_response, &arg, 1, &exception)
 
-	if exception != nil {
-		report_uncaught(req.ctx, exception)
+	if exception != nil && !report_uncaught(req.ctx, exception) {
 		mark_async_failed(req.ctx)
 	}
 
@@ -1030,8 +1029,10 @@ fetch_deliver_chunk :: proc(req: ^Fetch_Request, bytes: []byte) {
 	result := invoke_user_callback(req.ctx, req.on_chunk, &arg, 1, &exception)
 
 	if exception != nil {
-		report_uncaught(req.ctx, exception)
-		mark_async_failed(req.ctx)
+		if !report_uncaught(req.ctx, exception) {
+			mark_async_failed(req.ctx)
+		}
+
 		return
 	}
 
@@ -1056,8 +1057,7 @@ fetch_finish_body :: proc(req: ^Fetch_Request, message: string) {
 	// loop's in-flight count ≥ 1 across the teardown.
 	invoke_user_callback(req.ctx, req.on_end, &arg, 1, &exception)
 
-	if exception != nil {
-		report_uncaught(req.ctx, exception)
+	if exception != nil && !report_uncaught(req.ctx, exception) {
 		mark_async_failed(req.ctx)
 	}
 
@@ -1107,8 +1107,7 @@ fetch_settle_error :: proc(req: ^Fetch_Request, message: string) {
 	exception: jsc.JSValueRef
 	invoke_user_callback(req.ctx, req.on_error, &arg, 1, &exception)
 
-	if exception != nil {
-		report_uncaught(req.ctx, exception)
+	if exception != nil && !report_uncaught(req.ctx, exception) {
 		mark_async_failed(req.ctx)
 	}
 
