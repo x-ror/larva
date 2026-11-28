@@ -1,87 +1,74 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { routePaths, ALWAYS } from './route-gates.mjs';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { routePaths, ALWAYS, TIERS } from './route-gates.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 test('ALWAYS is included for any path', () => {
   const r = routePaths(['README.md']);
   for (const t of ALWAYS) assert.ok(r.targets.includes(t), t);
 });
 
-test('loader.js routes strict + smokes (not silent drop of **.js)', () => {
+test('loader.js routes web oracle and js checks', () => {
   const r = routePaths(['pkg/runtime/js/bootstrap/loader.js']);
-  assert.ok(r.targets.includes('make test-compat-lava-strict'));
-  assert.ok(r.targets.includes('make test-stdio'));
+  assert.ok(r.targets.includes('make test-web'));
   assert.ok(r.targets.includes('make check-js'));
+  assert.ok(r.targets.includes('make check-primordials'));
 });
 
-test('buffer path routes bun-buffer + api-surface (non-CI)', () => {
+test('buffer path routes odin-green, web oracle, and bench-gate (non-CI)', () => {
   const r = routePaths(['pkg/runtime/buffer.odin']);
-  assert.ok(
-    r.nonCi.includes('make bun-buffer-tests') || r.targets.includes('make bun-buffer-tests'),
-  );
-  assert.ok(r.targets.includes('make api-surface'));
+  assert.ok(r.targets.includes('make test-odin-green'));
+  assert.ok(r.targets.includes('make test-web'));
+  assert.ok(r.targets.includes('make bench-gate'));
+  assert.ok(r.nonCi.includes('make bench-gate'));
 });
 
-test('bench path routes bench-gate, reported as non-CI during the Node-profile removal', () => {
+test('bench path routes bench-gate, reported as non-CI', () => {
   const r = routePaths(['bench/micro/url.js']);
   assert.ok(r.targets.includes('make bench-gate'));
   assert.ok(r.nonCi.includes('make bench-gate'));
 });
 
-test('the always-set runs the green cmd/lava gate, not the red-by-design ones', () => {
+test('the always-set runs the green cmd/lava gate and web oracle', () => {
   const t = routePaths(['pkg/runtime/page.odin']).targets;
   for (const g of ['make test-odin-green', 'make test-odin-green SERIAL=1', 'make test-web'])
     assert.ok(t.includes(g), g);
   for (const g of ['make test', 'make test-odin-serial']) assert.ok(!t.includes(g), g);
 });
 
-test('the known-red skip list and its runner route the green gate and the workflow lint', () => {
-  for (const p of ['cmd/lava/known-node-red.txt', 'scripts/run-odin-green.sh']) {
-    const r = routePaths([p]);
-    assert.ok(r.matched.length > 0, p + ' matched no route');
-    for (const g of ['make test-odin-green SERIAL=1', 'make check-actions'])
-      assert.ok(r.targets.includes(g), p + ' ' + g);
-  }
-});
-
-test('fetch internals route the fetch smoke, entry and split files alike', () => {
+test('fetch internals route test-web, test-odin-green, and test-fetch-html-smoke', () => {
   for (const p of [
+    'pkg/runtime/fetch.odin',
     'pkg/runtime/js/internal/fetch.js',
     'pkg/runtime/js/internal/fetch/headers.js',
     'pkg/runtime/js/internal/fetch/body.js',
   ]) {
-    assert.ok(routePaths([p]).targets.includes('make test-fetch-smoke'), p);
-  }
-});
-
-test('crypto internals route the crypto gates, entry and split files alike', () => {
-  for (const p of [
-    'pkg/runtime/js/node/crypto.js',
-    'pkg/runtime/js/internal/crypto/random.js',
-    'pkg/runtime/js/internal/crypto/util.js',
-  ]) {
     const t = routePaths([p]).targets;
-    for (const g of ['make test-odin-green', 'make api-surface'])
+    for (const g of ['make test-web', 'make test-odin-green', 'make test-fetch-html-smoke'])
       assert.ok(t.includes(g), p + ' ' + g);
   }
 });
 
-test('buffer internals route the property tests, entry and split file alike', () => {
-  for (const p of ['pkg/runtime/js/node/buffer.js', 'pkg/runtime/js/internal/buffer.js']) {
-    assert.ok(routePaths([p]).targets.includes('make test-property'), p);
+test('crypto internals route test-odin-green and test-web', () => {
+  for (const p of ['pkg/runtime/crypto.odin', 'pkg/runtime/js/internal/crypto/random.js']) {
+    const t = routePaths([p]).targets;
+    for (const g of ['make test-odin-green', 'make test-web']) assert.ok(t.includes(g), p + ' ' + g);
   }
 });
 
-test('url internals route the URL bench and property tests, entry and split files alike', () => {
+test('hot internal JS modules route bench-gate', () => {
   for (const p of [
-    'pkg/runtime/js/node/url.js',
     'pkg/runtime/js/internal/url.js',
     'pkg/runtime/js/internal/idna.js',
     'pkg/runtime/js/internal/punycode.js',
+    'pkg/runtime/js/internal/encoding.js',
+    'pkg/runtime/js/internal/blob.js',
   ]) {
-    const t = routePaths([p]).targets;
-    for (const g of ['make bench-gate', 'make test-property'])
-      assert.ok(t.includes(g), p + ' ' + g);
+    assert.ok(routePaths([p]).targets.includes('make bench-gate'), p);
   }
 });
 
@@ -90,23 +77,107 @@ test('invalid **.js style is not required — **/* works', () => {
   assert.ok(r.targets.includes('make check-js'));
 });
 
-test('the fetch transport routes its smoke (picohttpparser and the TLS client included)', () => {
+test('TLS, picohttpparser, and profile route http tests, fetch-html-smoke, and serve/web', () => {
   for (const p of [
-    'pkg/runtime/fetch.odin',
     'pkg/runtime/picohttpparser/picohttpparser.odin',
     'pkg/tls/tls.odin',
     'pkg/runtime/tls_darwin.odin',
   ]) {
-    assert.ok(routePaths([p]).targets.includes('make test-fetch-smoke'), p);
+    const t = routePaths([p]).targets;
+    for (const g of ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-serve'])
+      assert.ok(t.includes(g), p + ' ' + g);
   }
+  const pt = routePaths(['pkg/profile/profile.odin']).targets;
+  for (const g of ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-web'])
+    assert.ok(pt.includes(g), g);
 });
 
-test('pkg/http routes its own Odin tests (make check alone never runs them)', () => {
+test('pkg/http routes its own Odin tests and fetch-html-smoke', () => {
   for (const p of [
     'pkg/http/content_coding.odin',
     'pkg/http/transfer_linux.odin',
     'pkg/http/testdata/content-coding/gen.mjs',
   ]) {
-    assert.ok(routePaths([p]).targets.includes('make test-http-odin'), p);
+    const t = routePaths([p]).targets;
+    assert.ok(t.includes('make test-http-odin'), p);
+    assert.ok(t.includes('make test-fetch-html-smoke'), p);
+  }
+});
+
+test('pkg/adapters and page_crawl route test-serve and test-bench-pages-smoke', () => {
+  for (const p of [
+    'pkg/adapters/serve.odin',
+    'pkg/runtime/page_crawl.odin',
+    'cmd/lava/serve_test.odin',
+    'scripts/run-serve-smoke.mjs',
+  ]) {
+    const t = routePaths([p]).targets;
+    assert.ok(t.includes('make test-serve'), p);
+    assert.ok(t.includes('make test-odin-green'), p);
+  }
+  for (const p of ['pkg/runtime/page_crawl.odin', 'pkg/runtime/page.odin', 'bench/pages/main.odin']) {
+    const pt = routePaths([p]).targets;
+    assert.ok(pt.includes('make test-bench-pages-smoke'), p);
+    assert.ok(pt.includes('make test-dom'), p);
+  }
+});
+
+test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefile', () => {
+  const makefile = readFileSync(join(ROOT, 'Makefile'), 'utf8');
+  const makeTargets = new Set(
+    [...makefile.matchAll(/^([a-zA-Z0-9_-]+):/gm)].map((m) => m[1]),
+  );
+
+  const probePaths = [
+    'Makefile',
+    '.github/workflows/ci.yml',
+    '.github/actions/setup-env/action.yml',
+    'pkg/runtime/buffer.odin',
+    'pkg/runtime/typed_array.odin',
+    'pkg/jsc/bindings.odin',
+    'pkg/runtime/picohttpparser/picohttpparser.odin',
+    'pkg/runtime/tls_darwin.odin',
+    'pkg/tls/tls.odin',
+    'pkg/runtime/fetch.odin',
+    'pkg/runtime/js/internal/fetch.js',
+    'pkg/runtime/js/internal/fetch/headers.js',
+    'pkg/runtime/eventloop/loop.odin',
+    'pkg/runtime/crypto.odin',
+    'pkg/runtime/js/internal/crypto/random.js',
+    'pkg/runtime/js/internal/url.js',
+    'scripts/run-gates.mjs',
+    'agents/prompts/pr-gate.md',
+    'bench/micro/url.js',
+    'pkg/runtime/stdio_posix.odin',
+    'tests/stdio/stdio-write.test.mjs',
+    'pkg/runtime/globals.odin',
+    'pkg/runtime/js/bootstrap/console.js',
+    'cmd/lava/main.odin',
+    'tests/web/cases/url-parse.js',
+    'scripts/run-web-oracle.mjs',
+    'pkg/html/parser.odin',
+    'tests/dom/cases/void-elements.html',
+    'scripts/run-dom-oracle.mjs',
+    'pkg/http/http.odin',
+    'pkg/adapters/serve.odin',
+    'pkg/runtime/page_crawl.odin',
+    'pkg/runtime/typed_array_test.odin',
+    'pkg/profile/profile.odin',
+    'pkg/std/sqlite/sqlite.odin',
+    'README.md',
+  ];
+
+  const allCmds = new Set([
+    ...TIERS.L0,
+    ...TIERS.L1,
+    ...TIERS.L2,
+    ...ALWAYS,
+    ...probePaths.flatMap((p) => routePaths([p]).targets),
+  ]);
+
+  for (const cmd of allCmds) {
+    const m = /^make\s+([a-zA-Z0-9_-]+)/.exec(cmd);
+    assert.ok(m, `unexpected gate command format: ${cmd}`);
+    assert.ok(makeTargets.has(m[1]), `missing Makefile target for gate: ${cmd}`);
   }
 });

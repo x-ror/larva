@@ -3,7 +3,6 @@ on:
   pull_request: {}
   push:
     branches:
-      - main
       - master
     paths:
       - .github/workflows/semgrep.yml
@@ -11,10 +10,16 @@ on:
     # random HH:MM to avoid a load spike on GitHub Actions at 00:00
     - cron: 57 10 * * *
 name: Semgrep
+
+concurrency:
+  group: semgrep-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   semgrep:
     name: semgrep/ci
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
@@ -22,5 +27,5 @@ jobs:
     container:
       image: semgrep/semgrep
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: semgrep ci

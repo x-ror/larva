@@ -98,7 +98,7 @@ const ROOT = join(import.meta.dirname, '..', '..');
 // baseline's "console.js" entry described a 7-line re-export, so the report read as
 // "console is hardened". Keys are paths relative to this directory.
 const JS_DIR = join(ROOT, 'pkg', 'runtime', 'js');
-const BASELINE = join(ROOT, 'tests', 'node-compat', 'pollution-baseline.json');
+const BASELINE = join(ROOT, 'tests', 'pollution-baseline.json');
 
 // The detector classes, in report order. Each is counted and baselined
 // SEPARATELY — see the note at the counting loop.

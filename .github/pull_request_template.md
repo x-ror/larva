@@ -14,11 +14,11 @@ in-repo helper covers it. For anything hand-rolled, the evidence for rejecting t
 existing candidate (file:line + the disqualifying behavior). "N/A — no new native
 logic" is a valid answer. -->
 
-## Node parity
+## Chrome parity
 
-<!-- Which user-visible surfaces changed, and how parity was verified (the probe
-script and the node-vs-lava diff). Any deviation from Node: what it buys, where it
-is commented, and the Lava-only test that pins it. -->
+<!-- Which user-visible surfaces changed, and how parity was verified (the Chrome
+recording in tests/web or tests/dom). Any deviation from Chrome: what it buys, where
+it is commented, and the Lava-only test that pins it. -->
 
 ## Performance
 
@@ -29,22 +29,25 @@ was touched. -->
 ## Gates run
 
 <!-- Paste results. See agents/prompts/pr-gate-reference/gates.md for what the
-changed paths require. Networking smokes run on both backends. -->
+changed paths require. -->
 
 - [ ] `make check`
 - [ ] `make check-js` (if JS changed)
 - [ ] `make check-md` (if any `.md` changed)
 - [ ] `make check-actions` (if a workflow changed)
 - [ ] `make build`
-- [ ] `make test` / `make test-lava`
-- [ ] routed smokes: <!-- list -->
+- [ ] `make test`
+- [ ] `make test-web`
+- [ ] `make test-dom`
+- [ ] `make test-serve` (if `pkg/adapters` or `page_crawl.odin` changed)
+- [ ] `make test-fetch-html-smoke` (if `pkg/http` / `pkg/html` / `pkg/tls` changed)
 - [ ] `make bench` (if perf claimed)
 
 ## Tests
 
 <!-- New oracle cases, Odin tests, or smokes — and what each would catch on a
-revert. If known-lava-gaps.txt or bench/thresholds.json was widened/loosened, the
-reason. -->
+revert. If tests/{web,dom}/known-gaps.txt or bench/thresholds.json was
+widened/loosened, the reason. -->
 
 ## Docs
 

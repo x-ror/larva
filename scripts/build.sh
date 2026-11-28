@@ -26,11 +26,19 @@ compute_native_stamp() {
 		printf 'OPT=%s DEFINES=%s\n' "$OPT" "$DEFINES"
 		# A new Odin toolchain recompiles core: — the sources below would not show it.
 		odin version 2>/dev/null || true
-		cksum "$ROOT_DIR/scripts/build.sh" "$ROOT_DIR/scripts/build-native-deps.sh"
-		if [ -f "$ROOT_DIR/pkg/runtime/picohttpparser/libpicohttpparser.a" ]; then
-			cksum "$ROOT_DIR/pkg/runtime/picohttpparser/libpicohttpparser.a"
-		fi
-		find "$ROOT_DIR/cmd" "$ROOT_DIR/pkg" \( -name '*.odin' -o -name '*.c' -o -name '*.h' \) -print |
+		cksum "$ROOT_DIR/scripts/build.sh" "$ROOT_DIR/scripts/build-native-deps.sh" \
+			"$ROOT_DIR/scripts/build-lexbor.sh" "$ROOT_DIR/scripts/build-boringssl.sh"
+		for f in \
+			"$ROOT_DIR/pkg/runtime/picohttpparser/libpicohttpparser.a" \
+			"$ROOT_DIR/.deps/lexbor/.commit" \
+			"$ROOT_DIR/.deps/lexbor/lib/liblarva_html_shim.a" \
+			"$ROOT_DIR/.deps/boringssl/.commit" \
+			"$ROOT_DIR/pkg/http/cookie/psl/psl.table"; do
+			if [ -f "$f" ]; then
+				cksum "$f"
+			fi
+		done
+		find "$ROOT_DIR/cmd" "$ROOT_DIR/pkg" \( -name '*.odin' -o -name '*.c' -o -name '*.cpp' -o -name '*.h' \) -print |
 			LC_ALL=C sort |
 			xargs cksum
 		# The SET of embedded JS files is native input: globals.odin takes its module

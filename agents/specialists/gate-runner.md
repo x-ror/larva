@@ -21,7 +21,7 @@ nothing. Use `--from-git` only when the brief names no file list.
 Its `targets` array is the list. If it disagrees with the `Makefile` or
 `.github/workflows/ci.yml`, they win — say so in `unverified:`.
 `agents/prompts/pr-gate-reference/gates.md` explains each target and names the
-five that CI does not run.
+ones CI does not run.
 
 ## Phases
 
@@ -32,7 +32,7 @@ The brief's `phase:` picks one.
   `make build`. Fast, and the conductor waits on it: reviewers are not spawned
   on code that does not compile. Stop at the first failure of `make check` or
   `make build`.
-- **`suites`** — everything else routed: `make test`, `make test-lava`, the
+- **`suites`** — everything else routed: `make test`, `make test-web`, `make test-dom`, the
   always-block, then the per-path smokes and benches. A failure here is recorded
   and you continue; one red smoke does not hide the next.
 - **`rerun`** — only the targets named in the brief (a fix round).

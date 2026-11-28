@@ -12,7 +12,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
-import { resolve, dirname, join, relative } from 'node:path';
+import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -33,24 +33,23 @@ export const TIERS = {
     'make check',
     'make test-web',
     'make test-dom',
-    // Out of CI during the Node-profile removal: red by design on the default build
-    // (node-compat and eventloop oracles assert deleted Node modules), so a local run is
-    // read against master's red set, not as pass/fail (gates.md).
-    'make test-lava',
+    'make test-eventloop-odin',
+    'make test-runtime-odin',
+    'make test-html-odin',
+    'make test-http-odin',
+    'make test-sqlite-odin',
+    'make test-fetch-html-smoke',
+    'make test-serve',
+    'make test-bench-pages-smoke',
+    'make test-stdio',
     'make bench-gate',
-    // Non-CI routed (must run locally — plan F1/F4)
-    'make bun-buffer-tests',
-    'make api-surface',
-    'make test-compat-lava-strict',
   ],
-  L2: ['make test-mutation', 'make test-lava-nohostfn'],
+  L2: ['make test-mutation'],
 };
 
 /**
- * Always-run mechanical set for any non-empty diff. Since S3 of the Node-profile removal
- * the cmd/lava gate is test-odin-green (cmd/lava minus cmd/lava/known-node-red.txt, what CI
- * runs), threaded and on one runner thread; `make test`, `make test-odin-serial` and
- * `make test-lava` are red by design on the default build and are no longer always-gates.
+ * Always-run mechanical set for any non-empty diff. Runs Odin type-check, binary build,
+ * cmd/lava Odin tests (threaded and on one runner thread), and the Chrome Web oracle.
  */
 export const ALWAYS = [
   'make check',
@@ -61,7 +60,7 @@ export const ALWAYS = [
 ];
 
 /**
- * Route rules: each entry is { match: (relPath) => bool, targets: string[], tier: 'L0'|'L1'|'L2' }
+ * Route rules: each entry is { re: RegExp, targets: string[], predicate?: string }
  * Paths use forward slashes. `**` means any path segment(s) including empty.
  */
 function globToRe(pat) {
@@ -97,135 +96,75 @@ function globToRe(pat) {
   return new RegExp('^' + parts.join('') + '$');
 }
 
-/** @type {{ re: RegExp, targets: string[], note?: string }[]} */
+/** @type {{ re: RegExp | null, targets: string[], predicate?: string }[]} */
 const ROUTES = [
   {
     re: globToRe('pkg/runtime/buffer*.odin'),
-    targets: [
-      'make test-odin-green',
-      'make bun-buffer-tests',
-      'make api-surface',
-      'make bench-gate',
-    ],
+    targets: ['make test-odin-green', 'make test-web', 'make bench-gate'],
   },
   {
     re: globToRe('pkg/runtime/typed_array.odin'),
-    targets: [
-      'make test-odin-green',
-      'make bun-buffer-tests',
-      'make api-surface',
-      'make bench-gate',
-    ],
+    targets: ['make test-odin-green', 'make test-web', 'make bench-gate'],
   },
   {
     re: globToRe('pkg/jsc/**'),
-    targets: [
-      'make test-odin-green',
-      'make bun-buffer-tests',
-      'make api-surface',
-      'make bench-gate',
-      'make test-lava-nohostfn',
-    ],
+    targets: ['make test-odin-green', 'make test-web', 'make bench-gate'],
   },
   {
-    // The response-head parser both HTTP stacks import (fetch.odin and pkg/http).
+    // The response-head parser both HTTP stacks share (`fetch.odin` and `pkg/http` / `lava serve`).
     re: globToRe('**/picohttpparser/**'),
-    targets: ['make test-fetch-smoke', 'make test-http-odin'],
+    targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-serve'],
   },
   {
     // tls_darwin.odin: fetch's TLS on darwin.
     re: globToRe('pkg/runtime/tls*.odin'),
-    targets: ['make test-fetch-smoke'],
+    targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-serve'],
   },
   {
     // The BoringSSL client both HTTP stacks share (fetch and pkg/http).
     re: globToRe('pkg/tls/**'),
-    targets: ['make test-fetch-smoke', 'make test-http-odin'],
+    targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-serve'],
   },
   {
     re: globToRe('pkg/runtime/fetch*.odin'),
-    targets: ['make test-fetch-smoke', 'make test-web'],
+    targets: ['make test-web', 'make test-odin-green', 'make test-fetch-html-smoke'],
   },
   {
     re: globToRe('**/js/internal/fetch.js'),
-    targets: ['make test-fetch-smoke'],
+    targets: ['make test-web', 'make test-odin-green', 'make test-fetch-html-smoke'],
   },
   {
     re: globToRe('**/js/internal/fetch/*.js'),
-    targets: ['make test-fetch-smoke'],
+    targets: ['make test-web', 'make test-odin-green', 'make test-fetch-html-smoke'],
   },
   {
     re: globToRe('pkg/runtime/eventloop/**'),
-    targets: ['make test-eventloop-odin', 'make test-eventloop-lava', 'make test-web'],
-  },
-  {
-    re: globToRe('**/js/node/stream.js'),
-    targets: ['make test-stdio'],
-  },
-  {
-    re: globToRe('pkg/runtime/require.odin'),
-    targets: ['make test-compat-lava-strict'],
-  },
-  {
-    re: globToRe('pkg/runtime/module_resolution.odin'),
-    targets: ['make test-compat-lava-strict'],
-  },
-  {
-    re: globToRe('**/js/bootstrap/loader.js'),
-    targets: ['make test-compat-lava-strict', 'make test-stdio'],
-  },
-  {
-    re: globToRe('**/js/bootstrap/esm.js'),
-    targets: ['make test-compat-lava-strict'],
+    targets: ['make test-eventloop-odin', 'make test-web'],
   },
   {
     re: globToRe('pkg/runtime/crypto.odin'),
-    targets: ['make test-odin-green', 'make test-compat-lava', 'make api-surface'],
-  },
-  {
-    re: globToRe('**/js/node/crypto.js'),
-    targets: ['make test-odin-green', 'make test-compat-lava', 'make api-surface'],
+    targets: ['make test-odin-green', 'make test-web'],
   },
   {
     re: globToRe('**/js/internal/crypto/*.js'),
-    targets: ['make test-odin-green', 'make test-compat-lava', 'make api-surface'],
+    targets: ['make test-odin-green', 'make test-web'],
   },
   {
     re: globToRe('pkg/runtime/js/**/*.js'),
-    targets: ['make check-js', 'make check-primordials', 'make test-compat-lava'],
+    targets: ['make check-js', 'make check-primordials', 'make test-web'],
   },
   {
-    re: globToRe('**/js/node/url.js'),
-    targets: ['make bench-gate', 'make test-property'],
-  },
-  {
-    re: globToRe('**/js/internal/{url,idna,punycode}.js'),
-    targets: ['make bench-gate', 'make test-property'],
-  },
-  {
-    re: globToRe('**/js/internal/encoding.js'),
-    targets: ['make test-property'],
-  },
-  {
-    re: globToRe('**/js/node/buffer.js'),
-    targets: ['make test-property'],
-  },
-  {
-    re: globToRe('**/js/internal/buffer.js'),
-    targets: ['make test-property'],
-  },
-  {
-    // The known-red skip list and its runner: CI pins both by sha256 (ci.yml), so a change
-    // here also needs ci.yml, and a human.
-    re: globToRe('{cmd/lava/known-node-red.txt,scripts/run-odin-green.sh}'),
-    targets: ['make test-odin-green', 'make test-odin-green SERIAL=1', 'make check-actions'],
+    re: globToRe(
+      '**/js/internal/{url,idna,punycode,encoding,blob,file,structured_clone,event_target}.js',
+    ),
+    targets: ['make bench-gate'],
   },
   {
     re: globToRe('scripts/**'),
     targets: ['make test-scripts'],
   },
   {
-    re: globToRe('{runtime,commands,workflows,llm,agents,config}/**'),
+    re: globToRe('{runtime,agents}/**'),
     targets: ['make test-scripts'],
   },
   {
@@ -237,7 +176,7 @@ const ROUTES = [
     targets: ['__ALL__'],
   },
   {
-    re: globToRe('.github/workflows/**'),
+    re: globToRe('.github/{workflows,actions}/**'),
     targets: ['make check-actions', '__ALL__'],
   },
   {
@@ -245,33 +184,22 @@ const ROUTES = [
     targets: ['make test-stdio'],
   },
   {
-    re: globToRe('**/js/internal/stdio.js'),
-    targets: ['make test-stdio'],
-  },
-  {
     re: globToRe('tests/stdio/**'),
     targets: ['make test-stdio'],
   },
   {
-    re: globToRe('pkg/runtime/globals.odin'),
-    targets: ['make test-odin-green', 'make test-compat-lava', 'make test-web'],
+    re: globToRe('pkg/runtime/{globals,runtime}.odin'),
+    targets: ['make test-web'],
   },
   {
     // The Window-profile oracle (tests/web): every shared Web API module, the
-    // bootstrap a page runs through, the surface plumbing (Global_Surface, the CLI
-    // flag the suite runs under), and the suite's own runner, shim and cases.
+    // bootstrap a page runs through, and the suite's own runner, shim and cases.
     re: globToRe('pkg/runtime/js/{internal,bootstrap}/**'),
     targets: ['make test-web'],
   },
   {
-    // Node modules that still back page globals until S2 moves their installers:
-    // Blob/File/atob/btoa (buffer.js, aliased by internal/buffer) and crypto.
-    re: globToRe('pkg/runtime/js/node/{buffer,crypto}.js'),
-    targets: ['make test-web'],
-  },
-  {
-    re: globToRe('{pkg/runtime/runtime.odin,cmd/lava/main.odin}'),
-    targets: ['make test-web'],
+    re: globToRe('cmd/lava/main.odin'),
+    targets: ['make test-web', 'make test-dom'],
   },
   {
     re: globToRe('tests/web/**'),
@@ -282,15 +210,9 @@ const ROUTES = [
     targets: ['make test-web'],
   },
   {
-    // The DOM oracle (tests/dom): the parser and the tree read API it dumps through,
-    // the `lava html` flags it runs, the suite's cases, runner and Chrome-side walker,
-    // and the Window suite's library it imports its rules from.
+    // The DOM oracle (tests/dom): the parser, `lava html` CLI, and `lava fetch` smoke.
     re: globToRe('pkg/html/**'),
-    targets: ['make test-html-odin', 'make test-dom'],
-  },
-  {
-    re: globToRe('cmd/lava/main.odin'),
-    targets: ['make test-dom'],
+    targets: ['make test-html-odin', 'make test-dom', 'make test-fetch-html-smoke'],
   },
   {
     re: globToRe('tests/dom/**'),
@@ -303,7 +225,31 @@ const ROUTES = [
   {
     // Linux only, as the transport is; make check type-checks pkg/http but runs nothing.
     re: globToRe('pkg/http/**'),
-    targets: ['make test-http-odin'],
+    targets: ['make test-http-odin', 'make test-fetch-html-smoke'],
+  },
+  {
+    re: globToRe('pkg/adapters/**'),
+    targets: ['make test-serve', 'make test-odin-green'],
+  },
+  {
+    re: globToRe('{pkg/runtime/page_crawl.odin,cmd/lava/serve_test.odin,scripts/run-serve-smoke.mjs}'),
+    targets: ['make test-serve', 'make test-odin-green'],
+  },
+  {
+    re: globToRe('pkg/runtime/page*.odin'),
+    targets: ['make test-bench-pages-smoke', 'make test-dom'],
+  },
+  {
+    re: globToRe('bench/pages/**'),
+    targets: ['make test-bench-pages-smoke', 'make test-dom'],
+  },
+  {
+    re: globToRe('pkg/runtime/*_test.odin'),
+    targets: ['make test-runtime-odin'],
+  },
+  {
+    re: globToRe('pkg/profile/**'),
+    targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-web'],
   },
   {
     re: globToRe('pkg/std/sqlite/**'),
@@ -338,7 +284,7 @@ export function routePaths(paths) {
 
   for (const p of norm) {
     if (mut.has(p)) {
-      // CHANGED=1: only the entries this diff can affect. The full manifest is 130+
+      // CHANGED=1: only the entries this diff can affect. The full manifest is 500+
       // entries and most of them rebuild bin/lava; routing all of them for an edit
       // to one source made the gate the thing people skipped. The runner widens to
       // every entry by itself when its own machinery changed.
@@ -352,10 +298,10 @@ export function routePaths(paths) {
         matched.push({ path: p, targets: r.targets, via: r.re.toString() });
       }
     }
-    // Any .js under scripts/tests/bench/pkg also wants check-js
+    // Any .js/.mjs/.cjs under scripts/tests/bench/runtime/pkg also wants check-js
     if (
       /\.(js|mjs|cjs)$/.test(p) &&
-      /^(pkg\/runtime\/js|tests|scripts|bench|runtime|commands|workflows|llm)\//.test(p)
+      /^(pkg\/runtime\/js|tests|scripts|bench|runtime)\//.test(p)
     ) {
       targets.add('make check-js');
     }
@@ -369,17 +315,7 @@ export function routePaths(paths) {
     targets.delete('__ALL__');
   }
 
-  const nonCi = [
-    'make bun-buffer-tests',
-    'make api-surface',
-    'make test-compat-lava-strict',
-    // Out of CI during the Node-profile removal (gates.md).
-    'make test-lava',
-    'make test-lava-nohostfn',
-    'make test-property',
-    'make test-stdio',
-    'make bench-gate',
-  ].filter((t) => targets.has(t));
+  const nonCi = ['make bench-gate', 'make test-mutation'].filter((t) => targets.has(t));
 
   return { targets: [...targets], matched, nonCi };
 }

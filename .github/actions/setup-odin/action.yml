@@ -26,7 +26,7 @@ runs:
 
     - name: Install the pinned release
       if: steps.pin.outputs.release != ''
-      uses: laytan/setup-odin@v2
+      uses: laytan/setup-odin@8d1159bdcd30261cf4536b7771d2bd98613ef418 # v2.9.1
       with:
         token: ${{ inputs.token }}
         llvm-version: ${{ steps.pin.outputs.llvm }}
@@ -44,7 +44,7 @@ runs:
     - name: Cache the source-built compiler
       if: steps.pin.outputs.release == ''
       id: cache
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/odin-pinned
         key: odin-${{ runner.os }}-${{ steps.pin.outputs.commit }}-llvm${{ steps.pin.outputs.llvm }}

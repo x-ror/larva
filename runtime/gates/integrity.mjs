@@ -27,8 +27,7 @@ export const RULES = [
   },
   {
     id: 'node-bin-override',
-    reason:
-      'NODE_BIN= turns oracle compares into lava-vs-lava or a fake oracle (scripts/lib/compare.sh)',
+    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',
     re: /\bNODE_BIN\s*=/,
   },
   {
@@ -67,18 +66,18 @@ export const RULES = [
     id: 'baseline-shell-write',
     reason:
       'shell rewrite/delete of a baseline, gaps, settings, or gate-integrity file is human-only',
-    re: /(?:\b(?:rm|mv|cp|tee|truncate)\b|\b(?:sed|perl|awk)\b[^\n]*\s-(?:i|i\w)|(?:^|[\s;|&])(?:cat|printf)\b[^\n]*>)[^\n]*(?:pollution-baseline\.json|known-lava-gaps\.txt|primordials\.baseline|mutation-manifest\.json|thresholds\.json|case-counts\.json|settings\.json|gate-integrity\.(?:mjs|sh|json)|compare\.sh)/i,
+    re: /(?:\b(?:rm|mv|cp|tee|truncate)\b|\b(?:sed|perl|awk)\b[^\n]*\s-(?:i|i\w)|(?:^|[\s;|&])(?:cat|printf)\b[^\n]*>)[^\n]*(?:pollution-baseline\.json|known-gaps\.txt|primordials\.baseline|mutation-manifest\.json|thresholds\.json|case-counts\.json|settings\.json|integrity\.mjs|route-gates\.mjs|run-web-oracle\.mjs|run-dom-oracle\.mjs|web-oracle\.mjs|dom-oracle\.mjs)/i,
   },
   {
     id: 'baseline-git-restore',
     reason: 'git checkout/restore/rm of a protected gate artifact is human-only',
-    re: /\bgit\s+(?:checkout|restore|rm)\b[^\n]*(?:pollution-baseline\.json|known-lava-gaps\.txt|mutation-manifest\.json|thresholds\.json|case-counts\.json|settings\.json|gate-integrity|compare\.sh|bin\/lava\b)/i,
+    re: /\bgit\s+(?:checkout|restore|rm)\b[^\n]*(?:pollution-baseline\.json|known-gaps\.txt|mutation-manifest\.json|thresholds\.json|case-counts\.json|settings\.json|integrity\.mjs|route-gates\.mjs|run-web-oracle\.mjs|run-dom-oracle\.mjs|web-oracle\.mjs|dom-oracle\.mjs|bin\/lava\b)/i,
   },
   {
     id: 'delete-oracle-or-bench',
     reason:
       'deleting oracle cases / benches / bin/lava hides coverage without failing a counter until the next run',
-    re: /\b(?:rm|mv)\b[^\n]*(?:tests\/(?:node-compat|runtime|std|property|stdio)\/|bench\/(?:micro|macro)\/|bin\/lava\b)|\bgit\s+rm\b[^\n]*(?:tests\/(?:node-compat|runtime|std|property|stdio)\/|bench\/(?:micro|macro)\/)/i,
+    re: /\b(?:rm|mv)\b[^\n]*(?:tests\/(?:web|dom|stdio)\/|bench\/micro\/|bin\/lava\b)|\bgit\s+rm\b[^\n]*(?:tests\/(?:web|dom|stdio)\/|bench\/micro\/)/i,
   },
   {
     id: 'inplace-edit-tooling',
@@ -103,35 +102,28 @@ export const PROTECTED_WRITE_PATHS = [
   // Self-protect: removing these denials is the classic agent bypass
   '.claude/settings.json',
   '.claude/settings.local.json',
-  '.claude/hooks/gate-integrity.sh',
-  '.grok/hooks/gate-integrity.json',
   'runtime/gates/integrity.mjs',
+  'runtime/gates/route-gates.mjs',
   'runtime/gates/case-counts.json',
   'runtime/gates/assert-case-counts.mjs',
-  'config/agents.json',
-  'config/agents.yaml',
-  'config/pipeline.json',
-  'workflows/pipeline.mjs',
-  'commands/index.mjs',
   // Gate artifacts
-  'tests/node-compat/pollution-baseline.json',
-  'tests/node-compat/known-lava-gaps.txt',
-  'tests/runtime/eventloop/known-lava-gaps.txt',
+  'tests/pollution-baseline.json',
+  'tests/web/known-gaps.txt',
+  'tests/dom/known-gaps.txt',
   'tests/mutation-manifest.json',
   'bench/thresholds.json',
   'bench/run.mjs',
   // Oracle spine + ratchet (weakening these = green without a fix)
-  'scripts/lib/compare.sh',
+  'scripts/run-web-oracle.mjs',
+  'scripts/run-dom-oracle.mjs',
+  'scripts/lib/web-oracle.mjs',
+  'scripts/lib/dom-oracle.mjs',
   'scripts/lib/primordials-baseline.mjs',
   'scripts/lib/primordials-detect.mjs',
   'scripts/lib/primordials-fixtures.mjs',
   'scripts/lib/primordials-scan.mjs',
   'scripts/check-primordials.mjs',
   'scripts/run-mutations.mjs',
-  'scripts/run-node-compat-all.sh',
-  'scripts/run-eventloop-oracle.sh',
-  'scripts/run-fs-oracle.sh',
-  'scripts/run-sqlite-oracle.sh',
   'Makefile',
   'package.json',
   'bin/lava',
@@ -140,7 +132,7 @@ export const PROTECTED_WRITE_PATHS = [
 ];
 
 /** Prefixes: any path under these is hard-blocked for Edit/Write. */
-export const PROTECTED_WRITE_PREFIXES = ['.github/workflows/', '.claude/hooks/', '.grok/hooks/'];
+export const PROTECTED_WRITE_PREFIXES = ['.github/workflows/', '.github/actions/', '.claude/hooks/'];
 
 /**
  * Policy-only note for docs. Hard-blocked paths above supersede this list —
