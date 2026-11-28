@@ -855,7 +855,10 @@
         appendRawHeader(x.headers, 'content-type', extracted.type);
       }
 
-      if (getRawHeader(x.headers, 'accept') === null) appendRawHeader(x.headers, 'accept', '*/*');
+      // No `Accept: */*` here, though the XHR standard appends one when the page set
+      // none: the transport sends the empty destination's Accept, */*, where Chrome
+      // puts its own (pkg/profile), and a page-set one where Chrome puts a page's.
+      // Appended here, it would go out in the second place (tests/headers "xhr").
       x.uploadBody = extracted !== null;
       x.uploadTotal = extracted === null ? 0 : extracted.bytes.length;
       x.uploadComplete = false;

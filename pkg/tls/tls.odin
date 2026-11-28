@@ -8,8 +8,8 @@ import "core:strings"
 import "core:sync"
 import profile "lava:pkg/profile"
 
-// BoringSSL client bindings for the HTTPS transports on Linux and Windows: pkg/http's
-// (lava fetch, page navigation) and the runtime's JS fetch (pkg/runtime/fetch_tls.odin).
+// BoringSSL client bindings for pkg/http's HTTPS transport, which carries every request a
+// page makes: its navigation, its scripts, and its fetch() and XMLHttpRequest.
 // We bind only the client-side symbols the non-blocking handshake/read/write needs, plus
 // the ClientHello knobs a client profile sets (#6, #8).
 //
@@ -106,6 +106,10 @@ foreign boringssl {
 	SSL_CTX_set_session_cache_mode :: proc(ctx: SSL_CTX, mode: c.int) -> c.int ---
 	SSL_CTX_sess_set_new_cb :: proc(ctx: SSL_CTX, cb: New_Session_Proc) ---
 	SSL_set_enable_ech_grease :: proc(ssl: SSL, enable: c.int) ---
+	// Returns 0 on success, as SSL_CTX_set_alpn_protos does.
+	SSL_add_application_settings :: proc(ssl: SSL, proto: [^]u8, proto_len: c.size_t, settings: [^]u8, settings_len: c.size_t) -> c.int ---
+	SSL_set_alps_use_new_codepoint :: proc(ssl: SSL, use_new: c.int) ---
+	SSL_get0_alpn_selected :: proc(ssl: SSL, out_data: ^[^]u8, out_len: ^c.uint) ---
 	SSL_set_server_padding_request :: proc(ssl: SSL, num_bytes: u16) ---
 	CRYPTO_BUFFER_alloc :: proc(out_data: ^[^]u8, len: c.size_t) -> CRYPTO_BUFFER ---
 	CRYPTO_BUFFER_free :: proc(buf: CRYPTO_BUFFER) ---
@@ -189,7 +193,8 @@ tls_client_ctx :: proc() -> SSL_CTX {
 // tls_new_client builds a per-request SSL bound to the connected socket `fd`, with SNI
 // and certificate hostname verification set to `host`, and the profile's per-connection
 // ClientHello settings. Returns nil on any setup failure. The returned SSL must be
-// freed with SSL_free (see fetch_tls_cleanup).
+// freed with SSL_free. Every connection offers the profile's ALPN list and ALPS, so its
+// JA4 is Chrome's; pkg/http speaks HTTP/2 when the server picks h2.
 tls_new_client :: proc(fd: uintptr, host: string) -> SSL {
 	ctx := tls_client_ctx()
 
@@ -238,8 +243,21 @@ tls_new_client :: proc(fd: uintptr, host: string) -> SSL {
 		tls_resume_session(ssl, host)
 	}
 
-	tls_configure_ssl(ssl, &profile.default_profile().tls)
+	if !tls_configure_ssl(ssl, &profile.default_profile().tls) {
+		SSL_free(ssl)
+		return nil
+	}
+
 	return ssl
+}
+
+// tls_alpn_selected returns the protocol the server picked by ALPN, "" when it picked
+// none (the connection is then HTTP/1.1). A view into the SSL, valid while it lives.
+tls_alpn_selected :: proc(ssl: SSL) -> string {
+	data: [^]u8
+	n: c.uint
+	SSL_get0_alpn_selected(ssl, &data, &n)
+	return string(data[:n]) if n > 0 else ""
 }
 
 // tls_host_is_ip reports whether host is an IPv4 or IPv6 literal (so it should be
@@ -265,9 +283,6 @@ tls_host_is_ip :: proc(host: string) -> bool {
 //   n/a — the oracle is Chrome 158's recorded ClientHello
 //   (tests/tls/chrome-158-linux.clienthello.hex); pkg/tls/fingerprint_test.odin
 //   compares Larva's against it field by field and by JA4.
-// Deviates:
-//   ALPN offers http/1.1 only and no ALPS is sent, until H2 (#7): JA4 reads `h1` for
-//   Chrome's `h2` and counts one extension fewer. Pinned by fingerprint_test.odin.
 tls_configure_ctx :: proc(ctx: SSL_CTX, p: ^profile.TLS_Profile) -> bool {
 	if SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1 {
 		return false
@@ -323,13 +338,33 @@ tls_configure_ctx :: proc(ctx: SSL_CTX, p: ^profile.TLS_Profile) -> bool {
 	return true
 }
 
-// tls_configure_ssl applies the settings BoringSSL takes only per connection.
-tls_configure_ssl :: proc(ssl: SSL, p: ^profile.TLS_Profile) {
+// tls_configure_ssl applies the settings BoringSSL takes only per connection: ALPS is
+// one (BoringSSL has no SSL_CTX form of it). false when BoringSSL rejects one, which
+// fails the connection closed for the reason tls_configure_ctx gives.
+tls_configure_ssl :: proc(ssl: SSL, p: ^profile.TLS_Profile) -> bool {
 	SSL_set_enable_ech_grease(ssl, c.int(p.ech_grease))
 
 	if p.server_padding_request >= 0 {
 		SSL_set_server_padding_request(ssl, u16(p.server_padding_request))
 	}
+
+	if p.alps_protocol != "" {
+		SSL_set_alps_use_new_codepoint(ssl, c.int(p.alps_new_codepoint))
+		proto := transmute([]u8)p.alps_protocol
+
+		if SSL_add_application_settings(
+			   ssl,
+			   raw_data(proto),
+			   len(proto),
+			   raw_data(p.alps_settings),
+			   len(p.alps_settings),
+		   ) !=
+		   1 {
+			return false
+		}
+	}
+
+	return true
 }
 
 @(private = "file")

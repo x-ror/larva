@@ -58,12 +58,10 @@
   var ArrayPrototypePush1 = P.ArrayPrototypePush1;
   var StringPrototypeToLowerCase = P.StringPrototypeToLowerCase;
 
-  // collectStreamBody materializes a known-length streaming body (a Blob) to a
-  // single Uint8Array so it can be sent with Content-Length framing — matching
-  // Node, which treats a Blob as a known-length body (no duplex required).
-  // ReadableStream / async-iterable bodies do NOT come here: they stream
-  // incrementally as Transfer-Encoding: chunked (see startFetch). An abort signal
-  // is honored mid-read so an infinite/slow producer does not keep allocating
+  // collectStreamBody materializes a streaming body — a Blob, a ReadableStream or an
+  // async iterable — to a single Uint8Array, sent with Content-Length framing: the
+  // transport (pkg/http, through native.request) takes a request body whole. An abort
+  // signal is honored mid-read so an infinite/slow producer does not keep allocating
   // after the caller cancels.
   async function collectStreamBody(src, signal) {
     if (signal && signal.aborted) throw signal.reason;
@@ -127,11 +125,12 @@
   };
 
   // fetch(input, init) — build a Request, then hand the method/url/headers/body
-  // to the Odin transport. native.request settles by invoking one of the two
-  // callbacks we pass: onResponse({status, statusText, headers, body}) on
+  // to the Odin transport. native.request settles by invoking one of the
+  // callbacks we pass: onResponse({status, statusText, headers, hasBody}) on
   // success, or onError(message) on failure. The transport runs on the event
   // loop, so the returned promise resolves on a later tick. http:// and https://
-  // (TLS) are both wired; other schemes reject from the native side.
+  // (TLS, h2 when the server offers it) are both wired; other schemes reject from
+  // the native side.
   //
   // init.signal (AbortSignal) is honored: a pre-aborted signal rejects
   // immediately; an abort that fires mid-flight cancels the native transport
@@ -237,10 +236,12 @@
   }
 
   // sendOne issues a single HTTP exchange (no redirect handling) and resolves
-  // with its Response. The body-framing branch matches fetch()'s contract:
-  //   - a Blob (known length) keeps the buffered Content-Length fast path;
-  //   - a ReadableStream / async-iterable (duplex:'half') streams as chunked;
-  //   - any other body is sent buffered.
+  // with its Response. A stream body (a Blob, or a ReadableStream / async iterable
+  // with duplex:'half') is collected first; any other body is already bytes.
+  //
+  // Deviates from Chrome, which streams a duplex:'half' body over HTTP/2 (and refuses
+  // one over HTTP/1.1): it is collected here, then sent whole, because the transport
+  // every page request shares takes a body whole (pkg/runtime/fetch.odin).
   function sendOne(req, signal) {
     var headerLines = serializeHeaders(req.headers);
     // Per hop: a redirect is matched against the jar on its own URL, after the hop
@@ -248,14 +249,11 @@
     var jarCookies = cookies().forRequest(req.url, req.credentials);
     if (jarCookies !== '') headerLines += 'cookie: ' + jarCookies + '\r\n';
     if (req.streamBody) {
-      if (!req.streamNeedsDuplex) {
-        return collectStreamBody(req.streamBody, signal).then(function (bytes) {
-          return startFetch(req, headerLines, bytes, null, signal);
-        });
-      }
-      return startFetch(req, headerLines, null, req.streamBody, signal);
+      return collectStreamBody(req.streamBody, signal).then(function (bytes) {
+        return startFetch(req, headerLines, bytes, signal);
+      });
     }
-    return startFetch(req, headerLines, req.bodyBytes, null, signal);
+    return startFetch(req, headerLines, req.bodyBytes, signal);
   }
 
   // cancelBody discards a response body we will not surface (an intermediate
@@ -367,20 +365,12 @@
     return requestState(new Request(nextUrl, nextInit, FETCH));
   }
 
-  // startFetch hands the request to the Odin transport and wires its streaming
-  // callbacks (see native.request in pkg/runtime/fetch.odin) to a public
-  // ReadableStream. onResponse resolves the promise with a Response whose body
-  // streams incrementally; onChunk/onEnd feed and finish that stream; onError
-  // rejects a pre-headers failure.
-  //
-  // streamSource (optional) is a ReadableStream / async-iterable request body that
-  // is streamed incrementally (Transfer-Encoding: chunked) rather than buffered:
-  // the native side pulls one chunk at a time by invoking onBodyDrain, the pump
-  // reads the producer and hands each chunk back through handles.pushBody, and
-  // signals completion (or a producer error) through handles.endBody. The pull/push
-  // protocol holds at most one chunk in flight, so socket write backpressure (the
-  // native side defers onBodyDrain until the socket drains) pauses the producer.
-  function startFetch(req, headerLines, body, streamSource, signal) {
+  // startFetch hands the request to the Odin transport (see native.request in
+  // pkg/runtime/fetch.odin) and wires its callbacks to a public ReadableStream.
+  // onResponse resolves the promise with a Response whose body stream onChunk/onEnd
+  // feed and finish; onError rejects. The request's mode and the page's URL go along:
+  // the transport computes Sec-Fetch-Mode/-Site, Referer and Origin from them.
+  function startFetch(req, headerLines, body, signal) {
     return new Promise(function (resolve, reject) {
       var abortListener = null;
       // sink.body is the makeTransportStream handle (enqueue/close/error +
@@ -388,113 +378,17 @@
       var sink = { body: null, ended: false, endErr: null };
       var handles = null;
 
-      // --- request-body producer pump (streamSource only) ---
-      var bodyReader = null; // ReadableStream reader, if the source is one
-      var bodyIterator = null; // async iterator, otherwise
-      var producing = false; // a producer read is in flight
-      var producerDone = false; // producer finished, errored, or was torn down
-      var sourceReleased = false; // the producer reader/iterator has been released once
-
-      function setupProducer() {
-        if (!streamSource) return;
-        if (typeof streamSource.getReader === 'function') {
-          bodyReader = streamSource.getReader();
-        } else {
-          bodyIterator = streamSource[Symbol.asyncIterator]();
-        }
-      }
-
-      function readNextChunk() {
-        return bodyReader ? bodyReader.read() : bodyIterator.next();
-      }
-
-      function cancelProducer(reason) {
-        producerDone = true;
-        if (sourceReleased) return; // release the source reader/iterator exactly once
-        sourceReleased = true;
-        try {
-          var p = null;
-          if (bodyReader && typeof bodyReader.cancel === 'function') p = bodyReader.cancel(reason);
-          else if (bodyIterator && typeof bodyIterator.return === 'function')
-            p = bodyIterator.return();
-          // cancel()/return() return promises; swallow a rejected teardown so a
-          // throwing producer cleanup does not surface as an unhandled rejection.
-          if (p && typeof p.catch === 'function') p.catch(function () {});
-        } catch {}
-      }
-
-      // failProducer aborts the request: cancel the source and tell the native side
-      // to tear the in-flight upload down (which rejects the fetch promise).
-      function failProducer(err) {
-        if (producerDone) return;
-        cancelProducer(err);
-        var msg =
-          err && err.message ? err.message : err === undefined ? 'request body error' : String(err);
-        if (handles && typeof handles.endBody === 'function') handles.endBody(msg);
-      }
-
-      // pumpBody pulls exactly one chunk from the producer and pushes it to the
-      // native transport. The native side calls onBodyDrain to request the next
-      // one once the current chunk has drained to the socket (backpressure).
-      function pumpBody() {
-        if (producing || producerDone) return;
-        producing = true;
-        var p;
-        try {
-          p = readNextChunk();
-        } catch (e) {
-          producing = false;
-          failProducer(e);
-          return;
-        }
-        Promise.resolve(p).then(
-          function (res) {
-            producing = false;
-            if (producerDone) return;
-            if (res.done) {
-              producerDone = true;
-              if (handles && typeof handles.endBody === 'function') handles.endBody(null);
-              return;
-            }
-            var bytes;
-            try {
-              bytes = chunkToBytes(res.value);
-            } catch (e) {
-              failProducer(e);
-              return;
-            }
-            // An empty chunk frames to nothing on the wire (and a zero-size chunk
-            // would be read as the terminator), so skip it and pull the next.
-            if (bytes.length === 0) {
-              pumpBody();
-              return;
-            }
-            if (handles && typeof handles.pushBody === 'function') handles.pushBody(bytes);
-          },
-          function (err) {
-            producing = false;
-            failProducer(err);
-          },
-        );
-      }
-
-      function onBodyDrain() {
-        pumpBody();
-      }
-
       function cleanup() {
         if (abortListener && signal) {
           signal.removeEventListener('abort', abortListener);
           abortListener = null;
         }
-        producerDone = true; // the request settled — stop pumping the producer
       }
 
       function onResponse(raw) {
         // NB: do NOT remove the abort listener here. The promise resolves at the
-        // head, but the body is still streaming — an abort after headers must
-        // still tear the transport down and error the body stream. cleanup runs
-        // when the body settles (onEnd), fails (onError), or is cancelled.
+        // head, and an abort before the body's end must still error the body stream.
+        // cleanup runs when the body settles (onEnd), fails (onError), or is cancelled.
         var headers = new Headers();
         var pairs = raw.headers || [];
         var setCookies = [];
@@ -511,17 +405,14 @@
         var bodyArg = null;
         if (raw.hasBody) {
           var bodyHandle = makeTransportStream({
-            pull: function () {
-              if (handles && typeof handles.resume === 'function') handles.resume();
-            },
+            pull: function () {},
             cancel: function () {
               cleanup();
               if (handles && typeof handles.cancel === 'function') handles.cancel();
             },
           });
           sink.body = bodyHandle;
-          // A terminal signal that arrived before the stream existed (a fully
-          // buffered, same-tick body) is replayed here.
+          // A terminal signal that arrived before the stream existed is replayed here.
           if (sink.ended) {
             if (sink.endErr != null) bodyHandle.error(new TypeError(String(sink.endErr)));
             else bodyHandle.close();
@@ -540,17 +431,11 @@
       }
 
       function onError(message) {
-        // Release a still-locked producer source on a pre-headers / synchronous
-        // failure (e.g. a bad URL rejects before the body is ever pumped); a no-op
-        // when there is no stream source or it was already released.
-        cancelProducer(new TypeError(String(message)));
         cleanup();
         reject(new TypeError(String(message)));
       }
 
-      // Per body chunk: enqueue and report whether to keep reading (backpressure).
-      // enqueue() already maps a non-positive desiredSize (or a closed/cancelled
-      // stream) to false, so the transport pauses or stops as appropriate.
+      // Per body chunk: enqueue it (the transport delivers a complete body).
       function onChunk(bytes) {
         if (sink.body) return sink.body.enqueue(bytes);
         return true;
@@ -567,11 +452,6 @@
         }
       }
 
-      // Acquire the producer reader before starting the transport so a locked /
-      // unusable stream rejects this promise synchronously (executor throw) rather
-      // than after the request is already in flight.
-      setupProducer();
-
       handles = native.request(
         req.method,
         req.url,
@@ -581,16 +461,14 @@
         onError,
         onChunk,
         onEnd,
-        streamSource ? true : false,
-        streamSource ? onBodyDrain : null,
+        req.mode,
+        require('internal/blob').pageURL(),
       );
 
       if (signal) {
         abortListener = function () {
           cleanup();
-          // Stop the producer and tear down the native transport without invoking
-          // onResponse/onError.
-          cancelProducer(signal.reason);
+          // Tear down the native transport without invoking onResponse/onError.
           if (handles && typeof handles.cancel === 'function') handles.cancel();
           // Pre-headers: reject the fetch promise. Post-headers (promise already
           // resolved): error the in-flight body stream with the abort reason.

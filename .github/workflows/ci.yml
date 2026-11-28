@@ -66,6 +66,14 @@ jobs:
           install-odin: ${{ needs.scope.outputs.scope != 'docs' }}
           cache-native-deps: ${{ needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full' }}
 
+      # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
+      - name: Cache nghttp2
+        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
+        uses: actions/cache@v6
+        with:
+          path: .deps/nghttp2
+          key: nghttp2-${{ runner.os }}-${{ hashFiles('scripts/build-nghttp2.sh') }}
+
       - name: Type-check
         if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
         run: make check
@@ -124,6 +132,14 @@ jobs:
           install-sqlite: 'true'
           install-odin: 'true'
           cache-native-deps: 'true'
+
+      # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
+      - name: Cache nghttp2
+        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
+        uses: actions/cache@v6
+        with:
+          path: .deps/nghttp2
+          key: nghttp2-${{ runner.os }}-${{ hashFiles('scripts/build-nghttp2.sh') }}
 
       - name: Build
         run: make build
@@ -215,6 +231,14 @@ jobs:
           install-sqlite: 'true'
           install-odin: 'true'
           cache-native-deps: 'true'
+
+      # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
+      - name: Cache nghttp2
+        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
+        uses: actions/cache@v6
+        with:
+          path: .deps/nghttp2
+          key: nghttp2-${{ runner.os }}-${{ hashFiles('scripts/build-nghttp2.sh') }}
 
       - name: Test (mutation gate)
         run: make test-mutation SHARD=${{ matrix.shard }}/3 ${{ needs.scope.outputs.scope != 'full' && 'CHANGED=1' || '' }}

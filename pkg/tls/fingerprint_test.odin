@@ -17,8 +17,14 @@ import "core:testing"
 // then wants to read), and the bytes read off the other end.
 //
 // Compared modulo what is random by design — GREASE values, extension order (Chrome
-// permutes it), key shares, the random, SNI — and modulo the two deviations
-// pkg/profile names: ALPN offers http/1.1 alone, and no ALPS (17613), until H2 (#7).
+// permutes it), key shares, the random, SNI. Nothing else is excused: the JA4 is
+// Chrome's to the character.
+
+// JA4 of tests/tls/chrome-158-linux.clienthello.hex, as scripts/record-tls-hello.mjs
+// printed it when the recording was made: the fixture parsed by ja4 below must still
+// produce it, so the test cannot drift along with a re-recorded or mis-parsed fixture.
+@(private = "file")
+CHROME_158_JA4 :: "t13d1517h2_8daaf6152771_344585cda68d"
 
 @(private = "file")
 CHROME_158_HELLO_HEX :: #load("../../tests/tls/chrome-158-linux.clienthello.hex", string)
@@ -173,22 +179,16 @@ hex_list :: proc(v: []u16, sorted: bool) -> string {
 }
 
 // ja4 is FoxIO's JA4 (TLS over TCP), GREASE dropped from every list, signature
-// algorithms included. `drop` names extensions to leave out, which is how a documented
-// deviation is applied to Chrome's side before the comparison.
+// algorithms included, the ALPN part from the first offered protocol.
 @(private = "file")
-ja4 :: proc(h: Hello, alpn: string, drop: []u16 = nil) -> string {
+ja4 :: proc(h: Hello) -> string {
 	ciphers := no_grease(h.ciphers[:])
-	exts := make([dynamic]u16, context.temp_allocator)
-
-	for e in no_grease(h.exts[:]) {
-		if !slice.contains(drop, e) {
-			append(&exts, e)
-		}
-	}
+	exts := no_grease(h.exts[:])
+	alpn := h.alpn[0] if len(h.alpn) > 0 else "00"
 
 	v := slice.max(no_grease(h.versions[:]))
 	ver := v == 0x0304 ? "13" : "12"
-	sni := slice.contains(exts[:], EXT_SNI) ? "d" : "i"
+	sni := slice.contains(exts, EXT_SNI) ? "d" : "i"
 	a := fmt.tprintf("t%s%s%02d%02d%c%c", ver, sni, min(len(ciphers), 99), min(len(exts), 99), alpn[0], alpn[len(alpn) - 1])
 	c_exts := make([dynamic]u16, context.temp_allocator)
 
@@ -272,36 +272,22 @@ clienthello_matches_chrome_158 :: proc(t: ^testing.T) {
 	testing.expect(t, is_grease(larva.sigalgs[0]), "first signature algorithm is not GREASE")
 	testing.expect_value(t, count_grease(larva.exts[:]), count_grease(chrome.exts[:]))
 
-	// The extension SET is Chrome's less ALPS (the deviation); order is permuted.
-	chrome_exts := make([dynamic]u16, context.temp_allocator)
+	// The extension SET is Chrome's, ALPS (17613) included; order is permuted.
+	testing.expect_value(t, hex_list(no_grease(larva.exts[:]), true), hex_list(no_grease(chrome.exts[:]), true))
 
-	for e in no_grease(chrome.exts[:]) {
-		if e != EXT_ALPS {
-			append(&chrome_exts, e)
-		}
-	}
-
-	testing.expect_value(t, hex_list(no_grease(larva.exts[:]), true), hex_list(chrome_exts[:], true))
-
-	// Fixed-content extensions byte for byte: status_request, ec_point_formats,
-	// compress_certificate (brotli), psk_key_exchange_modes, trust_anchors,
-	// server_padding, renegotiation_info.
-	for e in ([]u16{5, 11, 27, 45, 0xca34, 4832, 0xff01}) {
+	// Fixed-content extensions byte for byte: status_request, ALPN (h2, http/1.1),
+	// ec_point_formats, compress_certificate (brotli), psk_key_exchange_modes, ALPS (its
+	// protocol list: h2), trust_anchors, server_padding, renegotiation_info.
+	for e in ([]u16{5, EXT_ALPN, 11, 27, 45, EXT_ALPS, 0xca34, 4832, 0xff01}) {
 		testing.expectf(t, slice.equal(larva.bodies[e], chrome.bodies[e]), "extension %04x differs from Chrome's", e)
 	}
 
-	// The ALPN deviation, pinned: http/1.1 alone until H2 (#7).
-	testing.expect_value(t, len(larva.alpn), 1)
+	testing.expect_value(t, strings.join(larva.alpn[:], ",", context.temp_allocator), "h2,http/1.1")
 
-	if len(larva.alpn) == 1 {
-		testing.expect_value(t, larva.alpn[0], "http/1.1")
-	}
-
-	// JA4: Larva's equals Chrome's with the two deviations applied to Chrome's side.
-	larva_ja4 := ja4(larva, "http/1.1")
-	chrome_ja4 := ja4(chrome, "http/1.1", {EXT_ALPS})
-	testing.expect_value(t, larva_ja4, chrome_ja4)
-	log.infof("JA4 chrome %s (as recorded) | chrome less deviations %s | larva %s", ja4(chrome, chrome.alpn[0]), chrome_ja4, larva_ja4)
+	// JA4: Larva's is Chrome's, and Chrome's is still what was recorded.
+	testing.expect_value(t, ja4(chrome), CHROME_158_JA4)
+	testing.expect_value(t, ja4(larva), CHROME_158_JA4)
+	log.infof("JA4 chrome %s | larva %s", ja4(chrome), ja4(larva))
 
 	// Permutation: a second connection's extension order differs (16! orders).
 	rec2, rec2_ok := larva_hello(t, "echo.larva.test")

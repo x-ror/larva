@@ -49,8 +49,8 @@ import jsc "lava:pkg/jsc"
 // Deviates (unrecorded; pinned by cmd/lava/page_network_script_test.odin):
 //   - a module's text is scanned for its imports when it arrives and transformed again
 //     at the walk: two passes of the tokenizer per module, for a synchronous walk.
-//   - the request is a `cors` one by its Sec-Fetch-Mode, but no `Origin` is sent and the
-//     response's CORS headers are not checked; a cross-origin module runs as a
+//   - the request is a `cors` one (Sec-Fetch-Mode, and Origin to another origin), but
+//     the response's CORS headers are not checked; a cross-origin module runs as a
 //     same-origin one would. A `file:` page does not fetch http(s) imports at all.
 //   - the module map is keyed by request URL; a redirect does not change the URL a
 //     module's imports resolve against.
@@ -449,7 +449,7 @@ module_request :: proc(dom: ^Dom_Page, url: string) {
 		failed = true,
 	}
 
-	if req, ok := script_request(dom, key, "cors"); ok {
+	if req, ok := script_request(dom, key, .Cors); ok {
 		f := new(Module_Fetch, s.allocator)
 		f^ = {
 			owner     = s,

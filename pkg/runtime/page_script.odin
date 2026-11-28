@@ -948,24 +948,22 @@ url_scheme_end :: proc(url: string) -> int {
 
 // script_fetch_start starts the network fetch of `url` for `job` on the page's loop:
 // a GET with the page's cookie jar (Cookie sent, Set-Cookie stored, redirects
-// included) through the page's proxy (Runtime_State.proxy), the profile's User-Agent
-// and Accept (pkg/http's defaults), and what a classic `<script src>` without
-// `crossorigin` sends besides. On success the job holds
-// the fetch and is not ready; otherwise it stays failed (no loop, the page's script
-// bytes spent, a request pkg/http refuses).
+// included) through the page's proxy (Runtime_State.proxy), with the profile's header
+// set for a classic `<script src>` without `crossorigin` (script_request). On success
+// the job holds the fetch and is not ready; otherwise it stays failed (no loop, the
+// page's script bytes spent, a request pkg/http refuses).
 //
 // Chrome:
-//   A no-cors script request: `Sec-Fetch-Dest: script`, `Sec-Fetch-Mode: no-cors`,
-//   Sec-Fetch-Site and Referer per http.subresource_context. Unrecorded (no recording
-//   captures request headers); pinned by cmd/lava/page_network_script_test.odin.
+//   A no-cors script request: Chrome 158's fields and order for it,
+//   tests/headers/chrome-158-linux.*.json "script", pinned by
+//   cmd/lava/request_headers_test.odin and cmd/lava/page_network_script_test.odin.
 // Deviates:
-//   No Accept-Language and no User-Agent Client Hints headers (`Sec-CH-UA*`), which
-//   Chrome sends; cookies are stored and sent as same-site whatever the script's site.
+//   Cookies are stored and sent as same-site whatever the script's site.
 @(private = "file")
 script_fetch_start :: proc(dom: ^Dom_Page, job: ^Script_Job, url: string) {
 	page := dom.page
 	s := &dom.scripts
-	req, ok := script_request(dom, url, "no-cors")
+	req, ok := script_request(dom, url, .No_Cors)
 
 	if !ok {
 		return
@@ -996,12 +994,12 @@ script_fetch_start :: proc(dom: ^Dom_Page, job: ^Script_Job, url: string) {
 }
 
 // script_request is the GET a script element's network fetch makes of `url`: the page's
-// cookie jar and proxy, the Sec-Fetch-* headers of a script request in `mode` (`no-cors` for a
-// classic script without `crossorigin`, `cors` for a module) and the Referer, under what
-// is left of the page's script byte budget. Headers in the temp arena. ok false when the
-// page has no loop or the budget is spent.
+// cookie jar and proxy, a script destination in `mode` (no-cors for a classic script
+// without `crossorigin`, cors for a module) from the page's URL — from which pkg/http
+// computes Sec-Fetch-Site, Referer and Origin on every hop — under what is left of the
+// page's script byte budget. ok false when the page has no loop or the budget is spent.
 @(private)
-script_request :: proc(dom: ^Dom_Page, url, mode: string) -> (req: http.Request, ok: bool) {
+script_request :: proc(dom: ^Dom_Page, url: string, mode: http.Mode) -> (req: http.Request, ok: bool) {
 	page := dom.page
 	s := &dom.scripts
 	budget := SCRIPT_PAGE_MAX_BYTES - s.script_bytes
@@ -1010,24 +1008,16 @@ script_request :: proc(dom: ^Dom_Page, url, mode: string) -> (req: http.Request,
 		return {}, false
 	}
 
-	from := http.subresource_context(s.document_url, url)
-	headers := make([dynamic]http.Header, 0, 4, context.temp_allocator)
-	append(&headers, http.Header{"Sec-Fetch-Site", from.site})
-	append(&headers, http.Header{"Sec-Fetch-Mode", mode})
-	append(&headers, http.Header{"Sec-Fetch-Dest", "script"})
-
-	if from.referer != "" {
-		append(&headers, http.Header{"Referer", from.referer})
-	}
-
 	req = http.Request {
 		url            = url,
-		headers        = headers[:],
 		max_body_bytes = min(SCRIPT_MAX_BYTES, budget),
 		cookie_jar     = page.state.cookie_jar,
 		// A `lava serve` request's proxy (page_crawl.odin) takes the page's scripts as it
 		// takes its document and its fetch()/XHR; pkg/http clones it into the transfer.
 		proxy          = page.state.proxy,
+		destination    = .Script,
+		mode           = mode,
+		initiator      = s.document_url,
 	}
 	return req, true
 }

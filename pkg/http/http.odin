@@ -17,7 +17,7 @@ DEFAULT_USER_AGENT :: profile.DEFAULT_USER_AGENT
 // A page larger than this is refused rather than buffered: the server picks the size,
 // and the timeout alone does not bound memory on a fast link.
 DEFAULT_MAX_BODY_BYTES :: 64 * 1024 * 1024
-// Status line and headers together. The same bound the runtime's fetch uses.
+// Status line and headers together.
 MAX_HEAD_BYTES :: 64 * 1024
 
 // A set of ASCII bytes, tested with `b in set`; any byte >= 128 is simply not in it.
@@ -28,10 +28,38 @@ Ascii_Set :: bit_set[byte(0) ..< 128;u128]
 // Request or Response are owned copies, not views into a parse buffer.
 Header :: pico.Header
 
+// What a request fetches; it picks the header set the profile sends (pkg/profile).
+Destination :: profile.Destination
+
+// The Fetch standard's request mode, sent as Sec-Fetch-Mode. The zero value is a
+// navigation's.
+Mode :: enum u8 {
+	Navigate,
+	No_Cors,
+	Cors,
+	Same_Origin,
+}
+
+// Sec-Fetch-Site's answers. None is a navigation the user started.
+Site :: enum u8 {
+	None,
+	Same_Origin,
+	Same_Site,
+	Cross_Site,
+}
+
+// What a transfer does with a 3xx that carries a Location.
+Redirect_Mode :: enum u8 {
+	Follow, // up to MAX_REDIRECTS, on new connections
+	Manual, // the 3xx is the response; the caller follows it, or not
+}
+
 Request :: struct {
 	method:         string, // "" is GET
 	url:            string,
-	headers:        []Header, // a caller header replaces the default of the same name
+	// A caller's header replaces the profile's of the same name, in that field's place
+	// (request_fields); the others go where the profile puts a caller's.
+	headers:        []Header,
 	body:           []byte,
 	timeout_ms:     int, // the whole transfer, redirects included; 0 is DEFAULT_TIMEOUT_MS
 	max_body_bytes: int, // 0 is DEFAULT_MAX_BODY_BYTES
@@ -45,7 +73,19 @@ Request :: struct {
 	// The proxy every hop goes through (pkg/http/proxy), or the zero value for none.
 	// Copied by fetch.
 	proxy:          proxy.Proxy,
+	// What the request fetches, and in which mode: they pick the profile's header set and
+	// the Sec-Fetch-* values. The zero values are a navigation.
+	destination:    Destination,
+	mode:           Mode,
+	// The URL of the document making the request, which Sec-Fetch-Site, Referer and
+	// Origin are computed against on every hop; "" for a navigation the user started.
+	// Must be an http(s) URL parse_url takes when set; anything else is treated as "".
+	initiator:      string,
+	redirect:       Redirect_Mode,
 }
+
+// Handle names a transfer fetch started, for cancel. It is valid until on_done runs.
+Handle :: distinct rawptr
 
 Error :: enum {
 	None,
@@ -64,14 +104,19 @@ Error :: enum {
 	Too_Many_Redirects,
 	Timeout,
 	No_Transport, // no transport on this target
-	// The loop was destroyed before the response was complete; also what fetch returns
-	// when called on a loop being destroyed.
+	// The loop was destroyed before the response was complete, or the caller cancelled
+	// it (cancel); also what fetch returns when called on a loop being destroyed.
 	// Deviates: no Chrome counterpart (a torn-down engine shows no response at all), so
 	// this is the client's own report. Pinned by destroying_the_loop_cancels_a_fetch_in_flight.
 	Cancelled,
 	// The proxy failed: it could not be resolved or reached, refused the CONNECT tunnel
 	// (any non-2xx), or answered an absolute-form request with 407.
 	Proxy,
+	// An HTTP/2 failure: the server reset the stream (RST_STREAM) or refused it, ended the
+	// connection with an error GOAWAY, or broke the protocol (a malformed frame or
+	// response, which nghttp2 answers with a reset or GOAWAY of its own). Chrome reports
+	// these as its ERR_HTTP2_* errors.
+	HTTP2,
 }
 
 // Response owns every string and buffer in it, in the allocator the request ran with.
@@ -112,12 +157,14 @@ Done_Proc :: #type proc(response: Response, user_data: rawptr)
 //   .None once `on_done` is guaranteed to run; any other error means the request did
 //   not start and `on_done` will not run: .Cancelled when `loop` is being destroyed (a
 //   fetch from an on_done that destroy runs).
+//   handle     Set to the transfer's Handle when fetch returns .None, for cancel.
 fetch :: proc(
 	loop: ^eventloop.Loop,
 	req: Request,
 	on_done: Done_Proc,
 	user_data: rawptr = nil,
 	allocator := context.allocator,
+	handle: ^Handle = nil,
 ) -> Error {
 	assert(loop != nil && on_done != nil)
 
@@ -131,7 +178,14 @@ fetch :: proc(
 		return err
 	}
 
-	return transfer_start(loop, req, url, on_done, user_data, allocator)
+	return transfer_start(loop, req, url, on_done, user_data, allocator, handle)
+}
+
+// cancel ends the transfer `h` names: on_done runs from inside cancel with .Cancelled,
+// the connection is closed and a pool job it waits on is detached. `h` must be one
+// fetch returned whose on_done has not run yet; it is invalid once cancel returns.
+cancel :: proc(h: Handle) {
+	transfer_cancel(h)
 }
 
 // set_cookie_for_url stores one set-cookie-string in `jar` as if `url`'s response had

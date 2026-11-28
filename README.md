@@ -34,8 +34,10 @@ for how the runtime pieces fit together.
 - `cmake`, `git`, a C++ compiler and network access on the first build (Linux):
   `pkg/html` links [lexbor](https://github.com/lexbor/lexbor) and `pkg/tls` links
   [BoringSSL](https://boringssl.googlesource.com/boringssl) (HTTPS, with Chrome's TLS
-  ClientHello), which `scripts/build-lexbor.sh` and `scripts/build-boringssl.sh` fetch
-  at a pinned commit, check by commit id and build into `.deps/`. No system OpenSSL is
+  ClientHello), and `pkg/http` links [nghttp2](https://github.com/nghttp2/nghttp2)
+  (HTTP/2, with Chrome's connection preface), which `scripts/build-lexbor.sh`,
+  `scripts/build-boringssl.sh` and `scripts/build-nghttp2.sh` fetch at a pinned commit,
+  check by commit id and build into `.deps/`. No system OpenSSL or libnghttp2 is
   linked.
 
 On Linux, the JSC package is exposed through `pkg-config` as `javascriptcoregtk-6.0`,

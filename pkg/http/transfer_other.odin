@@ -13,8 +13,13 @@ transfer_start :: proc(
 	on_done: Done_Proc,
 	user_data: rawptr,
 	allocator: runtime.Allocator,
+	handle: ^Handle,
 ) -> Error {
 	u := url
 	url_destroy(&u, allocator)
 	return .No_Transport
 }
+
+// Nothing ever starts here, so there is nothing to cancel.
+@(private)
+transfer_cancel :: proc(h: Handle) {}

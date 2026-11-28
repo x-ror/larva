@@ -8,9 +8,10 @@
 // A leaf package: it imports nothing, so pkg/http (no JS) and pkg/runtime can both
 // depend on it without either depending on the other.
 //
-// Only the desktop Linux Chrome 158 profile exists, and it is the default. Issue #8 adds
-// the rest (TLS ClientHello, H2 SETTINGS, header sets per destination, Client Hints,
-// macOS/Windows/Android profiles); this table is where those fields go.
+// Only the desktop Linux Chrome 158 profile exists, and it is the default. It carries the
+// TLS ClientHello (#6), the HTTP/2 connection preface (#7) and the request header set per
+// destination (#8); macOS/Windows/Android profiles are later work, and this table is where
+// their fields go.
 package larva_profile
 
 // The User-Agent is a constant as well as a field: pkg/http's default header table is
@@ -49,6 +50,59 @@ Client_Profile :: struct {
 	ua_data:              UA_Data,
 	connection:           Network_Information,
 	tls:                  TLS_Profile,
+	h2:                   H2_Profile,
+	// The request header fields per destination, in wire order (#8).
+	headers:              [Destination]Request_Headers,
+}
+
+// What a request fetches, as the Fetch standard's destination: it picks the header set.
+// The zero value is a navigation, what `lava fetch` and `lava serve` make.
+Destination :: enum u8 {
+	Document, // a navigation: Sec-Fetch-Mode navigate
+	Script, // a `<script src>`, classic or module
+	Empty, // fetch() and XMLHttpRequest
+}
+
+// The header fields a client writes for one destination: their order on the wire and the
+// values that depend on the destination alone. Read off a recorded Chrome request
+// (tests/headers/, recorded by scripts/record-request-headers.mjs against a local TLS
+// server), which cmd/lava/request_headers_test.odin compares Larva's requests against.
+// HTTP/1.1 and HTTP/2 share the order: h1 opens with Host and Connection, h2 with the
+// pseudo-fields (H2_Profile.pseudo_order), and only h2 carries Priority.
+Request_Headers :: struct {
+	order:    []Header_Field,
+	accept:   string,
+	// The RFC 9218 Priority field, sent over HTTP/2 only.
+	priority: string,
+}
+
+// One slot in a Request_Headers order. A field the caller set goes in the slot of its
+// name (its value replacing the client's), so a page's `Cookie` or `Accept` keeps
+// Chrome's position; Caller holds the caller's fields no slot names, in the caller's
+// order. The Caller_* slots are where Chrome puts a field a page set itself, which is
+// not where its own value of that field goes: a page's Accept follows User-Agent, the
+// default one follows Sec-CH-UA-Mobile.
+Header_Field :: enum u8 {
+	Content_Length,
+	Caller,
+	Sec_CH_UA,
+	Sec_CH_UA_Mobile,
+	Sec_CH_UA_Platform,
+	Upgrade_Insecure_Requests,
+	User_Agent,
+	Caller_Accept,
+	Caller_Content_Type,
+	Accept,
+	Origin,
+	Sec_Fetch_Site,
+	Sec_Fetch_Mode,
+	Sec_Fetch_User,
+	Sec_Fetch_Dest,
+	Referer,
+	Accept_Encoding,
+	Accept_Language,
+	Cookie,
+	Priority,
 }
 
 // The TLS ClientHello (#6): what pkg/tls configures BoringSSL with so a JA3/JA4 capture
@@ -67,6 +121,12 @@ TLS_Profile :: struct {
 	sigalgs:                 []u16,
 	// ALPN protocol list, in wire format (each name length-prefixed).
 	alpn:                    []u8,
+	// ALPS (application_settings): the ALPN protocol it is offered for ("" sends no
+	// extension), the settings value sent if the server negotiates it, and whether the
+	// extension goes out under the new codepoint (17613) or the old one (17513).
+	alps_protocol:           string,
+	alps_settings:           []u8,
+	alps_new_codepoint:      bool,
 	// draft-ietf-tls-trust-anchor-ids: the TrustAnchorIDs Chrome requests, wire format
 	// without the outer length. Empty sends no extension.
 	trust_anchors:           []u8,
@@ -86,6 +146,44 @@ TLS_Profile :: struct {
 	signed_cert_timestamps:  bool,
 	// Resume with session tickets / TLS 1.3 PSK from a per-host cache.
 	session_resumption:      bool,
+}
+
+// The HTTP/2 connection preface (#7): what pkg/http's H2 client sends before and with
+// its first request, so an Akamai-style H2 fingerprint of Larva reads as this browser's
+// (`SETTINGS|WINDOW_UPDATE|PRIORITY frames|pseudo-header order`). Read off a recorded
+// Chrome preface (tests/h2/, recorded by scripts/record-h2-preface.mjs against a local
+// TLS listener), which pkg/http/h2_fingerprint_test.odin compares Larva's against.
+H2_Profile :: struct {
+	// The SETTINGS frame's entries, in the order they are sent.
+	settings:          []H2_Setting,
+	// The connection-level receive window. The WINDOW_UPDATE that follows SETTINGS
+	// raises the RFC 9113 default (65535) to it, so the frame carries the difference.
+	connection_window: u32,
+	// Order of the request pseudo-header fields.
+	pseudo_order:      [4]H2_Pseudo,
+	// The PRIORITY flag on a request's HEADERS (RFC 7540 §6.2); weight 0 sends none.
+	headers_priority:  H2_Priority,
+}
+
+// An RFC 9113 §6.5.2 setting: its identifier and value.
+H2_Setting :: struct {
+	id:    u16,
+	value: u32,
+}
+
+H2_Pseudo :: enum u8 {
+	Method,
+	Authority,
+	Scheme,
+	Path,
+}
+
+// RFC 7540 §5.3 priority as HEADERS carries it. weight is the effective weight, 1..256
+// (the wire byte is weight-1); 0 means no PRIORITY flag at all.
+H2_Priority :: struct {
+	weight:     int,
+	exclusive:  bool,
+	depends_on: u32,
 }
 
 // navigator.userAgentData (User-Agent Client Hints). The low-entropy values (brands,
@@ -203,12 +301,8 @@ CHROME_158_LINUX := Client_Profile {
 	},
 	connection = {effective_type = "4g", rtt = 50, downlink = 10, save_data = false},
 	// Chrome 158's ClientHello, from tests/tls/chrome-158-linux.clienthello.hex (Chrome for
-	// Testing 158.0.8127.36, headless, Linux, at a non-localhost name).
-	// ALPN offers http/1.1 only: Larva speaks HTTP/1.1 until H2 (#7), and offering h2 to a
-	// server that picks it would break the request. Chrome offers h2,http/1.1 and sends
-	// ALPS (17613) for h2; both are deviations in the JA4 (`h1` for `h2`, one extension
-	// fewer), and fingerprint_test.odin names them. ECH GREASE is off because the
-	// recording carries no encrypted_client_hello extension.
+	// Testing 158.0.8127.36, headless, Linux, at a non-localhost name). ECH GREASE is off
+	// because the recording carries no encrypted_client_hello extension.
 	tls = {
 		cipher_list = "ALL:!aPSK:!ECDSA+SHA1:!3DES",
 		// X25519MLKEM768, X25519, P-256, P-384.
@@ -226,7 +320,15 @@ CHROME_158_LINUX := Client_Profile {
 			0x0806, // rsa_pss_rsae_sha512
 			0x0601, // rsa_pkcs1_sha512
 		},
-		alpn = {8, 'h', 't', 't', 'p', '/', '1', '.', '1'},
+		alpn = {2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'},
+		// ALPS for h2 under the new codepoint, as the ClientHello recording shows. The
+		// value goes out only to a server that negotiates ALPS, so it has a recording
+		// of its own, tests/h2/chrome-158-linux.alps.hex (scripts/record-h2-preface.mjs
+		// with a BoringSSL server, scripts/record-alps): Chrome 158 sends it EMPTY — its
+		// SETTINGS still go in the HTTP/2 preface, not in the handshake.
+		alps_protocol = "h2",
+		alps_settings = {},
+		alps_new_codepoint = true,
 		// The Chrome Root Store's trust anchor IDs (relative OIDs), as recorded.
 		trust_anchors = {
 			0x05, 0x82, 0xdf, 0x13, 0x02, 0x01,
@@ -266,6 +368,98 @@ CHROME_158_LINUX := Client_Profile {
 		ocsp_stapling = true,
 		signed_cert_timestamps = true,
 		session_resumption = true,
+	},
+	// Chrome 158's HTTP/2 preface, from tests/h2/chrome-158-linux.preface.hex (the same
+	// Chrome for Testing build): Akamai fingerprint
+	// `1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p`, and HEADERS flagged
+	// END_STREAM|END_HEADERS|PRIORITY with an exclusive dependency on stream 0, weight 256.
+	h2 = {
+		settings = {
+			{id = 1, value = 65536}, // HEADER_TABLE_SIZE
+			{id = 2, value = 0}, // ENABLE_PUSH
+			{id = 4, value = 6291456}, // INITIAL_WINDOW_SIZE
+			{id = 6, value = 262144}, // MAX_HEADER_LIST_SIZE
+		},
+		// 15 MiB: the WINDOW_UPDATE reads 15663105.
+		connection_window = 15_728_640,
+		pseudo_order = {.Method, .Authority, .Scheme, .Path},
+		headers_priority = {weight = 256, exclusive = true, depends_on = 0},
+	},
+	// Chrome 158's request fields, from tests/headers/chrome-158-linux.{h2,h1}.json (the
+	// same Chrome for Testing build, https at a non-localhost name). Where a slot sits
+	// that no recorded request exercised — Content-Length and Caller for a navigation or a
+	// script, Cookie for a navigation — it follows the fetch() order.
+	headers = {
+		.Document = {
+			order = {
+				.Content_Length,
+				.Caller,
+				.Sec_CH_UA,
+				.Sec_CH_UA_Mobile,
+				.Sec_CH_UA_Platform,
+				.Upgrade_Insecure_Requests,
+				.User_Agent,
+				.Accept,
+				.Origin,
+				.Sec_Fetch_Site,
+				.Sec_Fetch_Mode,
+				.Sec_Fetch_User,
+				.Sec_Fetch_Dest,
+				.Referer,
+				.Accept_Encoding,
+				.Accept_Language,
+				.Cookie,
+				.Priority,
+			},
+			accept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+			priority = "u=0, i",
+		},
+		.Script = {
+			order = {
+				.Content_Length,
+				.Caller,
+				.Sec_CH_UA_Platform,
+				.User_Agent,
+				.Sec_CH_UA,
+				.Sec_CH_UA_Mobile,
+				.Accept,
+				.Origin,
+				.Sec_Fetch_Site,
+				.Sec_Fetch_Mode,
+				.Sec_Fetch_Dest,
+				.Referer,
+				.Accept_Encoding,
+				.Accept_Language,
+				.Cookie,
+				.Priority,
+			},
+			accept = "*/*",
+			priority = "u=1",
+		},
+		.Empty = {
+			order = {
+				.Content_Length,
+				.Caller,
+				.Sec_CH_UA_Platform,
+				.User_Agent,
+				.Caller_Accept,
+				.Sec_CH_UA,
+				.Caller_Content_Type,
+				.Sec_CH_UA_Mobile,
+				.Accept,
+				.Origin,
+				.Sec_Fetch_Site,
+				.Sec_Fetch_Mode,
+				.Sec_Fetch_Dest,
+				.Referer,
+				.Accept_Encoding,
+				.Accept_Language,
+				.Cookie,
+				.Priority,
+			},
+			accept = "*/*",
+			priority = "u=1, i",
+		},
 	},
 }
 

@@ -12,15 +12,17 @@ import cookie "lava:pkg/http/cookie"
 import proxy "lava:pkg/http/proxy"
 import eventloop "lava:pkg/runtime/eventloop"
 import pico "lava:pkg/runtime/picohttpparser"
+import profile "lava:pkg/profile"
 import openssl "lava:pkg/tls"
 
-// One HTTP/1.1 exchange per connection (`Connection: close`), redirects followed on a
-// new connection. Connection reuse, HTTP/2 and client profiles come with stage 2
-// (docs/LARVA.md decision 3).
+// One exchange per connection, redirects followed on a new connection: HTTP/1.1 with
+// `Connection: close`, or HTTP/2 (h2_linux.odin) when the server picks h2 by ALPN, one
+// stream and then the connection is closed. Connection reuse and multiplexing come with
+// stage 2 (docs/LARVA.md decision 3).
 //
-// The runtime's fetch() (pkg/runtime/fetch*.odin) has its own transport and chunked
-// decoder, bound to JS callbacks through Fetch_Request; this one is not, and is the one
-// meant to stay. Moving fetch() onto it is stage-2 work.
+// Every request a page makes goes through here: its document, its `<script src>` and
+// module imports, and its fetch() and XMLHttpRequest (pkg/runtime/fetch.odin), so they
+// all present the profile's ClientHello, HTTP/2 preface and header set (#8).
 
 // Bytes read from the socket per call.
 @(private = "file")
@@ -73,6 +75,9 @@ State :: enum {
 	Writing,
 	Reading_Head,
 	Reading_Body,
+	// HTTP/2: the connection's bytes both ways go through t.h2 (h2_pump), from the
+	// request to the stream's end.
+	H2,
 	Decoding, // the body is a pool worker's until on_decoded
 }
 
@@ -128,6 +133,16 @@ Transfer :: struct {
 	timer:       eventloop.Timer_ID,
 	start_id:    eventloop.Timer_ID, // the immediate that runs begin; 0 once it has
 	head_total:  int, // head bytes of this response, interim 1xx ones included
+	h2:          H2_Conn, // the HTTP/2 session while state == .H2; session nil otherwise
+	follow:      bool, // Redirect_Mode.Follow
+	destination: Destination,
+	req_mode:    Mode,
+	// Hop_Inputs' fields; the initiator and its parse are owned.
+	initiator:   string,
+	init_url:    Url,
+	has_init:    bool,
+	site_floor:  Site,
+	tainted:     bool,
 }
 
 // transfer_start takes ownership of `url`. The work starts on the next loop turn, so
@@ -140,6 +155,7 @@ transfer_start :: proc(
 	on_done: Done_Proc,
 	user_data: rawptr,
 	allocator: runtime.Allocator,
+	handle: ^Handle,
 ) -> Error {
 	context.allocator = allocator
 	t := new(Transfer)
@@ -159,7 +175,17 @@ transfer_start :: proc(
 		out = make([dynamic]byte),
 		head = make([dynamic]byte),
 		resp = {allocator = allocator, headers = make([dynamic]Header), body = make([dynamic]byte)},
+		destination = req.destination,
+		req_mode = req.mode,
+		follow = req.redirect == .Follow,
 	}
+
+	if req.initiator != "" {
+		if init, err := parse_url(req.initiator); err == .None {
+			t.initiator, t.init_url, t.has_init = strings.clone(req.initiator), init, true
+		}
+	}
+
 	t.headers = make([dynamic]Header, 0, len(req.headers))
 	for &h in req.headers {
 		append(&t.headers, Header{strings.clone(h.name), strings.clone(h.value)})
@@ -184,7 +210,42 @@ transfer_start :: proc(
 	// Timers run before immediates in a tick, so finish cancels this if the timeout
 	// comes first.
 	t.start_id = eventloop.set_immediate(loop, on_start, t)
+
+	if handle != nil {
+		handle^ = Handle(t)
+	}
+
 	return .None
+}
+
+// transfer_cancel finishes the transfer with .Cancelled, wherever it is. The enum is
+// spelled out so on_loop_closed's `finish(t, .Cancelled)` stays the one a recorded
+// mutation finds.
+@(private)
+transfer_cancel :: proc(h: Handle) {
+	t := cast(^Transfer)h
+
+	if t != nil {
+		finish(t, Error.Cancelled)
+	}
+}
+
+// request_context answers Request_Context for the transfer's current hop.
+@(private = "file")
+request_context :: proc(t: ^Transfer) -> Request_Context {
+	return hop_context(
+		{
+			destination = t.destination,
+			mode = t.req_mode,
+			method = t.method,
+			initiator = t.initiator,
+			init_url = t.init_url,
+			has_init = t.has_init,
+			site_floor = t.site_floor,
+			tainted = t.tainted,
+		},
+		t.url,
+	)
 }
 
 @(private = "file")
@@ -337,6 +398,8 @@ on_io :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 		write(t)
 	case .Reading_Head, .Reading_Body:
 		read(t)
+	case .H2:
+		h2_pump(t)
 	}
 }
 
@@ -431,7 +494,14 @@ handshake :: proc(t: ^Transfer) {
 	ret := openssl.SSL_connect(t.ssl)
 
 	if ret == 1 {
-		start_write(t)
+		// The ALPN list offers h2 first (the profile's, Chrome's); a server that picks
+		// it gets HTTP/2, one that picks http/1.1 or nothing gets HTTP/1.1.
+		if openssl.tls_alpn_selected(t.ssl) == "h2" {
+			start_h2(t)
+		} else {
+			start_write(t)
+		}
+
 		return
 	}
 
@@ -450,15 +520,22 @@ handshake :: proc(t: ^Transfer) {
 	}
 }
 
+// request_cookies is the Cookie value the jar holds for t.url, empty without a jar.
+// The caller destroys the builder.
 @(private = "file")
-start_write :: proc(t: ^Transfer) {
-	cookies: strings.Builder
-
+request_cookies :: proc(t: ^Transfer) -> (cookies: strings.Builder) {
 	if t.jar != nil {
 		cookies = strings.builder_make(t.allocator)
 		now := time.to_unix_nanoseconds(time.now())
 		cookie.cookie_header(t.jar, cookie_source(t.url), .Http, .Same_Site, now, &cookies)
 	}
+
+	return
+}
+
+@(private = "file")
+start_write :: proc(t: ^Transfer) {
+	cookies := request_cookies(t)
 
 	// An https target's proxy is a tunnel by now; an http one's takes the request itself.
 	absolute := proxied(t) && !t.url.https
@@ -471,11 +548,165 @@ start_write :: proc(t: ^Transfer) {
 		strings.to_string(cookies),
 		absolute,
 		t.proxy.authorization,
+		request_context(t),
 	)
 	strings.builder_destroy(&cookies)
 	t.out_off = 0
 	t.state = .Writing
 	write(t)
+}
+
+// start_h2 opens an HTTP/2 session on the handshaken connection and queues the request:
+// the profile's preface, then HEADERS (and DATA for a body). h2_pump does the I/O from
+// here to the stream's end.
+@(private = "file")
+start_h2 :: proc(t: ^Transfer) {
+	p := &profile.default_profile().h2
+	t.h2 = {
+		allocator = t.allocator,
+		resp      = &t.resp,
+		max_body  = t.max_body,
+	}
+
+	if !h2_open(&t.h2, p) {
+		finish(t, .HTTP2)
+		return
+	}
+
+	// nghttp2 copies the fields on submit, so the Cookie value is released right away.
+	cookies := request_cookies(t)
+	rc := request_context(t)
+	submitted := h2_submit(&t.h2, p, t.method, t.url, t.headers[:], t.body, strings.to_string(cookies), &rc)
+	strings.builder_destroy(&cookies)
+
+	if !submitted {
+		finish(t, .HTTP2)
+		return
+	}
+
+	clear(&t.out)
+	t.out_off = 0
+	t.state = .H2
+	h2_pump(t)
+}
+
+// h2_pump moves bytes for the HTTP/2 session until the socket would block: first what
+// nghttp2 has to send (the preface and request, SETTINGS ACKs, the WINDOW_UPDATEs that
+// reopen the server's window as the body is taken in), then what the server sent, and
+// back to sending, since a read is what makes nghttp2 want to answer. Reads wait while a
+// write is pending; nghttp2 produces output only within the server's flow-control
+// window, so the pending write is bounded.
+@(private = "file")
+h2_pump :: proc(t: ^Transfer) {
+	buf: [READ_CHUNK]byte = ---
+	for {
+		for t.out_off < len(t.out) {
+			n, io := send(t, t.out[t.out_off:])
+			switch io {
+			case .Ok:
+				t.out_off += n
+			case .Would_Block_Write:
+				if !watch(t, .Write) {
+					finish(t, .Write)
+				}
+
+				return
+			case .Would_Block_Read:
+				if !watch(t, .Read) {
+					finish(t, .Write)
+				}
+
+				return
+			case .Closed, .Unclean_EOF, .Failed:
+				finish(t, .Write)
+				return
+			}
+		}
+
+		// Only once the last batch is all out: a TLS write that would block must be
+		// retried from the same buffer, so t.out is not appended to under it.
+		clear(&t.out)
+		t.out_off = 0
+
+		if !h2_output(&t.h2, &t.out) {
+			finish(t, .HTTP2)
+			return
+		}
+
+		if len(t.out) > 0 {
+			continue
+		}
+
+		n, io := recv(t, buf[:])
+		switch io {
+		case .Ok:
+			if !h2_settle(t, h2_recv(&t.h2, buf[:n])) {
+				return
+			}
+		case .Would_Block_Read:
+			if !watch(t, .Read) {
+				finish(t, .Read)
+			}
+
+			return
+		case .Would_Block_Write:
+			if !watch(t, .Write) {
+				finish(t, .Read)
+			}
+
+			return
+		case .Closed, .Unclean_EOF:
+			// The stream had not ended (h2_settle finishes it when it does): the server
+			// went away mid-response, after a graceful GOAWAY or none.
+			finish(t, .Read)
+			return
+		case .Failed:
+			finish(t, .TLS)
+			return
+		}
+	}
+}
+
+// h2_settle acts on what the last h2_recv recorded; false means the transfer is finished
+// (or redirected) and `t` must not be touched again. The response head is acted on once,
+// when its final HEADERS are complete: its cookies stored and a redirect followed, as
+// on_head does for HTTP/1.1; the transfer finishes when the stream closes.
+@(private = "file")
+h2_settle :: proc(t: ^Transfer, ok: bool) -> bool {
+	c := &t.h2
+
+	if !ok || c.err != .None {
+		// A connection error leaves nghttp2's GOAWAY queued; it goes out if the socket
+		// takes it now, and the connection closes either way.
+		clear(&t.out)
+
+		if h2_output(c, &t.out) && len(t.out) > 0 {
+			send(t, t.out[:])
+		}
+
+		finish(t, c.err if c.err != .None else .HTTP2)
+		return false
+	}
+
+	if c.head_done && t.resp.status == 0 {
+		t.resp.status = c.status
+		store_cookies(t, t.resp.headers[:])
+
+		if t.follow && is_redirect(c.status) {
+			if location, found := header(&t.resp, "Location"); found {
+				redirect(t, c.status, location)
+				return false
+			}
+		}
+	}
+
+	if c.closed {
+		// A stream that ends without a final response is the server's protocol error.
+		finish(t, .None if c.head_done else .HTTP2)
+		return false
+	}
+
+	return true
 }
 
 @(private = "file")
@@ -723,7 +954,7 @@ on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []pico.Heade
 		store_cookies(t, headers)
 	}
 
-	if !folded && is_redirect(status) {
+	if !folded && t.follow && is_redirect(status) {
 		if location, ok := find_header(headers, "Location"); ok {
 			redirect(t, status, location)
 			return false
@@ -743,7 +974,7 @@ on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []pico.Heade
 		store_cookies(t, t.resp.headers[:])
 	}
 
-	if folded && is_redirect(status) {
+	if folded && t.follow && is_redirect(status) {
 		if location, ok := header(&t.resp, "Location"); ok {
 			redirect(t, status, location)
 			return false
@@ -996,6 +1227,12 @@ redirect :: proc(t: ^Transfer, status: int, location: string) {
 		drop_headers(&t.headers, credential_headers())
 	}
 
+	// What request_context reads of the hops behind it.
+	if t.has_init {
+		t.site_floor = max(t.site_floor, request_site(t.init_url, t.url))
+		t.tainted ||= !same_origin(t.url, url) && !same_origin(t.init_url, t.url)
+	}
+
 	close_conn(t)
 	reset_response(t)
 	t.resp.redirects += 1
@@ -1033,6 +1270,7 @@ close_conn :: proc(t: ^Transfer) {
 	}
 
 	t.watcher = {}
+	h2_close(&t.h2)
 
 	if t.ssl != nil {
 		openssl.SSL_free(t.ssl)
@@ -1179,6 +1417,12 @@ transfer_free :: proc(t: ^Transfer) {
 	delete(t.body)
 	proxy.destroy(&t.proxy)
 	url_destroy(&t.url)
+
+	if t.has_init {
+		delete(t.initiator)
+		url_destroy(&t.init_url)
+	}
+
 	delete(t.out)
 	delete(t.head)
 	free(t)

@@ -57,6 +57,9 @@ BoringSSL (pinned commit)    Apache-2.0 (libssl and libcrypto; the Go-licensed t
 SQLite                       public domain
 zlib                         zlib License; linked dynamically (pkg/http)
 Brotli (libbrotlidec)        MIT; linked dynamically (pkg/http)
+nghttp2 (pinned release)     MIT; linked statically, built from source by
+                             scripts/build-nghttp2.sh (pkg/http's HTTP/2). A binary
+                             distribution of bin/lava carries its COPYING notice.
 Zstandard (libzstd)          BSD-3-Clause (dual-licensed with GPL-2.0; used under
                              BSD); linked dynamically (pkg/http)
 lexbor (pinned commit)       Apache-2.0; linked statically, built from source by
