@@ -6,6 +6,8 @@ import "core:encoding/json"
 import "core:strings"
 import "core:time"
 import html "lava:pkg/html"
+import cookie "lava:pkg/http/cookie"
+import proxy "lava:pkg/http/proxy"
 import jsc "lava:pkg/jsc"
 import eventloop "lava:pkg/runtime/eventloop"
 
@@ -32,7 +34,8 @@ import eventloop "lava:pkg/runtime/eventloop"
 // the page settle: it ends once no more than Crawl_Job.idle_inflight network requests
 // (page_net.odin: fetch, XMLHttpRequest and `<script src>`) have been in flight for
 // idle_ms, whatever timers keep running. The actions DSL, the fixed body wait and capture
-// of cookies or network bodies are later work (#15).
+// of network bodies are later work (#15). Cookies are the session's (Crawl_Job.cookie_jar):
+// the adapter captures them from the jar it lent the page.
 
 // Crawl_Outcome is how the driver ended a crawl job. `.None` means it did not: the
 // page's Result says why (a limit kill, a cancel, a failed install or parse).
@@ -77,6 +80,14 @@ Crawl_Job :: struct {
 	idle_inflight: int,
 	// When the job times out, on the monotonic clock.
 	deadline:      time.Tick,
+	// The session's cookie jar the page's fetch(), XMLHttpRequest and document.cookie use
+	// instead of the page's own (Runtime_State.cookie_jar), or nil for the page's own.
+	// Borrowed until on_done; read and written on the worker thread while the embedder's
+	// thread may use it too, which the jar's own mutex makes safe (pkg/http/cookie).
+	cookie_jar:    ^cookie.Jar,
+	// The proxy the page's own requests go through, the zero value for none. Its strings
+	// are borrowed until on_done.
+	proxy:         proxy.Proxy,
 	// Owns `body` and `message`. Used from the worker thread, so it must be thread-safe.
 	allocator:     runtime.Allocator,
 	// Outputs.
@@ -177,9 +188,16 @@ crawl_start :: proc(page: ^Page, data: rawptr) -> bool {
 		return false
 	}
 
+	if job.cookie_jar != nil {
+		page.state.cookie_jar = job.cookie_jar
+	}
+
+	page.state.proxy = job.proxy
+
 	// No document path: a `src` is never read from the server's disk. It is resolved
 	// against the document's URL and fetched over the network on the page's loop
-	// (page_script.odin), which the Loading phase ticks until it idles.
+	// (page_script.odin), through the session's jar and proxy set above, which the
+	// Loading phase ticks until it idles.
 	return html_page_begin(page, job.document, job.url, "", job.url)
 }
 

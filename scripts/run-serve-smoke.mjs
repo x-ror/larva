@@ -11,7 +11,9 @@
 //      slow script inserted at load (`/late`);
 //   2. SIGTERM while a request is in flight: that request is still answered 200, and the
 //      process exits 0 once it has been;
-//   3. SIGINT on an idle server exits 0 as well.
+//   3. SIGINT on an idle server exits 0 as well;
+//   4. a session carries a cookie set on one request to the next — on its document and
+//      on its `<script src>` requests — and the captured cookies header lists it.
 //
 // Binds 127.0.0.1 ports, so it is not in `make test`. Needs bin/lava and node, not Chrome.
 
@@ -50,13 +52,35 @@ const SCRIPTS = {
 };
 
 const origin = createServer((req, res) => {
+  // A session's cookie on a `<script src>` request: /whoami's script writes what its
+  // request carried, which document.cookie cannot show (sid is HttpOnly).
+  if (req.url === '/sid.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript' });
+    res.end(
+      `document.getElementById("s").textContent = ${JSON.stringify(req.headers.cookie ?? '')};`,
+    );
+    return;
+  }
   if (SCRIPTS[req.url] !== undefined) {
     res.writeHead(200, { 'Content-Type': 'text/javascript' });
     setTimeout(() => res.end(SCRIPTS[req.url]), req.url === '/late.js' ? 300 : 0);
     return;
   }
-  const body = PAGES[req.url];
   served++;
+  if (req.url === '/login') {
+    res.writeHead(200, { 'Content-Type': 'text/html', 'Set-Cookie': 'sid=s1; Path=/; HttpOnly' });
+    res.end('<!doctype html>');
+    return;
+  }
+  if (req.url === '/whoami') {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(
+      `<!doctype html><p id="c">${req.headers.cookie ?? ''}</p><p id="s"></p>` +
+        '<script src="/sid.js"></script>',
+    );
+    return;
+  }
+  const body = PAGES[req.url];
   res.writeHead(body ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' });
   // /data answers late, so the SPA's request is in flight across several of its ticks.
   setTimeout(() => res.end(body ?? ''), req.url === '/data' ? 100 : 0);
@@ -90,6 +114,24 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
       ext.status === 200 && ext.body.includes('<p id="x">external js ran</p>'),
       'a page whose script is fetched from the origin renders after it ran',
       `${ext.status} ${ext.headers['x-larva-error'] ?? ''} ${ext.body}`,
+    );
+    const login = await render(lava.port, '/login', '&session=s');
+    check(
+      login.status === 200 &&
+        /"name":"sid".*"httpOnly":true/.test(login.headers['x-larva-cookies'] ?? ''),
+      'the captured cookies header lists the HttpOnly cookie a response set',
+      `${login.status} ${login.headers['x-larva-cookies'] ?? ''}`,
+    );
+    const whoami = await render(lava.port, '/whoami', '&session=s');
+    check(
+      whoami.body.includes('<p id="c">sid=s1</p>'),
+      "a session's next request sends the cookie",
+      `${whoami.status} ${whoami.body}`,
+    );
+    check(
+      whoami.body.includes('<p id="s">sid=s1</p>'),
+      "a session's page sends the cookie on its <script src> request",
+      `${whoami.status} ${whoami.body}`,
     );
     const spa = await render(lava.port, '/spa', '&wait=networkidle&idle_ms=200');
     check(
