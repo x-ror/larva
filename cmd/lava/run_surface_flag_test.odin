@@ -51,29 +51,6 @@ run_args_origin_flag :: proc(t: ^testing.T) {
 	testing.expect(t, twice_err != "", "a repeated --origin must be refused")
 }
 
-// run_file runs the script with the Window globals and none of Node's. The script
-// throws from the top level on a mismatch, so a Node name back on the page is an
-// Execution_Error naming it.
-@(test)
-run_file_has_no_node_names :: proc(t: ^testing.T) {
-	SCRIPT :: `const types = [typeof process, typeof require, typeof Buffer, typeof module, typeof setImmediate, typeof global];
-for (const ty of types) if (ty !== 'undefined') throw new Error('page sees ' + types.join(','));
-`
-
-	path := fmt.aprintf("/tmp/lava-run-surface-%d.js", os.get_pid())
-	defer delete(path)
-
-	if err := os.write_entire_file(path, transmute([]u8)string(SCRIPT)); err != nil {
-		testing.expectf(t, false, "cannot write %s: %v", path, err)
-		return
-	}
-
-	defer os.remove(path)
-	result := lava.run_file(path)
-	defer lava.result_destroy(&result)
-	testing.expectf(t, result.status == .Ok, "status=%v message=%q", result.status, result.message)
-}
-
 // LAVA_WORKERS selected Lava's multi-worker supervisor, deleted with the Node profile.
 // A script started with LAVA_WORKERS=4 must be refused rather than silently run on one
 // page, which is what an ignored variable would do; unset, empty and "1" (the

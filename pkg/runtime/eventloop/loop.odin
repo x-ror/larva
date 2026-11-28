@@ -26,22 +26,6 @@ Backend :: enum {
 	Native,
 }
 
-// Node.js event loop phases (in order):
-// 1. next_tick  — process.nextTick queue (highest priority microtasks)
-// 2. microtasks — Promise callbacks / queueMicrotask
-// 3. timers     — setTimeout / setInterval
-// 4. poll       — I/O events (blocks here if nothing pending)
-// 5. check      — setImmediate
-// 6. close      — close callbacks (socket.on('close', ...))
-Phase :: enum {
-	Next_Tick,
-	Microtasks,
-	Timers,
-	Poll,
-	Check,
-	Close,
-}
-
 Task :: struct {
 	id:        Timer_ID,
 	callback:  Callback,
@@ -77,17 +61,7 @@ Loop :: struct {
 	now_ms:             u64,
 	next_timer_id:      Timer_ID,
 	next_sequence:      u64,
-	next_ticks:         [dynamic]Task,
-	microtasks:         [dynamic]Task,
-	// Scratch buffers swapped with next_ticks/microtasks while draining, so a
-	// drain reuses capacity instead of allocating a fresh queue every checkpoint
-	// (same double-buffer trick as async_queue/async_scratch). Tasks appended by
-	// callbacks during a drain land in the now-empty live queue.
-	next_ticks_scratch: [dynamic]Task,
-	microtasks_scratch: [dynamic]Task,
 	immediates:         [dynamic]Task,
-	io_callbacks:       [dynamic]Task, // poll-phase completions (e.g. fs.readFile); run before check
-	close_callbacks:    [dynamic]Task,
 	// timers is a binary min-heap keyed on (due_ms, seq) of the timers not yet due: the
 	// root is the earliest deadline, seq breaking ties so equal deadlines keep creation
 	// order. Push/pop are O(log n). A timer leaves it for ready_timers once due.
@@ -164,17 +138,15 @@ Loop :: struct {
 	pool:               ^Worker_Pool,
 	pool_client:        ^Pool_Client,
 	owns_pool:          bool,
-	// Graceful-shutdown state machine (Slice 3a). Its two callers — net.odin's drain hook and
-	// Lava's worker supervisor — were deleted with the Node profile (S3), so nothing in the
-	// runtime drives it today; it stays, pinned by eventloop_shutdown_test.odin, until the
-	// loop's server-only machinery is pruned in its own change. Running (stop_requested false) -> Draining
-	// (stop_requested true: stop accepting + let in-flight work finish) -> Forced (force_exit true:
-	// run() returns and the deferred hard teardown reclaims the rest).
-	//   - stop_requested is set CROSS-THREAD (the worker supervisor) so it is accessed atomically; the
-	//     loop thread observes it once in run_once and invokes on_shutdown (close listeners / arm a
-	//     drain timeout). force_exit and shutdown_observed are loop-thread-only.
+	// Graceful-shutdown state machine: stops accepting / drives in-flight work to drain, used by
+	// pkg/adapters/serve.odin. Running (stop_requested false) -> Draining (stop_requested true:
+	// let in-flight work finish) -> Forced (force_exit true: run() returns and deferred teardown
+	// reclaims the rest).
+	//   - stop_requested is set CROSS-THREAD (e.g. signal watcher / test) so it is accessed
+	//     atomically; the loop thread observes it once in run_once and invokes on_shutdown.
+	//     force_exit and shutdown_observed are loop-thread-only.
 	//   - shutdown_mutex + destroyed serialize request_shutdown's wakeup against destroy(): the
-	//     supervisor must never write the wakeup pipe of a loop being torn down (use-after-free). Both
+	//     caller must never write the wakeup pipe of a loop being torn down (use-after-free). Both
 	//     request_shutdown and destroy take the mutex; destroy marks `destroyed` before freeing the
 	//     platform fds, so a later request_shutdown sees it and no-ops.
 	stop_requested:     bool,
@@ -209,9 +181,7 @@ Loop :: struct {
 	resume_seq_limit:   u64,
 }
 
-// Shutdown_Hook runs ONCE on the loop thread the first time run_once observes a stop request. The net
-// layer registered it (set_shutdown_hook) to stop accepting and begin draining in-flight
-// connections; that layer is gone (Node-profile removal S3) and no runtime code registers one now.
+// Shutdown_Hook runs ONCE on the loop thread the first time run_once observes a stop request.
 Shutdown_Hook :: proc(loop: ^Loop, user_data: rawptr)
 
 Poll_Mode :: enum {
@@ -263,13 +233,7 @@ init :: proc(allocator := context.allocator, real_time := false) -> Loop {
 	// worker thread calling post_async, which would bind the worker's context
 	// allocator (a contract break, and a race against a custom loop allocator)
 	// instead of the loop's. destroy deletes all of these.
-	loop.next_ticks = make([dynamic]Task, allocator)
-	loop.next_ticks_scratch = make([dynamic]Task, allocator)
-	loop.microtasks = make([dynamic]Task, allocator)
-	loop.microtasks_scratch = make([dynamic]Task, allocator)
 	loop.immediates = make([dynamic]Task, allocator)
-	loop.io_callbacks = make([dynamic]Task, allocator)
-	loop.close_callbacks = make([dynamic]Task, allocator)
 	loop.timers = make([dynamic]Timer, allocator)
 	loop.timer_index = make(map[Timer_ID]int, 64, allocator)
 	queue.init(&loop.ready_timers, allocator = allocator)
@@ -355,13 +319,7 @@ close_begin :: proc(loop: ^Loop) -> (workers_busy: bool) {
 	// Close the pool client first, so no worker posts here again and none takes another
 	// of this loop's jobs, then settle the ones taken. A no-op when nothing was submitted.
 	workers_busy = pool_close_client(loop)
-	dispose_pending_tasks(&loop.next_ticks)
-	dispose_pending_tasks(&loop.next_ticks_scratch)
-	dispose_pending_tasks(&loop.microtasks)
-	dispose_pending_tasks(&loop.microtasks_scratch)
 	dispose_pending_tasks(&loop.immediates)
-	dispose_pending_tasks(&loop.io_callbacks)
-	dispose_pending_tasks(&loop.close_callbacks)
 	dispose_pending_tasks(&loop.async_scratch)
 	// The heap is taken out of the loop before the walk. A dispose may run an embedder's
 	// callback (pkg/http finishes a transfer from its timer's dispose) that calls back
@@ -422,13 +380,7 @@ close_release :: proc(loop: ^Loop) {
 	// uniform.
 	dispose_pending_tasks(&loop.async_queue)
 	platform_close_wakeup(loop)
-	delete(loop.next_ticks)
-	delete(loop.next_ticks_scratch)
-	delete(loop.microtasks)
-	delete(loop.microtasks_scratch)
 	delete(loop.immediates)
-	delete(loop.io_callbacks)
-	delete(loop.close_callbacks)
 	delete(loop.timers)
 	delete(loop.timer_index)
 	queue.destroy(&loop.ready_timers)
@@ -548,25 +500,11 @@ iteration_count :: proc(loop: ^Loop) -> u64 {
 pending_count :: proc(loop: ^Loop) -> int {
 	return(
 		int(loop.resume_timers) +
-		len(loop.next_ticks) +
-		len(loop.microtasks) +
 		active_immediate_count(loop) +
-		active_io_callback_count(loop) +
-		active_close_count(loop) +
 		active_timer_count(loop) +
 		loop.active_io_count +
 		loop.active_async \
 	)
-}
-
-active_io_callback_count :: proc(loop: ^Loop) -> int {
-	count := 0
-	for &task in loop.io_callbacks {
-		if !task.cancelled && !is_cancel_requested(loop, task.id) {
-			count += 1
-		}
-	}
-	return count
 }
 
 active_timer_count :: proc(loop: ^Loop) -> int {
@@ -577,16 +515,6 @@ active_immediate_count :: proc(loop: ^Loop) -> int {
 	count := 0
 	for &immediate in loop.immediates {
 		if !immediate.cancelled && !is_cancel_requested(loop, immediate.id) {
-			count += 1
-		}
-	}
-	return count
-}
-
-active_close_count :: proc(loop: ^Loop) -> int {
-	count := 0
-	for &cb in loop.close_callbacks {
-		if !cb.cancelled {
 			count += 1
 		}
 	}
@@ -612,22 +540,6 @@ refuse_destroyed :: proc(loop: ^Loop, user_data: rawptr, dispose: Dispose) -> bo
 
 	run_dispose(dispose, user_data)
 	return true
-}
-
-queue_next_tick :: proc(loop: ^Loop, callback: Callback, user_data: rawptr = nil) {
-	if callback == nil || refuse_destroyed(loop, user_data, nil) {
-		return
-	}
-
-	append(&loop.next_ticks, Task{callback = callback, user_data = user_data, seq = next_sequence(loop)})
-}
-
-queue_microtask :: proc(loop: ^Loop, callback: Callback, user_data: rawptr = nil) {
-	if callback == nil || refuse_destroyed(loop, user_data, nil) {
-		return
-	}
-
-	append(&loop.microtasks, Task{callback = callback, user_data = user_data, seq = next_sequence(loop)})
 }
 
 set_timeout :: proc(
@@ -661,38 +573,6 @@ set_immediate :: proc(loop: ^Loop, callback: Callback, user_data: rawptr = nil, 
 		Task{id = id, callback = callback, user_data = user_data, dispose = dispose, seq = next_sequence(loop)},
 	)
 	return id
-}
-
-// queue_io_callback registers a poll-phase completion callback (e.g. an async
-// fs.readFile whose result is ready). It runs in the poll phase — after timers,
-// before check (setImmediate) — matching Node's I/O-callback ordering.
-queue_io_callback :: proc(
-	loop: ^Loop,
-	callback: Callback,
-	user_data: rawptr = nil,
-	dispose: Dispose = nil,
-) -> Timer_ID {
-	if callback == nil || refuse_destroyed(loop, user_data, dispose) {
-		return 0
-	}
-
-	id := next_handle_id(loop)
-	append(
-		&loop.io_callbacks,
-		Task{id = id, callback = callback, user_data = user_data, dispose = dispose, seq = next_sequence(loop)},
-	)
-	return id
-}
-
-// queue_close_callback registers a close-phase callback (e.g. socket.on('close',...)).
-// These run at the end of each loop iteration, after check phase.
-queue_close_callback :: proc(loop: ^Loop, callback: Callback, user_data: rawptr = nil) {
-	if callback == nil || refuse_destroyed(loop, user_data, nil) {
-		return
-	}
-
-	id := next_handle_id(loop)
-	append(&loop.close_callbacks, Task{id = id, callback = callback, user_data = user_data, seq = next_sequence(loop)})
 }
 
 // timer_ref marks a timer as ref'd (default). Ref'd timers keep the loop alive. Reaches a
@@ -897,53 +777,6 @@ advance_time :: proc(loop: ^Loop, delta_ms: u64) {
 	loop.now_ms += delta_ms
 }
 
-// --- Microtask checkpoint ---
-// Node.js: after every timer/immediate callback, drain next_tick first, then
-// microtasks. Newly queued next_ticks are processed before existing microtasks.
-drain_microtasks :: proc(loop: ^Loop) {
-	for {
-		// Always drain all next_ticks before touching microtasks
-		for len(loop.next_ticks) > 0 {
-			drain_task_queue(loop, &loop.next_ticks, &loop.next_ticks_scratch)
-		}
-
-		if len(loop.microtasks) == 0 {
-			break
-		}
-
-		drain_task_queue(loop, &loop.microtasks, &loop.microtasks_scratch)
-	}
-}
-
-// drain_io_callbacks runs ready poll-phase I/O completions (those registered via
-// queue_io_callback, e.g. async fs.readFile/writeFile) whose seq is below `limit`, so
-// callbacks queued *during* the drain defer to a later pass. Returns whether any ran.
-// Shared by run_once's Phase 4a and the post-poll re-drain that keeps a pool completion
-// landing during the poll wait ahead of check.
-drain_io_callbacks :: proc(loop: ^Loop, limit: u64) -> (did_work: bool) {
-	for {
-		index := next_io_callback_index(loop, limit)
-
-		if index < 0 {
-			break
-		}
-
-		task := loop.io_callbacks[index]
-		ordered_remove(&loop.io_callbacks, index)
-
-		if task.cancelled || is_cancel_requested(loop, task.id) {
-			continue
-		}
-
-		did_work = true
-		loop.running_id, loop.running_dispose = task.id, task.dispose
-		task.callback(loop, task.user_data)
-		drain_microtasks(loop)
-		loop.running_id, loop.running_dispose = 0, nil
-	}
-	return
-}
-
 // --- Main loop tick ---
 //
 // Every tick ends with a free_all(context.temp_allocator): callbacks allocate
@@ -1002,14 +835,7 @@ run_once :: proc(loop: ^Loop) -> bool {
 		}
 	}
 
-	// Phase 1 & 2: next_tick + microtasks (before anything else)
-	if len(loop.next_ticks) > 0 || len(loop.microtasks) > 0 {
-		did_work = true
-	}
-
-	drain_microtasks(loop)
-
-	// Phase 3: timers, as the HTML event loop runs timer tasks (Chrome is the oracle,
+	// Timers, as the HTML event loop runs timer tasks (Chrome is the oracle,
 	// docs/LARVA.md decision 1). A timer becomes a task when it is queued on
 	// ready_timers: a 0 ms one when created, any other when found due. The loop looks for
 	// due timers before every timer task, on a fresh clock (queue_due_timers), and runs
@@ -1058,22 +884,8 @@ run_once :: proc(loop: ^Loop) -> bool {
 		queue_due_timers(loop)
 	}
 
-	// Phase 4a: deliver ready I/O completion callbacks (e.g. async fs.readFile)
-	// queued before this tick. They run after timers and before check, matching
-	// Node's poll-before-check order. The sequence limit defers callbacks queued
-	// *during* this phase to the next iteration.
-	if drain_io_callbacks(loop, loop.next_sequence) {
-		did_work = true
-	}
-
-	// Phase 4b: poll — block for I/O only when there is nothing else to do
-	// (no immediates, no close callbacks, no pending microtasks)
-	has_nothing_to_do :=
-		!did_work &&
-		active_immediate_count(loop) == 0 &&
-		active_close_count(loop) == 0 &&
-		len(loop.next_ticks) == 0 &&
-		len(loop.microtasks) == 0
+	// Poll — block for I/O only when there is nothing else to do (no pending immediates)
+	has_nothing_to_do := !did_work && active_immediate_count(loop) == 0
 
 	if !has_nothing_to_do && (loop.active_io_count > 0 || loop.active_async > 0) {
 		// Other phases still have work this iteration (e.g. a self-rescheduling
@@ -1129,23 +941,12 @@ run_once :: proc(loop: ^Loop) -> bool {
 
 	// A worker completion (async DNS) may have arrived during the poll block and
 	// woken us via the wakeup pipe; drain it now so the work it unblocks (and any
-	// immediate/close it schedules) runs this tick rather than idling out.
+	// immediate it schedules) runs this tick rather than idling out.
 	if drain_async(loop) {
 		did_work = true
 	}
 
-	// A pool completion drained just above (e.g. an async fs.readFile/writeFile that
-	// finished during the poll wait) re-queues its callback onto io_callbacks via
-	// fs_*_pool_done → queue_io_callback. Phase 4a has already run this tick, so drain
-	// these freshly-ready I/O callbacks now — before check — so a poll-ready fs
-	// completion still beats a pending setImmediate, matching Node's poll-before-check.
-	// (Only fs uses io_callbacks; DNS/fetch completions drive watchers, not this queue.
-	// The in-callback ordering in 08-io-before-immediate is unaffected.)
-	if drain_io_callbacks(loop, loop.next_sequence) {
-		did_work = true
-	}
-
-	// Phase 5: check — setImmediate
+	// Check — setImmediate
 	immediate_phase_sequence_limit := loop.next_sequence
 	for {
 		index := next_immediate_index(loop, immediate_phase_sequence_limit)
@@ -1164,29 +965,7 @@ run_once :: proc(loop: ^Loop) -> bool {
 		did_work = true
 		loop.running_id, loop.running_dispose = immediate.id, immediate.dispose
 		immediate.callback(loop, immediate.user_data)
-		drain_microtasks(loop)
 		loop.running_id, loop.running_dispose = 0, nil
-	}
-
-	// Phase 6: close callbacks
-	close_phase_sequence_limit := loop.next_sequence
-	for {
-		index := next_close_index(loop, close_phase_sequence_limit)
-
-		if index < 0 {
-			break
-		}
-
-		cb := loop.close_callbacks[index]
-		ordered_remove(&loop.close_callbacks, index)
-
-		if cb.cancelled {
-			continue
-		}
-
-		did_work = true
-		cb.callback(loop, cb.user_data)
-		drain_microtasks(loop)
 	}
 
 	// A cleared timer leaves the heap at once, and a cleared queued one is dropped when
@@ -1203,12 +982,8 @@ run_next :: proc(loop: ^Loop) -> bool {
 	// A suspended turn first: it must not be fast-forwarded past, and its due timers
 	// may since have been cleared, so has_due_timer alone could leave it pending forever.
 	if loop.resume_timers ||
-	   len(loop.next_ticks) > 0 ||
-	   len(loop.microtasks) > 0 ||
 	   has_due_timer(loop) ||
-	   active_immediate_count(loop) > 0 ||
-	   active_io_callback_count(loop) > 0 ||
-	   active_close_count(loop) > 0 {
+	   active_immediate_count(loop) > 0 {
 		return run_once(loop)
 	}
 
@@ -1331,11 +1106,7 @@ wait_hint_ms :: proc(loop: ^Loop) -> int {
 
 	sync_real_clock(loop)
 
-	if len(loop.next_ticks) > 0 ||
-	   len(loop.microtasks) > 0 ||
-	   active_immediate_count(loop) > 0 ||
-	   active_io_callback_count(loop) > 0 ||
-	   active_close_count(loop) > 0 {
+	if active_immediate_count(loop) > 0 {
 		return 0
 	}
 
@@ -1412,11 +1183,6 @@ run_timer_task :: proc(loop: ^Loop, timer: Timer) {
 
 	loop.running_id, loop.running_dispose, loop.running_nesting = timer.id, timer.dispose, timer.nesting
 	timer.callback(loop, timer.user_data)
-	// Drain microtasks while running_id still names this timer: a task the callback
-	// queued (next_tick/microtask) that clears this very timer must reach clear_timeout's
-	// running-handle branch, which takes the armed next fire out again. The checkpoint
-	// is part of the task, so a timer created in it nests under this one.
-	drain_microtasks(loop)
 	loop.running_id, loop.running_dispose, loop.running_nesting = 0, nil, 0
 
 	// An interval cleared from within its own callback: its next fire was taken out (and
@@ -1551,27 +1317,6 @@ live_timer :: proc(loop: ^Loop, id: Timer_ID) -> ^Timer {
 	return nil
 }
 
-
-drain_task_queue :: proc(loop: ^Loop, queue: ^[dynamic]Task, scratch: ^[dynamic]Task) {
-	if len(queue^) == 0 {
-		return
-	}
-
-	// Swap the live queue with its scratch buffer (O(1)): callbacks run from the
-	// scratch copy while anything they newly enqueue accumulates in the now-empty
-	// live queue. clear() keeps the scratch capacity for the next drain so we do
-	// not reallocate per checkpoint.
-	queue^, scratch^ = scratch^, queue^
-
-	for task in scratch^ {
-		if task.cancelled || (task.id != 0 && is_cancel_requested(loop, task.id)) {
-			continue
-		}
-
-		task.callback(loop, task.user_data)
-	}
-	clear(scratch)
-}
 
 next_handle_id :: proc(loop: ^Loop) -> Timer_ID {
 	id := loop.next_timer_id
@@ -1747,40 +1492,6 @@ next_immediate_index :: proc(loop: ^Loop, sequence_limit: u64) -> int {
 	return -1
 }
 
-next_io_callback_index :: proc(loop: ^Loop, sequence_limit: u64) -> int {
-	for i in 0 ..< len(loop.io_callbacks) {
-		task := loop.io_callbacks[i]
-
-		if task.cancelled || is_cancel_requested(loop, task.id) {
-			continue
-		}
-
-		if task.seq >= sequence_limit {
-			continue
-		}
-
-		return i
-	}
-	return -1
-}
-
-next_close_index :: proc(loop: ^Loop, sequence_limit: u64) -> int {
-	for i in 0 ..< len(loop.close_callbacks) {
-		cb := loop.close_callbacks[i]
-
-		if cb.cancelled {
-			continue
-		}
-
-		if cb.seq >= sequence_limit {
-			continue
-		}
-
-		return i
-	}
-	return -1
-}
-
 // next_timer_due returns the earliest live deadline (now, when a timer is already
 // queued to run; else the heap root after pruning any cancelled timers off it), or false
 // if no timer is pending.
@@ -1899,179 +1610,13 @@ unwatch_fd :: proc(loop: ^Loop, watcher: ^IO_Watcher) -> bool {
 	return true
 }
 
-// --- Completion-mode (proactor) socket I/O (io_uring only) ---------------------
-//
-// Unlike watch_fd (readiness: the loop tells you the fd is ready and you do the recv/send),
-// submit_recv/submit_send hand the transfer itself to the kernel and deliver its result via
-// Op_Completion. This is the io_uring proactor path (see docs/lava/io-uring-proactor.md); it is
-// available only on the Linux io_uring backend with kernel RECV/SEND opcode support (probed at
-// init) — proactor_available reports false on other backends AND on io_uring kernels predating
-// those ops, and callers fall back to watch_fd. An in-flight op counts as pending work
-// (active_io_count) so the loop stays alive until its completion.
-
-// Op_ID identifies a submitted op so the caller can cancel_op it. Returned by submit_recv/
-// submit_send; OP_ID_INVALID (0) means the submission did not happen (proactor unavailable,
-// nil callback, or the SQE could not be obtained). It is the op's io_uring token, opaque to
-// callers.
-Op_ID :: distinct u64
-OP_ID_INVALID :: Op_ID(0)
-
-// Op_Completion fires exactly once for an op that REACHES a terminal completion, on the loop
-// thread. `res` is the kernel result: bytes transferred (>= 0), or a negative -errno
-// (including -ECANCELED for a cancel_op'd op). The buffer passed to submit_* is the CALLER's
-// and must stay valid until either this OR the op's Op_Dispose fires.
-Op_Completion :: proc(loop: ^Loop, user_data: rawptr, res: i32)
-
-// Op_Dispose fires exactly once for an op that is DROPPED without a terminal completion —
-// today only at loop destruction with the op still in flight (the ring is torn down, so no
-// CQE will ever be drained). It is the op's "your buffer/user_data is now safe to reclaim"
-// signal, mirroring a timer/task dispose. For any one op, exactly one of {Op_Completion,
-// Op_Dispose} runs. May be nil if the caller has nothing to release.
-Op_Dispose :: proc(user_data: rawptr)
-
-// Op_Recv_Completion fires for a provided-buffer-ring RECV (Slice 2a/2b). It reports the
-// kernel-selected buffer (`has_buf` = whether one was picked, `bid` = its id) and `more` = whether
-// the submission stays armed (multishot, 2b): true on an INTERMEDIATE completion (the op is still
-// live — do NOT re-arm or treat as finished), false on the TERMINAL completion (single-shot always,
-// or a multishot that ended/errored/was cancelled — re-arm then). The callback MUST copy what it
-// needs from `recv_ring_buf(loop, bid, res)` and then call `recv_ring_recycle(loop, bid)` — copy
-// BEFORE recycle (recycling republishes the buffer; the kernel may immediately overwrite it), and
-// recycle UNCONDITIONALLY for any CQE that carried a buffer (even a terminal one, even when
-// discarding the data), or the shared ring leaks a buffer. Loop thread.
-Op_Recv_Completion :: proc(loop: ^Loop, user_data: rawptr, res: i32, bid: u16, has_buf: bool, more: bool)
-
-proactor_available :: proc(loop: ^Loop) -> bool {
-	return platform_proactor_available(loop)
-}
-
-// bufring_available reports whether the shared provided-buffer ring is registered (Slice 2a). When
-// false, callers use the 1b per-conn-buffer path (submit_recv).
-bufring_available :: proc(loop: ^Loop) -> bool {
-	return platform_bufring_ok(loop)
-}
-
-// submit_recv_ring queues a RECV that draws its destination from the shared buffer ring (no per-conn
-// buffer). When multishot is available (recv_ring_multishot) it submits a MULTISHOT recv — one
-// submission yields many completions (cb fires repeatedly with more=true), removing the per-request
-// re-arm; otherwise a single-shot recv (cb fires once, more=false). cb fires with (res, bid, has_buf,
-// more). Returns OP_ID_INVALID if cb is nil, the ring is unavailable, or no SQE could be obtained
-// (caller falls back to submit_recv). LOOP-THREAD ONLY.
-submit_recv_ring :: proc(
-	loop: ^Loop,
-	fd: uintptr,
-	cb: Op_Recv_Completion,
-	dispose: Op_Dispose,
-	user_data: rawptr,
-) -> Op_ID {
-	if cb == nil {
-		return OP_ID_INVALID
-	}
-
-	token := platform_submit_recv_ring(loop, fd, cb, dispose, user_data)
-
-	if token != 0 {
-		loop.active_io_count += 1
-	}
-
-	return Op_ID(token)
-}
-
-// recv_ring_multishot reports whether ring recvs are submitted in multishot mode (2b). False on a
-// kernel without RECV_MULTISHOT (or after disable_multishot fell back); then each ring recv is
-// single-shot and the caller re-arms per completion.
-recv_ring_multishot :: proc(loop: ^Loop) -> bool {
-	return platform_recv_ring_multishot(loop)
-}
-
-// disable_multishot turns multishot off for all future ring recvs on this loop — called once when a
-// multishot recv completes with -EINVAL (the kernel lacks RECV_MULTISHOT but has buffer rings, so
-// the gate let it through); the caller re-arms the connection in single-shot mode. LOOP-THREAD ONLY.
-disable_multishot :: proc(loop: ^Loop) {
-	platform_disable_multishot(loop)
-}
-
-// recv_ring_buf returns the kernel-selected bytes for a completed ring RECV (copy, do not retain).
-recv_ring_buf :: proc(loop: ^Loop, bid: u16, n: int) -> []byte {
-	return platform_buf_ring_buf(loop, bid, n)
-}
-
-// recv_ring_recycle returns buffer `bid` to the shared ring (after the caller copied what it needs).
-recv_ring_recycle :: proc(loop: ^Loop, bid: u16) {
-	platform_buf_ring_recycle(loop, bid)
-}
-
-// submit_recv queues a RECV of up to len(buf) bytes from fd into buf; cb fires with the byte
-// count (or -errno) on completion. Returns OP_ID_INVALID if cb is nil, the proactor is
-// unavailable, or the SQE could not be obtained (caller falls back to the readiness path).
-// LOOP-THREAD ONLY: this mutates the io_uring SQ and the op-slot tables non-atomically;
-// off-loop callers must hand work in via post_async. The op counts as pending work until its
-// completion (or dispose), keeping the loop alive.
-submit_recv :: proc(
-	loop: ^Loop,
-	fd: uintptr,
-	buf: []byte,
-	cb: Op_Completion,
-	dispose: Op_Dispose,
-	user_data: rawptr,
-) -> Op_ID {
-	if cb == nil {return OP_ID_INVALID} 	// exactly-once completion has no observer; refuse
-	token := platform_submit_recv(loop, fd, buf, cb, dispose, user_data)
-
-	if token != 0 {
-		loop.active_io_count += 1
-	}
-
-	return Op_ID(token)
-}
-
-// submit_send queues a SEND of buf to fd; cb fires with the bytes sent (or -errno). SEND may
-// complete with res < len(buf) (partial), exactly like send(2): the caller re-submits the
-// unsent tail and keeps buf alive until the whole buffer is acknowledged. LOOP-THREAD ONLY
-// (see submit_recv).
-submit_send :: proc(
-	loop: ^Loop,
-	fd: uintptr,
-	buf: []byte,
-	cb: Op_Completion,
-	dispose: Op_Dispose,
-	user_data: rawptr,
-) -> Op_ID {
-	if cb == nil {
-		return OP_ID_INVALID
-	}
-
-	token := platform_submit_send(loop, fd, buf, cb, dispose, user_data)
-
-	if token != 0 {
-		loop.active_io_count += 1
-	}
-
-	return Op_ID(token)
-}
-
-// cancel_op asks the kernel to cancel an in-flight op (e.g. a RECV pending on a socket being
-// closed — io_uring holds its own file reference, so closing the fd alone does NOT tear the
-// op down). Best-effort: the op still produces a terminal CQE (its own -ECANCELED, or a real
-// result that beat the cancel), which fires Op_Completion and reclaims the slot. The buffer
-// must stay valid until that terminal completion — the cancel CQE alone is not it. LOOP-THREAD
-// ONLY. Returns whether a cancel SQE was actually queued (false = OP_ID_INVALID, proactor
-// unavailable, the slot already completed, or the SQ was momentarily full), so a caller
-// suppressing duplicate cancels can distinguish a real cancel from a no-op.
-cancel_op :: proc(loop: ^Loop, id: Op_ID) -> bool {
-	if id == OP_ID_INVALID {
-		return false
-	}
-
-	return platform_cancel_op(loop, u64(id))
-}
-
 // wakeup allows background worker threads to instantly kick the loop out of sleep.
 wakeup :: proc(loop: ^Loop) {
 	platform_wakeup(loop)
 }
 
-// set_shutdown_hook registers the loop-thread drain-start callback (the deleted net layer's "stop
-// accepting + drain"; no runtime caller since S3). Loop-thread only, before run().
+// set_shutdown_hook registers the loop-thread drain-start callback (used by pkg/adapters/serve.odin
+// to close listeners and drain requests). Loop-thread only, before run().
 set_shutdown_hook :: proc(loop: ^Loop, hook: Shutdown_Hook, user_data: rawptr) {
 	loop.on_shutdown = hook
 	loop.on_shutdown_data = user_data
@@ -2080,7 +1625,7 @@ set_shutdown_hook :: proc(loop: ^Loop, hook: Shutdown_Hook, user_data: rawptr) {
 // request_shutdown asks a (possibly other-thread) loop to begin graceful shutdown: set stop_requested
 // and wake the loop so run_once observes it. CROSS-THREAD SAFE against destroy() — the shutdown_mutex
 // serializes with destroy's `destroyed` mark, so this never writes the wakeup pipe of a torn-down loop.
-// Idempotent. Was called by the worker supervisor; no runtime caller since S3.
+// Idempotent.
 request_shutdown :: proc(loop: ^Loop) {
 	sync.lock(&loop.shutdown_mutex)
 	defer sync.unlock(&loop.shutdown_mutex)

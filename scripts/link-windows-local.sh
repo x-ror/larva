@@ -9,8 +9,8 @@ cd "$(dirname "$0")/.."
 
 # --- MSVC env from the vcvarsall x64 dump captured into build/vcvars-env.txt ---
 # We need LIB + INCLUDE (Windows-format, fed verbatim to cl/linker) and the MSVC
-# bin dirs on PATH (converted to bash form) so cl/lib are found for the sqlite
-# compile. CI gets all of this from ilammy/msvc-dev-cmd instead.
+# bin dirs on PATH (converted to bash form) so cl/lib are found. CI gets all of
+# this from ilammy/msvc-dev-cmd instead.
 ENVF=build/vcvars-env.txt
 [ -f "$ENVF" ] || { echo "missing $ENVF (run vcvarsall x64 dump first)"; exit 1; }
 # The dump (PowerShell Out-File) has CRLF endings; strip the trailing \r from each
@@ -43,17 +43,11 @@ fi
 
 mkdir -p build
 
-# Compile cached SQLite amalgamation to build/sqlite3.lib (cl/lib now on PATH).
-# Invoke with the *same* interpreter ($BASH = Git Bash): a bare `bash`/shebang here
-# can resolve to WSL's bash on this machine, which sees neither the MSVC toolchain
-# nor the exported Windows PATH. CI runs this script directly under its bash shell.
-"$BASH" scripts/build-sqlite-windows.sh
-
 # Compile the JSC init shim to build/jsc_init.lib (pkg/jsc/jsc_init_windows.cpp).
 # It needs the bun-webkit headers; build/ is on LIB below so the link resolves it.
 "$BASH" scripts/build-jsc-init-windows.sh
 
-# JSC static libs (bun-webkit) + build/ (sqlite3.lib, jsc_init.lib), Windows paths, prepended to LIB.
+# JSC static libs (bun-webkit) + build/ (jsc_init.lib), Windows paths, prepended to LIB.
 WK_DIR="${WEBKIT_DIR:-.deps/webkit/bun-webkit}"
 [ -d "$WK_DIR/lib" ] || { echo "missing $WK_DIR/lib (run WEBKIT_TAG=<tag> scripts/fetch-webkit-windows.sh)"; exit 1; }
 WK_WIN="$(cygpath -w "$PWD/$WK_DIR/lib")"

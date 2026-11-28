@@ -4,6 +4,7 @@
 #+build linux
 package main
 
+import "core:log"
 import "core:strings"
 import "core:sys/linux"
 import "core:testing"
@@ -311,6 +312,11 @@ entry_limit_kill_latches_over_queued_microtasks :: proc(t: ^testing.T) {
 // instead of passing it on an uncut install.
 @(test)
 cpu_budget_spent_in_the_install_is_reported_by_the_result_alone :: proc(t: ^testing.T) {
+	when RUNNER_THREADS != 1 {
+		log.info("skipping stderr dup2 capture under multithreaded runner (run with SERIAL=1)")
+		return
+	}
+
 	on_fresh_thread(t, proc(t: ^testing.T) {
 		capture, mem_err := linux.memfd_create("install-kill-stderr", {})
 

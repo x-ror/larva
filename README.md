@@ -27,8 +27,6 @@ for how the runtime pieces fit together.
 - Odin at the commit pinned in [`.odin-version`](.odin-version) (LLVM 18); `make env`
   shows whether your compiler and SDK checkout match it
 - JavaScriptCore development headers and libraries
-- SQLite development headers and libraries (for `pkg/std/sqlite`'s own tests; nothing
-  else links SQLite)
 - zlib, brotli (`libbrotlidec`) and zstd development headers and libraries (Linux):
   `pkg/http` decodes gzip, deflate, br and zstd response bodies through them.
 - `cmake`, `git`, a C++ compiler and network access on the first build (Linux):
@@ -41,19 +39,17 @@ for how the runtime pieces fit together.
   linked.
 
 On Linux, the JSC package is exposed through `pkg-config` as `javascriptcoregtk-6.0`,
-SQLite as `sqlite3`, and the decoders as `zlib`, `libbrotlidec` and `libzstd`
-(e.g. `apt-get install libjavascriptcoregtk-6.0-dev libsqlite3-dev libbrotli-dev
+and the decoders as `zlib`, `libbrotlidec` and `libzstd`
+(e.g. `apt-get install libjavascriptcoregtk-6.0-dev libbrotli-dev
 libzstd-dev zlib1g-dev cmake`).
 
-On macOS, JSC is provided by the `JavaScriptCore` framework and SQLite by the
-system `libsqlite3`; fetch TLS requires no Homebrew OpenSSL (`scripts/build.sh`),
-while BoringSSL/lexbor are Linux-first.
+On macOS, JSC is provided by the `JavaScriptCore` framework; fetch TLS requires
+no Homebrew OpenSSL (`scripts/build.sh`), while BoringSSL/lexbor are Linux-first.
 
 On Windows, Lava keeps third-party native payloads out of git. Run
 `make bootstrap-windows-deps` (or `bash scripts/bootstrap-windows-deps.sh`) to
-fetch JavaScriptCore/WebKit and the SQLite amalgamation into the ignored `.deps/`
-cache. `scripts/build-sqlite-windows.sh` then compiles SQLite into
-`build/sqlite3.lib`; WebKit is linked from `.deps/webkit/bun-webkit/lib`.
+fetch JavaScriptCore/WebKit into the ignored `.deps/` cache; WebKit is linked
+from `.deps/webkit/bun-webkit/lib`.
 
 Node 26+ (`26.13.0` pinned in [`.nvmrc`](.nvmrc)) and Bun are needed for the JavaScript gates and the oracle runners — run `bun install` once.
 They are dev-only (`markdownlint-cli2`, `acorn`/`acorn-walk` for the
@@ -84,7 +80,6 @@ make check-native
 make test
 make test-web
 make test-dom
-make test-sqlite-odin
 make check-js
 make check-md
 make test-mutation
@@ -103,7 +98,6 @@ make bench
 - `pkg/tls` - BoringSSL client bindings with Chrome ClientHello fingerprinting
 - `pkg/profile` - browser client profiles (User-Agent, headers, TLS profile)
 - `pkg/adapters` - `lava serve` HTTP crawling server adapter
-- `pkg/std/sqlite` - SQLite bindings (kept for storage; nothing links them yet)
 - `tests` - Chrome-recorded oracle suites (`web`, `dom`), the stdio write test,
   primordials baseline, and the mutation manifest
 - `bench` - Lava new-vs-base micro-benchmarks (`bench/micro`), `bench/pages`,

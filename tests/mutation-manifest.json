@@ -2762,8 +2762,8 @@
       "name": "suspended_turn_is_resumed_after_its_due_timers_are_cleared dies when run_next ignores a suspended turn",
       "why": "pending_count counts the resume, so a run_next that does not consume it leaves the loop pending forever with no tick making progress.",
       "source": "pkg/runtime/eventloop/loop.odin",
-      "find": "\tif loop.resume_timers ||\n\t   len(loop.next_ticks) > 0 ||",
-      "replace": "\tif len(loop.next_ticks) > 0 ||",
+      "find": "\tif loop.resume_timers ||\n\t   has_due_timer(loop) ||",
+      "replace": "\tif has_due_timer(loop) ||",
       "gate": "odin:pkg/runtime/eventloop:eventloop.suspended_turn_is_resumed_after_its_due_timers_are_cleared",
       "expect_detail": "expected !loop.resume_timers to be true"
     },

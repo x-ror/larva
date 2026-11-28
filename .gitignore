@@ -32,7 +32,6 @@ reports/
 /http
 /lava
 /proxy
-/sqlite
 /runtime
 /adapters
 /jsc

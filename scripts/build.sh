@@ -27,12 +27,14 @@ compute_native_stamp() {
 		# A new Odin toolchain recompiles core: — the sources below would not show it.
 		odin version 2>/dev/null || true
 		cksum "$ROOT_DIR/scripts/build.sh" "$ROOT_DIR/scripts/build-native-deps.sh" \
-			"$ROOT_DIR/scripts/build-lexbor.sh" "$ROOT_DIR/scripts/build-boringssl.sh"
+			"$ROOT_DIR/scripts/build-lexbor.sh" "$ROOT_DIR/scripts/build-boringssl.sh" \
+			"$ROOT_DIR/scripts/build-nghttp2.sh"
 		for f in \
 			"$ROOT_DIR/pkg/runtime/picohttpparser/libpicohttpparser.a" \
 			"$ROOT_DIR/.deps/lexbor/.commit" \
 			"$ROOT_DIR/.deps/lexbor/lib/liblarva_html_shim.a" \
 			"$ROOT_DIR/.deps/boringssl/.commit" \
+			"$ROOT_DIR/.deps/nghttp2/.commit" \
 			"$ROOT_DIR/pkg/http/cookie/psl/psl.table"; do
 			if [ -f "$f" ]; then
 				cksum "$f"

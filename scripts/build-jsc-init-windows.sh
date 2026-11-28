@@ -36,8 +36,8 @@ if [ -f build/jsc_init.lib ] && [ build/jsc_init.lib -nt "$SRC" ]; then
 	exit 0
 fi
 
-# /MT (static release CRT) matches the bun-webkit libs (DEFAULTLIB:libcmt/libcpmt)
-# and the sqlite shim, so the C++ runtime folds into the exe's single static CRT.
+# /MT (static release CRT) matches the bun-webkit libs (DEFAULTLIB:libcmt/libcpmt),
+# so the C++ runtime folds into the exe's single static CRT.
 # /std:c++20 for std::call_once usage parity with the engine; /EHsc for the lambda.
 SRC_WIN="$(cygpath -w "$PWD/$SRC")"
 OBJ_WIN="$(cygpath -w "$PWD/build/jsc_init.obj")"

@@ -244,7 +244,11 @@ clienthello_matches_chrome_158 :: proc(t: ^testing.T) {
 	}
 
 	chrome, chrome_ok := parse_hello(raw)
-	testing.expect(t, chrome_ok, "fixture is not a ClientHello")
+
+	if !testing.expect(t, chrome_ok, "fixture is not a ClientHello") {
+		return
+	}
+
 	rec, rec_ok := larva_hello(t, "echo.larva.test")
 
 	if !rec_ok {
@@ -279,6 +283,8 @@ clienthello_matches_chrome_158 :: proc(t: ^testing.T) {
 	// ec_point_formats, compress_certificate (brotli), psk_key_exchange_modes, ALPS (its
 	// protocol list: h2), trust_anchors, server_padding, renegotiation_info.
 	for e in ([]u16{5, EXT_ALPN, 11, 27, 45, EXT_ALPS, 0xca34, 4832, 0xff01}) {
+		testing.expectf(t, e in chrome.bodies, "fixture missing expected extension %04x", e)
+		testing.expectf(t, e in larva.bodies, "Larva missing expected extension %04x", e)
 		testing.expectf(t, slice.equal(larva.bodies[e], chrome.bodies[e]), "extension %04x differs from Chrome's", e)
 	}
 
@@ -293,7 +299,10 @@ clienthello_matches_chrome_158 :: proc(t: ^testing.T) {
 	rec2, rec2_ok := larva_hello(t, "echo.larva.test")
 
 	if rec2_ok {
-		larva2, _ := parse_hello(rec2)
-		testing.expect(t, !slice.equal(no_grease(larva.exts[:]), no_grease(larva2.exts[:])), "extension order is not permuted")
+		larva2, larva2_ok := parse_hello(rec2)
+
+		if testing.expect(t, larva2_ok, "second ClientHello does not parse") {
+			testing.expect(t, !slice.equal(no_grease(larva.exts[:]), no_grease(larva2.exts[:])), "extension order is not permuted")
+		}
 	}
 }

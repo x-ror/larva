@@ -3,10 +3,7 @@
 #+build linux
 package main
 
-import "core:fmt"
 import "core:log"
-import "core:os"
-import "core:strings"
 import "core:sys/linux"
 import "core:testing"
 import "core:thread"
@@ -304,52 +301,10 @@ runner_destroy_reports_live_pages_cancelled :: proc(t: ^testing.T) {
 	o: Page_Outcome
 	lava.page_runner_open(&runner, "setTimeout(() => {}, 10000);", "<long>", LIMITS, &o)
 	lava.page_runner_destroy(&runner)
+	testing.expect_value(t, lava.page_runner_orphans(&runner), 0)
 	testing.expect(t, o.done, "a live page was not reported on destroy")
 	testing.expect_value(t, o.kill, lava.Kill_Reason.Cancelled)
 	testing.expect_value(t, o.status, lava.Status.Execution_Error)
-}
-
-// epoll_watched_kinds reads what each fd an epoll instance watches is, from the
-// "tfd:" lines of its fdinfo and each fd's /proc/self/fd link.
-@(private = "file")
-epoll_watched_kinds :: proc(epfd: linux.Fd) -> []string {
-	data, err := os.read_entire_file(fmt.tprintf("/proc/self/fdinfo/%d", int(epfd)), context.temp_allocator)
-
-	if err != nil {
-		return nil
-	}
-
-	kinds := make([dynamic]string, context.temp_allocator)
-	for line in strings.split_lines(string(data), context.temp_allocator) {
-		rest := strings.trim_space(line)
-
-		if !strings.has_prefix(rest, "tfd:") {
-			continue
-		}
-
-		fields := strings.fields(strings.trim_space(rest[4:]), context.temp_allocator)
-
-		if len(fields) == 0 {
-			continue
-		}
-
-		target, lerr := os.read_link(fmt.tprintf("/proc/self/fd/%s", fields[0]), context.temp_allocator)
-		append(&kinds, lerr == nil ? target : "?")
-	}
-	return kinds[:]
-}
-
-// epoll_watch_count reads how many fds an epoll instance watches, from the "tfd:"
-// lines of its /proc/self/fdinfo entry.
-@(private = "file")
-epoll_watch_count :: proc(epfd: linux.Fd) -> int {
-	data, err := os.read_entire_file(fmt.tprintf("/proc/self/fdinfo/%d", int(epfd)), context.temp_allocator)
-
-	if err != nil {
-		return -1
-	}
-
-	return strings.count(string(data), "tfd:")
 }
 
 // A runner page must carry a CPU budget, or the runner's one guarantee — a page that
@@ -695,18 +650,4 @@ runner_step_wakes_on_a_watched_fd :: proc(t: ^testing.T) {
 	elapsed := time.duration_seconds(time.tick_since(start))
 	testing.expectf(t, elapsed > 0.2 && elapsed < 3, "the byte written at 300 ms was seen after %.2fs", elapsed)
 	testing.expectf(t, steps < 50, "%d steps in %.2fs: step did not block until the fd was readable", steps, elapsed)
-}
-
-// page_runner_orphans on a destroyed runner — whose worker pool is gone with it —
-// answers 0 instead of reaching through the nil pool.
-@(test)
-runner_orphans_is_zero_once_destroyed :: proc(t: ^testing.T) {
-	runner: lava.Page_Runner
-
-	if !lava.page_runner_init(&runner, 1, record_page_outcome, context.allocator) {
-		testing.fail_now(t, "page_runner_init failed")
-	}
-
-	lava.page_runner_destroy(&runner)
-	testing.expect_value(t, lava.page_runner_orphans(&runner), 0)
 }

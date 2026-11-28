@@ -15,7 +15,6 @@ check_pkg() {
 }
 
 check_pkg javascriptcoregtk-6.0
-check_pkg sqlite3
 
 # TLS is BoringSSL, built from a pinned commit into .deps/ by scripts/build-boringssl.sh
 # (#6), and HTTP/2 is nghttp2, likewise (scripts/build-nghttp2.sh, #7): no system

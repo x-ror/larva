@@ -40,7 +40,7 @@ test('the always-set runs the green cmd/lava gate and web oracle', () => {
   for (const g of ['make test', 'make test-odin-serial']) assert.ok(!t.includes(g), g);
 });
 
-test('fetch internals route test-web, test-odin-green, and test-fetch-html-smoke', () => {
+test('fetch internals and xhr route test-web, test-odin-green, and test-page-fetch-h2-smoke', () => {
   for (const p of [
     'pkg/runtime/fetch.odin',
     'pkg/runtime/js/internal/fetch.js',
@@ -48,9 +48,22 @@ test('fetch internals route test-web, test-odin-green, and test-fetch-html-smoke
     'pkg/runtime/js/internal/fetch/body.js',
   ]) {
     const t = routePaths([p]).targets;
-    for (const g of ['make test-web', 'make test-odin-green', 'make test-fetch-html-smoke'])
+    for (const g of [
+      'make test-web',
+      'make test-odin-green',
+      'make test-fetch-html-smoke',
+      'make test-page-fetch-h2-smoke',
+    ])
       assert.ok(t.includes(g), p + ' ' + g);
   }
+  const xt = routePaths(['pkg/runtime/js/internal/xhr.js']).targets;
+  for (const g of ['make test-web', 'make test-odin-green', 'make test-page-fetch-h2-smoke'])
+    assert.ok(xt.includes(g), 'xhr.js ' + g);
+  assert.ok(
+    routePaths(['scripts/run-page-fetch-h2-smoke.mjs']).targets.includes(
+      'make test-page-fetch-h2-smoke',
+    ),
+  );
 });
 
 test('crypto internals route test-odin-green and test-web', () => {
@@ -77,22 +90,24 @@ test('invalid **.js style is not required — **/* works', () => {
   assert.ok(r.targets.includes('make check-js'));
 });
 
-test('TLS, picohttpparser, and profile route http tests, fetch-html-smoke, and serve/web', () => {
-  for (const p of [
-    'pkg/runtime/picohttpparser/picohttpparser.odin',
-    'pkg/tls/tls.odin',
-    'pkg/runtime/tls_darwin.odin',
-  ]) {
+test('TLS, picohttpparser, and profile route http tests, smokes, and serve/web', () => {
+  for (const p of ['pkg/runtime/picohttpparser/picohttpparser.odin', 'pkg/tls/tls.odin']) {
     const t = routePaths([p]).targets;
     for (const g of ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-serve'])
       assert.ok(t.includes(g), p + ' ' + g);
   }
+  assert.ok(routePaths(['pkg/tls/tls.odin']).targets.includes('make test-page-fetch-h2-smoke'));
   const pt = routePaths(['pkg/profile/profile.odin']).targets;
-  for (const g of ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-web'])
+  for (const g of [
+    'make test-http-odin',
+    'make test-fetch-html-smoke',
+    'make test-page-fetch-h2-smoke',
+    'make test-web',
+  ])
     assert.ok(pt.includes(g), g);
 });
 
-test('pkg/http routes its own Odin tests and fetch-html-smoke', () => {
+test('pkg/http routes its own Odin tests and fetch smokes', () => {
   for (const p of [
     'pkg/http/content_coding.odin',
     'pkg/http/transfer_linux.odin',
@@ -101,6 +116,7 @@ test('pkg/http routes its own Odin tests and fetch-html-smoke', () => {
     const t = routePaths([p]).targets;
     assert.ok(t.includes('make test-http-odin'), p);
     assert.ok(t.includes('make test-fetch-html-smoke'), p);
+    assert.ok(t.includes('make test-page-fetch-h2-smoke'), p);
   }
 });
 
@@ -136,11 +152,12 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
     'pkg/runtime/typed_array.odin',
     'pkg/jsc/bindings.odin',
     'pkg/runtime/picohttpparser/picohttpparser.odin',
-    'pkg/runtime/tls_darwin.odin',
     'pkg/tls/tls.odin',
     'pkg/runtime/fetch.odin',
     'pkg/runtime/js/internal/fetch.js',
     'pkg/runtime/js/internal/fetch/headers.js',
+    'pkg/runtime/js/internal/xhr.js',
+    'scripts/run-page-fetch-h2-smoke.mjs',
     'pkg/runtime/eventloop/loop.odin',
     'pkg/runtime/crypto.odin',
     'pkg/runtime/js/internal/crypto/random.js',
@@ -163,7 +180,6 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
     'pkg/runtime/page_crawl.odin',
     'pkg/runtime/typed_array_test.odin',
     'pkg/profile/profile.odin',
-    'pkg/std/sqlite/sqlite.odin',
     'README.md',
   ];
 

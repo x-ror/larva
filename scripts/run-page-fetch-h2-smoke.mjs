@@ -16,7 +16,7 @@
 // Not in `make test`: it binds a 127.0.0.1 port. Needs bin/lava and node, not Chrome.
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createSecureServer } from 'node:http2';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -103,24 +103,29 @@ server.on('sessionError', () => {});
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
 const dir = mkdtempSync(join(tmpdir(), 'larva-page-h2-'));
-const page = join(dir, 'page.html');
-writeFileSync(page, PAGE);
-// Asynchronous, so the server above keeps answering while lava runs.
-const run = await new Promise((resolve) => {
-  const child = spawn(LAVA, ['page', `--origin=https://127.0.0.1:${port}/`, page], {
-    env: { ...process.env, SSL_CERT_FILE: join(H2_TESTDATA, 'ca.pem') },
+let run;
+try {
+  const page = join(dir, 'page.html');
+  writeFileSync(page, PAGE);
+  // Asynchronous, so the server above keeps answering while lava runs.
+  run = await new Promise((resolve) => {
+    const child = spawn(LAVA, ['page', `--origin=https://127.0.0.1:${port}/`, page], {
+      env: { ...process.env, SSL_CERT_FILE: join(H2_TESTDATA, 'ca.pem') },
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      resolve({ status, stdout, stderr });
+    });
   });
-  let stdout = '';
-  let stderr = '';
-  child.stdout.on('data', (d) => (stdout += d));
-  child.stderr.on('data', (d) => (stderr += d));
-  const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
-  child.on('close', (status) => {
-    clearTimeout(timer);
-    resolve({ status, stdout, stderr });
-  });
-});
-server.close();
+} finally {
+  server.close();
+  rmSync(dir, { recursive: true, force: true });
+}
 
 let failed = 0;
 const names = [

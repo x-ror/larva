@@ -44,12 +44,8 @@ procedure.
    index, then read the source. For "is there a proc named X anywhere", `make
 sdk-diff` already found every hand-declared `foreign` proc the SDK exports.
 3. **`vendor:`** — `$SDK/vendor/*`.
-4. **Already-linked C** — JavaScriptCore, OpenSSL (`libssl`/`libcrypto`), SQLite,
-   libc/POSIX, `picohttpparser`. **Planned** links (`docs/LARVA.md`): BoringSSL
-   replacing OpenSSL, nghttp2 for HTTP/2, lexbor for HTML. For TLS, prefer API
-   both OpenSSL and BoringSSL share, and flag an OpenSSL-only call as a
-   migration cost. For H2 or HTML work, the planned library is the default
-   candidate, not a hand-rolled stack. Check whether the symbol we need is already in a
+4. **Already-linked C** — JavaScriptCore, BoringSSL, nghttp2, lexbor,
+   libc/POSIX, `picohttpparser`. Check whether the symbol we need is already in a
    `foreign import` block: `grep -rn "foreign import" --include=*.odin .`
    Extending an existing link is nearly free.
 5. **New C dependency** — report license, Linux packaging (`apt` package +

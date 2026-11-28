@@ -1,5 +1,5 @@
 # Shared MSVC / Git Bash discovery helpers for the Windows build scripts.
-# Dot-sourced by build-sqlite-windows.ps1 and build-windows.ps1.
+# Dot-sourced by build-windows.ps1.
 
 function Get-ProgramFilesRoots {
 	# When launched from a 32-bit process (e.g. ezwinports make), $env:ProgramFiles

@@ -336,6 +336,24 @@ host_native_create_survives_allocation_failure :: proc(t: ^testing.T) {
 		return
 	}
 
+	protected_count :: proc(ctx: jsc.JSContextRef) -> (int, bool) {
+		stats := jsc_memory_stats(ctx)
+
+		if stats == nil {
+			return 0, false
+		}
+
+		key := jsc.JSStringCreateWithUTF8CString("protectedObjectCount")
+		defer jsc.JSStringRelease(key)
+		v := jsc.JSObjectGetProperty(ctx, stats, key, nil)
+
+		if v == nil || !jsc.JSValueIsNumber(ctx, v) {
+			return 0, false
+		}
+
+		return int(jsc.JSValueToNumber(ctx, v, nil)), true
+	}
+
 	// Built normally, so its maps and its own allocation come from the real
 	// allocator; only the name-clone allocator is faulted. Overwriting the field
 	// after construction is the whole injection — no production seam needed.
@@ -350,8 +368,14 @@ host_native_create_survives_allocation_failure :: proc(t: ^testing.T) {
 		lava.destroy_runtime_state(c.ctx, state)
 	}
 
+	before, before_ok := protected_count(c.ctx)
 	fn := lava.host_native_create(c.ctx, "probe", answer_cb)
 	testing.expect(t, fn == nil, "registry cached an entry it could not allocate a name for")
+	after, after_ok := protected_count(c.ctx)
+
+	if before_ok && after_ok {
+		testing.expect_value(t, after, before)
+	}
 
 	// The binding still has to work — an OOM in our cache is not an OOM in JSC.
 	lava.inject_native_function(c.ctx, jsc.JSContextGetGlobalObject(c.ctx), "probe", answer_cb)
