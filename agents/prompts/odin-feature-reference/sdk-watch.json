@@ -32,9 +32,9 @@
       "why": "HTTP/1.x request/response head parsing for http/net. Vendored for throughput (CLAUDE.md §2); a replacement must match picohttpparser on `make bench-http`."
     },
     {
-      "ours": "planned: nghttp2 for HTTP/2 (#7)",
+      "ours": "pkg/http/h2_linux.odin (system libnghttp2, dynamic; #7)",
       "match": ["http2", "hpack", "\\bh2\\b"],
-      "why": "Not linked yet — an SDK HTTP/2 or HPACK implementation changes the #7 plan. Must allow Chrome's SETTINGS/WINDOW_UPDATE/priority fingerprint."
+      "why": "HTTP/2 framing, HPACK and flow control for pkg/http, driven I/O-agnostically from our own socket and TLS code (mem_send/mem_recv). A replacement must not own the socket or a thread, and must let the profile set Chrome's wire knobs: SETTINGS order and values, the connection WINDOW_UPDATE, pseudo-header order and the HEADERS priority fields (pinned by pkg/http/h2_fingerprint_test.odin against the Chrome recording in tests/h2)."
     },
     {
       "ours": "pkg/html (lexbor + C shim)",

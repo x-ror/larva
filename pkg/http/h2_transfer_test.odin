@@ -113,6 +113,14 @@ Srv_Conn :: struct {
 	reply_off: int,
 	// Set by a /goaway request: flush, then close the connection.
 	hang_up:   bool,
+	// How the reply body ends: with END_STREAM, with a reset once it is sent (nghttp2
+	// answers TEMPORAL_CALLBACK_FAILURE with RST_STREAM INTERNAL_ERROR), or never
+	// (DEFERRED: the stream stays open).
+	ending:    enum {
+		End_Stream,
+		Reset,
+		Hold,
+	},
 }
 
 @(private = "file")
@@ -362,6 +370,7 @@ srv_on_frame_recv :: proc "c" (session: ^nghttp2_session, frame: ^nghttp2_frame_
 		append(&fields, ..extra)
 		delete(conn.reply)
 		conn.reply, conn.reply_off = body, 0
+		conn.ending = .End_Stream
 		prd := nghttp2_data_provider {
 			source = {ptr = conn},
 			read_callback = srv_read_reply,
@@ -393,6 +402,17 @@ srv_on_frame_recv :: proc "c" (session: ^nghttp2_session, frame: ^nghttp2_frame_
 	case "/goaway":
 		nghttp2_submit_goaway(conn.session, 0, 0, 1, nil, 0) // PROTOCOL_ERROR, nothing processed
 		conn.hang_up = true
+	case "/rst-mid":
+		// The head and part of the body, then RST_STREAM.
+		reply(conn, "200", transmute([]byte)strings.clone("partial"))
+		conn.ending = .Reset
+	case "/goaway-mid":
+		// The head, then an error GOAWAY that counts the stream as processed, then the
+		// connection closes: the server declared it dead mid-response.
+		reply(conn, "200", transmute([]byte)strings.clone("partial"))
+		conn.ending = .Hold
+		nghttp2_submit_goaway(conn.session, 0, conn.stream, 1, nil, 0)
+		conn.hang_up = true
 	case:
 		reply(conn, "404", nil)
 	}
@@ -415,11 +435,22 @@ srv_read_reply :: proc "c" (
 	user_data: rawptr,
 ) -> int {
 	conn := cast(^Srv_Conn)source.ptr
+
+	if conn.reply_off == len(conn.reply) {
+		switch conn.ending {
+		case .Reset:
+			return -521 // NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE
+		case .Hold:
+			return -508 // NGHTTP2_ERR_DEFERRED
+		case .End_Stream:
+		}
+	}
+
 	n := min(int(length), len(conn.reply) - conn.reply_off)
 	runtime.mem_copy_non_overlapping(buf, raw_data(conn.reply[conn.reply_off:]), n)
 	conn.reply_off += n
 
-	if conn.reply_off == len(conn.reply) {
+	if conn.reply_off == len(conn.reply) && conn.ending == .End_Stream {
 		data_flags^ |= NGHTTP2_DATA_FLAG_EOF
 	}
 
@@ -526,7 +557,10 @@ h2_fetch_skips_an_interim_response :: proc(t: ^testing.T) {
 	testing.expect(t, has_final && final == "1", "the final response's field is missing")
 }
 
-// RST_STREAM and an error GOAWAY end the fetch with .HTTP2 and nothing of a response.
+// RST_STREAM and an error GOAWAY end the fetch with .HTTP2 and nothing of a response:
+// before the response head (/rst; /goaway, which refuses the stream) and after it, with
+// part of the body in (/rst-mid; /goaway-mid, whose GOAWAY counts the stream as
+// processed, so only the GOAWAY's error code says the body will not complete).
 @(test)
 h2_reset_and_goaway_fail_the_fetch :: proc(t: ^testing.T) {
 	s, ok := h2_server_start(t)
@@ -536,7 +570,7 @@ h2_reset_and_goaway_fail_the_fetch :: proc(t: ^testing.T) {
 		return
 	}
 
-	for path in ([]string{"/rst", "/goaway"}) {
+	for path in ([]string{"/rst", "/goaway", "/rst-mid", "/goaway-mid"}) {
 		resp, _ := run_fetch({url = fmt.tprintf("https://127.0.0.1:%d%s", s.port, path), timeout_ms = 5_000})
 		testing.expectf(t, resp.error == .HTTP2, "%s: want HTTP2, got %v", path, resp.error)
 		testing.expectf(t, resp.status == 0 && len(resp.body) == 0, "%s: a failed fetch kept a response", path)

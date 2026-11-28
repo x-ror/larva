@@ -4939,6 +4939,42 @@
       "replace": "",
       "gate": "odin:cmd/lava:main.serve_routes_through_a_proxy",
       "expect_detail": "proxied script"
+    },
+    {
+      "name": "clienthello_matches_chrome_158 dies when the profile's ALPN stops offering h2",
+      "why": "Without h2 first in ALPN the JA4 reads h1 for Chrome's h2 and no server ever selects HTTP/2, so h2-only sites fail and every fingerprint check sees a non-Chrome client.",
+      "source": "pkg/profile/profile.odin",
+      "find": "\t\talpn = {2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'},\n",
+      "replace": "\t\talpn = {8, 'h', 't', 't', 'p', '/', '1', '.', '1'},\n",
+      "gate": "odin:pkg/tls:lava_tls.clienthello_matches_chrome_158",
+      "expect_detail": "t13d1517h2_8daaf6152771_344585cda68d"
+    },
+    {
+      "name": "h2_preface_matches_chrome_158 dies when the pseudo-header order is not the profile's",
+      "why": "Pseudo-header order is the last field of the Akamai H2 fingerprint; a client that sends :scheme before :authority reads as a different browser even with Chrome's SETTINGS.",
+      "source": "pkg/profile/profile.odin",
+      "find": "\t\tpseudo_order = {.Method, .Authority, .Scheme, .Path},\n",
+      "replace": "\t\tpseudo_order = {.Method, .Scheme, .Authority, .Path},\n",
+      "gate": "odin:pkg/http:larva_http.h2_preface_matches_chrome_158",
+      "expect_detail": "m,s,a,p"
+    },
+    {
+      "name": "h2_reset_and_goaway_fail_the_fetch dies when a reset stream is not an error",
+      "why": "A RST_STREAM after the head would otherwise end the transfer as complete, handing the caller a truncated body as a successful response.",
+      "source": "pkg/http/h2_linux.odin",
+      "find": "\tif error_code != 0 && conn.err == .None {\n",
+      "replace": "\tif false && error_code != 0 && conn.err == .None {\n",
+      "gate": "odin:pkg/http:larva_http.h2_reset_and_goaway_fail_the_fetch",
+      "expect_detail": "/rst-mid: want HTTP2, got None"
+    },
+    {
+      "name": "test-fetch-html-smoke dies when pkg/http stops speaking HTTP/2 after ALPN selects h2",
+      "why": "The h2-only origin then sees HTTP/1.1 bytes on an h2 connection and every h2 check fails: lava fetch could not reach an h2-only site.",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "\t\tif openssl.tls_alpn_selected(t.ssl) == \"h2\" {\n",
+      "replace": "\t\tif false {\n",
+      "gate": "make:test-fetch-html-smoke",
+      "expect_detail": "FAIL h2"
     }
   ]
 }

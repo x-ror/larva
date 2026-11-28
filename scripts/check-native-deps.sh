@@ -25,11 +25,13 @@ if ! command -v cmake >/dev/null; then
 fi
 
 # pkg/http's content decoding links the system libraries on Linux: zlib through
-# vendor:zlib (system:z there), brotli and zstd through content_coding_linux.odin.
+# vendor:zlib (system:z there), brotli and zstd through content_coding_linux.odin; and
+# its HTTP/2 links libnghttp2 (h2_linux.odin).
 if [ "$(uname -s)" = Linux ]; then
 	check_pkg zlib
 	check_pkg libbrotlidec
 	check_pkg libzstd
+	check_pkg libnghttp2
 fi
 
 if [ "$missing" -ne 0 ]; then

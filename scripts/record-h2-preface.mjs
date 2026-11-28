@@ -84,14 +84,17 @@ function makeCert(dir) {
   const cert = join(dir, 'cert.pem');
   const r = spawnSync(
     'openssl',
-    ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '1'].concat([
-      '-subj',
-      '/CN=echo.larva.test',
-      '-keyout',
-      key,
-      '-out',
-      cert,
-    ]),
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'ec',
+      '-pkeyopt',
+      'ec_paramgen_curve:P-256',
+      '-nodes',
+      '-days',
+      '1',
+    ].concat(['-subj', '/CN=echo.larva.test', '-keyout', key, '-out', cert]),
     { stdio: 'ignore' },
   );
   if (r.status !== 0) throw new Error('openssl req failed');
@@ -152,7 +155,9 @@ if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
   const { frames: fs } = frames(raw);
   console.log(`chrome: ${akamai(fs)}`);
   for (const f of fs) {
-    console.log(`  type=${f.type} flags=0x${f.flags.toString(16)} stream=${f.stream} ${f.payload.length}B`);
+    console.log(
+      `  type=${f.type} flags=0x${f.flags.toString(16)} stream=${f.stream} ${f.payload.length}B`,
+    );
   }
   if (args.record) {
     writeFileSync(OUT, raw.toString('hex') + '\n');
