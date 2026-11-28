@@ -47,7 +47,7 @@ help:
 	@printf '%s\n' '  make check              Type-check Odin packages (incl. windows/darwin front-ends)'
 	@printf '%s\n' '  make check-cli          Type-check cmd/lava only'
 	@printf '%s\n' '  make check-runtime      Type-check runtime packages only'
-	@printf '%s\n' '  make check-js           Vite+ fmt/lint + JS module graph + scripts tests + primordials + global-replace'
+	@printf '%s\n' '  make check-js           Bun fmt + JS module graph + scripts/gates tests + primordials + global-replace'
 	@printf '%s\n' '  make fix-js             Auto-fix JS formatting/lint'
 	@printf '%s\n' '  make check-md           Markdown fmt + lint'
 	@printf '%s\n' '  make fix-md             Auto-fix markdown lint'
@@ -74,7 +74,7 @@ help:
 	@printf '%s\n' '  make record-web [CASES=a b]  Re-record tests/web cases in headless Chrome'
 	@printf '%s\n' '  make test-dom           lava html tree/serialization vs Chrome recordings (tests/dom)'
 	@printf '%s\n' '  make record-dom [CASES=a b]  Re-record tests/dom cases in headless Chrome'
-	@printf '%s\n' '  make test-scripts       node:test over scripts/ only (also inside check-js)'
+	@printf '%s\n' '  make test-scripts       node:test over scripts/ and runtime/ (also inside check-js)'
 	@printf '%s\n' '  make test-mutation      Mutation gate (CHANGED=1: only what the diff affects; FILTER=name)'
 	@printf '%s\n' '  make gates              Run routed gates for the current diff (stops on first failure)'
 	@printf '%s\n' ''
@@ -136,6 +136,7 @@ check: check-cli check-runtime
 	# API change breaks it silently (#26 did, by making the CPU budget mandatory).
 	$(ODIN) check bench/pages -collection:lava=.
 	$(ODIN) check bench/html -collection:lava=.
+	$(ODIN) check bench/jsc-vm
 
 check-cli:
 	$(ODIN) check cmd/lava -collection:lava=.
@@ -150,6 +151,10 @@ check-runtime:
 	# Windows/macOS build. `odin check` doesn't link, so it can't fully prove symbol elision.
 	$(ODIN) check pkg/runtime -no-entry-point -collection:lava=. -target:windows_amd64
 	$(ODIN) check pkg/runtime -no-entry-point -collection:lava=. -target:darwin_arm64
+	$(ODIN) check pkg/runtime/eventloop -no-entry-point -target:windows_amd64
+	$(ODIN) check pkg/runtime/eventloop -no-entry-point -target:darwin_arm64
+	$(ODIN) check pkg/tls -no-entry-point -collection:lava=.
+	$(ODIN) check pkg/tls -no-entry-point -collection:lava=. -target:windows_amd64
 	# pkg/http is reached from pkg/runtime (page scripts), but its !linux stubs (transfer_other.odin,
 	# content_coding_other.odin) still get their own front-end check on every target.
 	$(ODIN) check pkg/http -no-entry-point -collection:lava=.
@@ -198,12 +203,12 @@ check-primordials:
 	@if [ "$(UPDATE)" = "1" ]; then node scripts/check-primordials.mjs --update $(RAISE); \
 	else node scripts/check-primordials.mjs; fi
 
-# node:test over the build-tooling scripts. The pollution ratchet's fixtures gate
+# node:test over the build-tooling and gate scripts. The pollution ratchet's fixtures gate
 # the ratchet itself (it refuses to report or rebaseline when one regresses); this
 # target runs the same table with named subtests, a real diff, and
 # --test-name-pattern for iterating on one case. Part of `make check-js`.
 test-scripts:
-	node --test 'scripts/**/*.test.mjs'
+	bun run js:scripttests
 
 # Honest gate runner (#360): routes the current diff through runtime/gates/route-gates.mjs,
 # runs each gate without piping into tail, stops on the first failure, and prints a
@@ -303,8 +308,10 @@ test-one: native-deps
 test-odin-serial: native-deps
 	$(ODIN) test cmd/lava -collection:lava=. -define:ODIN_TEST_THREADS=1
 
-# cmd/lava's tests as CI's test job runs them. SERIAL=1 runs them on one runner thread,
-# as test-odin-serial does, and for the same reason.
+# cmd/lava's tests as CI's test job runs them. Since S5 removed known-node-red.txt,
+# test-odin-green matches test-odin (and SERIAL=1 matches test-odin-serial), kept as the
+# CI and gate-routing target name. SERIAL=1 runs them on one runner thread, for the same
+# shared-thread reason stated above.
 test-odin-green: native-deps
 	$(ODIN) test cmd/lava -collection:lava=. $(if $(SERIAL),-define:ODIN_TEST_THREADS=1,)
 
@@ -409,14 +416,14 @@ ODINFMT ?= odinfmt
 # picohttpparser opts out (its own .clang-format).
 fmt:
 	@if command -v $(ODINFMT) >/dev/null 2>&1; then \
-		for d in cmd/lava pkg/jsc pkg/runtime pkg/std/sqlite pkg/html pkg/http pkg/tls pkg/profile pkg/adapters; do $(ODINFMT) -w $$d >/dev/null; done; \
+		for d in cmd/lava pkg/jsc pkg/runtime pkg/std/sqlite pkg/html pkg/http pkg/tls pkg/profile pkg/adapters bench/pages bench/html bench/jsc-vm; do $(ODINFMT) -w $$d >/dev/null; done; \
 	else echo 'make fmt: odinfmt not found; set ODINFMT=/path/to/odinfmt'; fi
 	$(ODIN) strip-semicolon cmd/lava -collection:lava=.
 	$(ODIN) strip-semicolon pkg/jsc -no-entry-point
 	clang-format -i pkg/jsc/*.cpp pkg/html/shim/*.c
 	# Multi-line blocks after if/else/for and blank lines around if: no formatter does
 	# either (scripts/fmt-if.mjs). Run after odinfmt, whose convert_do makes the braces.
-	node scripts/fmt-if.mjs cmd/lava pkg/jsc pkg/runtime pkg/std/sqlite pkg/html pkg/http pkg/tls pkg/profile pkg/adapters
+	node scripts/fmt-if.mjs cmd/lava pkg/jsc pkg/runtime pkg/std/sqlite pkg/html pkg/http pkg/tls pkg/profile pkg/adapters bench/pages bench/html bench/jsc-vm
 
 # `rm` isn't a Windows command and can't take the $(RUNSCRIPT) prefix (bash would treat
 # `rm` as a script), so invoke the shell explicitly: $(SHELL) is Git Bash on Windows and

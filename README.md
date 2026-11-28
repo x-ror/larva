@@ -6,10 +6,12 @@ Larva is a lightweight headless browser engine (HTML + DOM + JavaScriptCore,
 no rendering) built on the Lava runtime. See [`docs/LARVA.md`](docs/LARVA.md)
 for the goals, architecture decisions and roadmap.
 
-The browser layer is at an early stage: the per-thread JSC VM pool is in the tree,
-while the page lifecycle, the network stack with client profiles, the HTML parser
-and the DOM are not. The roadmap table in `docs/LARVA.md` carries the status of each
-stage. What builds and runs today is the Lava runtime below.
+The browser layer is under active development: the per-thread JSC VM pool, page
+lifecycle, lexbor-backed HTML parser and DOM (`pkg/html`), HTTP/1.1 client with
+BoringSSL Chrome ClientHello and client profiles (`pkg/http`, `pkg/tls`,
+`pkg/profile`), and the `lava serve` HTTP crawling adapter (`pkg/adapters`) are
+in the tree. See the roadmap table in [`docs/LARVA.md`](docs/LARVA.md) for the
+remaining stages.
 
 ## Runtime Base (Lava)
 
@@ -44,8 +46,8 @@ SQLite as `sqlite3`, and the decoders as `zlib`, `libbrotlidec` and `libzstd`
 libzstd-dev zlib1g-dev cmake`).
 
 On macOS, JSC is provided by the `JavaScriptCore` framework and SQLite by the
-system `libsqlite3`; OpenSSL comes from Homebrew (`brew install openssl@3`) and
-`scripts/build.sh` adds its keg-only lib path to the link line.
+system `libsqlite3`; fetch TLS requires no Homebrew OpenSSL (`scripts/build.sh`),
+while BoringSSL/lexbor are Linux-first.
 
 On Windows, Lava keeps third-party native payloads out of git. Run
 `make bootstrap-windows-deps` (or `bash scripts/bootstrap-windows-deps.sh`) to
@@ -55,7 +57,7 @@ cache. `scripts/build-sqlite-windows.sh` then compiles SQLite into
 
 Node 26+ (`26.13.0` pinned in [`.nvmrc`](.nvmrc)) and Bun are needed for the JavaScript gates and the oracle runners — run `bun install` once.
 They are dev-only (`markdownlint-cli2`, `acorn`/`acorn-walk` for the
-prototype-pollution ratchet); `bin/lava`
+prototype-pollution ratchet, `actionlint` for workflow checks); `bin/lava`
 links none of them. `make check-js` is an always-gate and now fails without them.
 
 ## Build
@@ -92,15 +94,21 @@ make bench
 ## Layout
 
 - `cmd/lava` - command line entry point, and the Lava-only Odin tests
-- `pkg/runtime` - JavaScript runtime orchestration and native primitives
-- `pkg/runtime/js` - embedded JavaScript: `Buffer`, `fetch`, streams, `URL`
+- `pkg/runtime` - JavaScript runtime orchestration, page lifecycle, and native primitives
+- `pkg/runtime/js` - embedded JavaScript: `fetch`, streams, `URL`, Blob, DOM, encoding
 - `pkg/runtime/eventloop` - native event-loop abstraction using io_uring/epoll on Linux
 - `pkg/jsc` - JavaScriptCore foreign declarations and the private-ABI probes
+- `pkg/html` - incremental HTML parser (lexbor + C shim), DOM tree, layout mirror
+- `pkg/http` - native HTTP/1.1 client, cookie jar (PSL), proxy, content decoding
+- `pkg/tls` - BoringSSL client bindings with Chrome ClientHello fingerprinting
+- `pkg/profile` - browser client profiles (User-Agent, headers, TLS profile)
+- `pkg/adapters` - `lava serve` HTTP crawling server adapter
 - `pkg/std/sqlite` - SQLite bindings (kept for storage; nothing links them yet)
-- `tests` - Chrome-recorded oracle suites (`web`, `dom`), the stdio write test and
-  the mutation manifest
-- `bench` - node-vs-Lava benchmarks, and `bench/jsc-vm` for JSC VM costs
-- `runtime/gates` - gate integrity checks and the oracle case-count assertions
+- `tests` - Chrome-recorded oracle suites (`web`, `dom`), the stdio write test,
+  primordials baseline, and the mutation manifest
+- `bench` - Lava new-vs-base micro-benchmarks (`bench/micro`), `bench/pages`,
+  `bench/html`, and `bench/jsc-vm`
+- `runtime/gates` - gate integrity checks, path routing, and oracle case-count assertions
 - `scripts` - build, check and test-runner scripts
 - `agents` - review playbooks and specialist definitions
 - `docs` - `LARVA.md` (goals and roadmap), `ARCHITECTURE.md` (the runtime),

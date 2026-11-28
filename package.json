@@ -16,8 +16,7 @@
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
     "actionlint": "^2.0.6",
-    "fast-check": "^4.10.3",
-    "markdownlint-cli2": "^0.24.1"
+    "markdownlint-cli2": "^0.24.2"
   },
   "packageManager": "bun@1.4.5"
 }

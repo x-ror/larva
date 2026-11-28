@@ -7,16 +7,18 @@ before any structural change.
 
 Layering (never blur it):
 
-| Layer                    | Path                    | Holds                                      |
-| ------------------------ | ----------------------- | ------------------------------------------ |
-| CLI                      | `cmd/lava`              | argv → loop → `runtime.eval/run_file`      |
-| Runtime orchestration    | `pkg/runtime`           | globals, internal modules, natives         |
-| Embedded spec surface    | `pkg/runtime/js/**.js`  | `fetch`, streams, `URL`, Blob, encoding…   |
-| Engine FFI / private ABI | `pkg/jsc`               | JSC C API, string/view/host ABI, probes    |
-| Event loop               | `pkg/runtime/eventloop` | phases, timers, io_uring/epoll, threadpool |
-| HTML parser              | `pkg/html`              | lexbor FFI + C shim, incremental `Parser`  |
-| HTTP client              | `pkg/http`              | HTTP/1.1 over the event loop, no JS        |
-| TLS (OpenSSL bindings)   | `pkg/tls`               | client/server SSL, shared by both stacks   |
+| Layer                    | Path                    | Holds                                                     |
+| ------------------------ | ----------------------- | --------------------------------------------------------- |
+| CLI                      | `cmd/lava`              | argv → loop / `serve` → `runtime.eval/run_file`           |
+| Runtime orchestration    | `pkg/runtime`           | globals, internal modules, natives, page lifecycle        |
+| Embedded spec surface    | `pkg/runtime/js/**.js`  | `fetch`, streams, `URL`, Blob, DOM, encoding…             |
+| Engine FFI / private ABI | `pkg/jsc`               | JSC C API, string/view/host ABI, probes                   |
+| Event loop               | `pkg/runtime/eventloop` | phases, timers, io_uring/epoll, threadpool                |
+| HTML parser              | `pkg/html`              | lexbor FFI + C shim, incremental `Parser`, DOM, layout    |
+| HTTP client              | `pkg/http`              | HTTP/1.1 over the event loop, cookies, proxy, no JS       |
+| TLS (BoringSSL bindings) | `pkg/tls`               | client SSL with Chrome ClientHello, shared by both stacks |
+| Client profiles          | `pkg/profile`           | browser UA, headers, and TLS ClientHello profiles         |
+| Server adapter           | `pkg/adapters`          | `lava serve` HTTP crawling adapter                        |
 
 ---
 
@@ -65,8 +67,8 @@ this order and stop at the first real fit:
    `core:text/regex`, `core:container/*`, `core:time`, `core:strconv`). Index:
    [agents/prompts/odin-feature-reference/odin-sdk-map.md](agents/prompts/odin-feature-reference/odin-sdk-map.md).
 3. **Odin `vendor:`** — vendored third-party bindings shipped with the SDK.
-4. **C libraries already linked** — JavaScriptCore, OpenSSL, SQLite, libc/POSIX,
-   `picohttpparser`. Extending an existing link costs nothing.
+4. **C libraries already linked** — JavaScriptCore, BoringSSL, lexbor, SQLite,
+   zlib/brotli/zstd, libc/POSIX, `picohttpparser`. Extending an existing link costs nothing.
 5. **A new C dependency** — allowed, but must justify: license, Linux packaging
    story, CI provisioning, binary-size impact, and why 1–4 do not work. The
    licence must permit linking from both the AGPL core and the commercially
@@ -243,8 +245,8 @@ Rules that keep this from becoming ceremony:
 - Route through `require('internal/primordials')` — internal modules run alongside user
   code that can poison prototypes. `make check-primordials` is a **ratchet**: a
   hardened file (baseline 0) rejects any new pollutable call. `UPDATE=1` only to
-  _lower_ a baseline. Its baseline file still lives at
-  `tests/node-compat/pollution-baseline.json`, where the protected detector reads it.
+  _lower_ a baseline. Its baseline file lives at
+  `tests/pollution-baseline.json`, where the protected detector reads it.
 - The ratchet parses with acorn and counts **four** classes, each baselined
   separately: `method` (`arr.push(x)`, and `RegExp`/`Promise`/`Function`
   prototype methods too), `invoke` (`fn.call/apply` — use `ReflectApply`),
@@ -483,7 +485,8 @@ the gates and the code, and answer in ≤40 lines.
   volume work at the conductor's rate — and carries the reply contract from
   [report-contract.md](agents/prompts/conductor-reference/report-contract.md).
   `scripts/agents-mirror.test.mjs` enforces both.
-- **Gate integrity:** `runtime/gates/integrity.mjs` is Lava's own machinery, not the
-  agent system's — a PreToolUse hook blocks env/flag bypasses that turn a gate green
-  without a fix, and `runtime/gates/assert-case-counts.mjs` backs four oracle runners.
+- **Gate integrity:** `runtime/gates/integrity.mjs` is the command and path gate-integrity
+  filter that blocks env/flag/file bypasses turning a gate green without a fix, and
+  `runtime/gates/assert-case-counts.mjs` enforces the Chrome web/DOM oracle and micro-bench
+  case-count floors (`runtime/gates/case-counts.json`).
 - **PR only after successful `pr-gate`.** Merge to master is always human.

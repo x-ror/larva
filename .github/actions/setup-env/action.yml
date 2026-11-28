@@ -1,0 +1,89 @@
+name: Setup build and test environment
+description: >-
+  Installs Linux native build/runtime dependencies, Node.js (.nvmrc), Bun (package.json)
+  with a cached JS dependency store, the pinned Odin toolchain, and cached BoringSSL/lexbor
+  static archives.
+
+inputs:
+  token:
+    description: GitHub token passed to setup-odin for release downloads.
+    required: true
+  install-native:
+    description: Install JavaScriptCoreGTK and compression dev headers via apt.
+    required: false
+    default: 'true'
+  install-sqlite:
+    description: Also install libsqlite3-dev via apt.
+    required: false
+    default: 'false'
+  install-odin:
+    description: Install the pinned Odin compiler toolchain.
+    required: false
+    default: 'true'
+  cache-native-deps:
+    description: Cache .deps/boringssl and .deps/lexbor.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Install JavaScriptCoreGTK (6.0) and native libraries
+      if: inputs.install-native == 'true'
+      shell: bash
+      env:
+        INSTALL_SQLITE: ${{ inputs.install-sqlite }}
+      run: |
+        set -euo pipefail
+        pkgs=(libjavascriptcoregtk-6.0-dev libbrotli-dev libzstd-dev zlib1g-dev pkg-config)
+        if [ "$INSTALL_SQLITE" = 'true' ]; then
+          pkgs+=(libsqlite3-dev)
+        fi
+        sudo apt-get update
+        sudo apt-get install -y "${pkgs[@]}"
+
+    - name: Setup Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .nvmrc
+
+    # Bun runs the JS gates (`bun fmt`, `bun run js:*`) and installs devDependencies.
+    # The version comes from package.json's packageManager so CI matches local `make check-js`.
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version-file: package.json
+
+    - name: Cache Bun packages
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+    - name: Install JS dev dependencies
+      shell: bash
+      run: bun install --frozen-lockfile
+
+    - name: Setup Odin
+      if: inputs.install-odin == 'true'
+      uses: ./.github/actions/setup-odin
+      with:
+        token: ${{ inputs.token }}
+
+    # BoringSSL (#6) is built from a pinned commit by scripts/build-boringssl.sh;
+    # the script names the commit, so its hash keys the cache.
+    - name: Cache BoringSSL
+      if: inputs.cache-native-deps == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .deps/boringssl
+        key: boringssl-${{ runner.os }}-${{ hashFiles('scripts/build-boringssl.sh') }}
+
+    # lexbor + pkg/html shim: exact key with no restore-keys so a shim edit never
+    # hits a stale archive mtime.
+    - name: Cache lexbor
+      if: inputs.cache-native-deps == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .deps/lexbor
+        key: lexbor-${{ runner.os }}-${{ hashFiles('scripts/build-lexbor.sh', 'pkg/html/shim/larva_html.c') }}

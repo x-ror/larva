@@ -76,7 +76,9 @@ BENCH_LIMITS :: lava.Page_Limits {
 
 rss_kb :: proc() -> int {
 	data, err := os.read_entire_file("/proc/self/status", context.temp_allocator)
+
 	if err != nil do return -1
+
 	text := string(data)
 	for line in strings.split_lines_iterator(&text) {
 		if strings.has_prefix(line, "VmRSS:") {
@@ -102,17 +104,22 @@ discard :: proc(runner: ^lava.Page_Runner, user_data: rawptr, result: lava.Resul
 	result := result
 	r := cast(^Round)user_data
 	r.finished += 1
+
 	if result.heap_bytes > 0 do r.sampled += 1
+
 	if result.status != .Ok {
 		r.failed += 1
+
 		// One line per round is enough to say why; a refused churn round would
 		// otherwise print `total` identical lines.
 		if r.failed == 1 do fmt.eprintln("page failed:", result.status, result.message)
 	}
+
 	if r.opened < r.total {
 		r.opened += 1
 		lava.page_runner_open(runner, r.source, "<bench>", r.limits, r)
 	}
+
 	lava.result_destroy(&result)
 }
 
@@ -131,34 +138,47 @@ main :: proc() {
 		fmt.eprintln("usage: bench-pages <N> [total] [budget] [heap_every] [trivial|heavy] | dispatch <threads> <slots> [total]")
 		os.exit(2)
 	}
+
 	if os.args[1] == "dispatch" {
 		dispatch_main()
 		return
 	}
+
 	if os.args[1] == "sibling" {
 		sibling_main()
 		return
 	}
+
 	n, _ := strconv.parse_int(os.args[1])
 	total := 2000
+
 	if len(os.args) > 2 do total, _ = strconv.parse_int(os.args[2])
+
 	n = max(n, 1)
 	limits := BENCH_LIMITS
+
 	// Only the smoke passes a budget: 0 reproduces a caller that forgot one, which the
 	// runner refuses, and the smoke requires that to surface as failed pages and exit 1.
 	// An unparseable budget reads as 0 and is refused the same way, never run unbounded.
 	if len(os.args) > 3 do limits.cpu_budget, _ = strconv.parse_f64(os.args[3])
+
 	heap_every := 0
+
 	if len(os.args) > 4 do heap_every, _ = strconv.parse_int(os.args[4])
+
 	shape := TRIVIAL
+
 	if len(os.args) > 5 && os.args[5] == "heavy" do shape = HEAVY
 
 	runner: lava.Page_Runner
+
 	if !lava.page_runner_init(&runner, n, discard, context.allocator) {
 		fmt.eprintln("page_runner_init failed")
 		os.exit(1)
 	}
+
 	defer lava.page_runner_destroy(&runner)
+
 	if v, ok := os.lookup_env("BENCH_RETIRE", context.temp_allocator); ok {
 		if v == "off" {
 			runner.pool.retire_after_pages = 0
@@ -219,6 +239,7 @@ main :: proc() {
 		retired,
 		rss_end - rss_base,
 	)
+
 	if cold.failed + warm.failed + churn.failed > 0 do os.exit(1)
 }
 
@@ -230,9 +251,11 @@ Dispatch_Tally :: struct {
 dispatch_done :: proc(d: ^lava.Page_Dispatcher, user_data: rawptr, result: lava.Result) {
 	result := result
 	t := cast(^Dispatch_Tally)user_data
+
 	if result.status != .Ok {
 		if sync.atomic_add(&t.failed, 1) == 0 do fmt.eprintln("page failed:", result.status, result.message)
 	}
+
 	lava.result_destroy(&result)
 	sync.atomic_add(&t.done, 1)
 }
@@ -245,16 +268,21 @@ dispatch_main :: proc() {
 		fmt.eprintln("usage: bench-pages dispatch <threads> <slots> [total]")
 		os.exit(2)
 	}
+
 	threads, _ := strconv.parse_int(os.args[2])
 	slots, _ := strconv.parse_int(os.args[3])
 	total := 2000
+
 	if len(os.args) > 4 do total, _ = strconv.parse_int(os.args[4])
+
 	tally: Dispatch_Tally
 	d: lava.Page_Dispatcher
+
 	if !lava.page_dispatcher_init(&d, threads, slots, dispatch_done) {
 		fmt.eprintln("page_dispatcher_init failed")
 		os.exit(1)
 	}
+
 	start := time.tick_now()
 	refused := 0
 	for _ in 0 ..< total {
@@ -272,6 +300,7 @@ dispatch_main :: proc() {
 		tally.failed,
 		refused,
 	)
+
 	if tally.failed + refused > 0 do os.exit(1)
 }
 
@@ -313,10 +342,12 @@ sibling_failed := 0
 
 sibling_done :: proc(runner: ^lava.Page_Runner, user_data: rawptr, result: lava.Result) {
 	result := result
+
 	if result.status != .Ok {
 		sibling_failed += 1
 		fmt.eprintln("page failed:", result.status, result.message)
 	}
+
 	lava.result_destroy(&result)
 }
 
@@ -326,20 +357,25 @@ sibling_main :: proc() {
 		fmt.eprintln("usage: bench-pages sibling <K> <M> [slice_us]")
 		os.exit(2)
 	}
+
 	k, _ := strconv.parse_int(os.args[2])
 	m, _ := strconv.parse_int(os.args[3])
 	runner: lava.Page_Runner
+
 	if !lava.page_runner_init(&runner, m + 1, sibling_done, context.allocator) {
 		fmt.eprintln("page_runner_init failed")
 		os.exit(1)
 	}
+
 	if len(os.args) > 4 do runner.slice_us, _ = strconv.parse_int(os.args[4])
+
 	for _ in 0 ..< m do lava.page_runner_open(&runner, LIGHT_PAGE, "<light>", BENCH_LIMITS, nil)
 	lava.page_runner_open(&runner, hog_page(k), "<hog>", BENCH_LIMITS, nil)
 	max_round: f64
 	for lava.page_runner_live(&runner) > 0 {
 		start := time.tick_now()
 		progressed := lava.page_runner_step(&runner)
+
 		if progressed do max_round = max(max_round, time.duration_milliseconds(time.tick_since(start)))
 	}
 	fmt.printf(
@@ -351,5 +387,6 @@ sibling_main :: proc() {
 		sibling_failed,
 	)
 	lava.page_runner_destroy(&runner)
+
 	if sibling_failed > 0 do os.exit(1)
 }

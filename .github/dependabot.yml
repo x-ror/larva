@@ -1,8 +1,8 @@
 version: 2
 updates:
-  # Keep the SHA-pinned actions in .github/workflows/ current. Because the
-  # workflows pin by commit SHA (supply-chain integrity), these bumps won't
-  # happen on their own — Dependabot opens the PRs that advance the pins.
+  # Keep the SHA-pinned actions in .github/workflows/ and .github/actions/ current.
+  # Because the workflows pin by commit SHA (supply-chain integrity), these bumps
+  # won't happen on their own — Dependabot opens the PRs that advance the pins.
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -12,5 +12,16 @@ updates:
     groups:
       # One PR per week for all action bumps instead of one per action.
       github-actions:
+        patterns:
+          - '*'
+
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+    groups:
+      bun-dev-dependencies:
         patterns:
           - '*'

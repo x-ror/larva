@@ -14,11 +14,6 @@ pkg/runtime/picohttpparser/picohttpparser.{c,h}
   Shigeo Mitsunari. Used under the MIT License; the full licence text is kept in
   the header of each file.
 
-tests/node-compat/bun-buffer/ported/
-  Some cases are adapted from Bun's Node buffer tests (MIT License), which in
-  turn derive from the Node.js test suite (MIT License). The rest are original.
-  These files are test inputs and are not linked into bin/lava.
-
 tests/dom/html5lib/*.dat
   The tree-construction inputs of html5lib-tests
   (https://github.com/html5lib/html5lib-tests, commit 9329e64, the last before those

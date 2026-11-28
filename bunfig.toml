@@ -14,6 +14,6 @@ ignorePatterns = [
   "reports/",
   "tests/vendor/",
   ".deps/",
-  # Vendored upstream Node docs: not ours to reformat (markdownlint ignores them too).
-  "reference/node-doc-api/",
+  ".delta/",
+  ".claude/worktrees/",
 ]

@@ -8,6 +8,9 @@ on:
   # CI → Run workflow.
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # Cancel superseded runs on the same ref (e.g. new pushes to a PR).
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -33,11 +36,12 @@ jobs:
   scope:
     name: Scope
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
     steps:
       # Full history: the scope step diffs against the PR base.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -49,46 +53,18 @@ jobs:
     name: Checks (type-check, format, lint)
     needs: scope
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # No SQLite: nothing here links, and since node:sqlite went (Node-profile removal S3)
-      # the binary does not either; only the test job's pkg/std/sqlite tests do.
-      - name: Install JavaScriptCoreGTK (6.0) and the decoders
-        if: needs.scope.outputs.scope != 'docs'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libjavascriptcoregtk-6.0-dev libbrotli-dev libzstd-dev zlib1g-dev pkg-config
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-
-      # Bun runs the JS gates (`bun fmt`, `bun run js:*`) and installs the dev
-      # dependencies. The version comes from package.json's packageManager so CI
-      # formats with the same Bun as `make check-js` does locally.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      - name: Install JS dev dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Setup Odin
-        if: needs.scope.outputs.scope != 'docs'
-        uses: ./.github/actions/setup-odin
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-
-      # BoringSSL (#6) is built from a pinned commit by scripts/build-boringssl.sh, ~1 min
-      # on 4 cores; the script names the commit, so its hash keys the cache. A hit makes
-      # the build step a no-op (the script checks the archives and the pin's stamp).
-      - name: Cache BoringSSL
-        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
-        uses: actions/cache@v6
-        with:
-          path: .deps/boringssl
-          key: boringssl-${{ runner.os }}-${{ hashFiles('scripts/build-boringssl.sh') }}
+          install-native: ${{ needs.scope.outputs.scope != 'docs' }}
+          install-sqlite: 'false'
+          install-odin: ${{ needs.scope.outputs.scope != 'docs' }}
+          cache-native-deps: ${{ needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full' }}
 
       # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
       - name: Cache nghttp2
@@ -102,11 +78,9 @@ jobs:
         if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
         run: make check
 
-      # `make fmt` once exited non-zero for every caller (a strip-semicolon
-      # parse failure, fixed by -collection:lava=.) and nothing noticed, because
-      # no CI step ran it. This pins both that fmt runs and that the tree is
-      # already formatted: fmt rewrites in place, so any diff is a formatting
-      # violation (or a fmt regression).
+      # `odinfmt` is optional here (it runs when on PATH); `odin strip-semicolon`,
+      # `clang-format`, and `scripts/fmt-if.mjs` are enforced so formatting drift or a
+      # parse regression fails CI via `git diff --exit-code`.
       - name: Format (Odin)
         if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
         run: make fmt && git diff --exit-code
@@ -118,8 +92,7 @@ jobs:
       # The Window-profile oracle (tests/web): every case under `lava run` against its
       # committed Chrome recording. Here rather than in the test job: it is the gate the
       # Window-profile stages merge on, it needs only what this job
-      # already installs (JSC, Odin, node), and the build plus the run is ~30 s (Build
-      # was 23 s in the test job's last manual run, the suite 4 s locally for 46 cases).
+      # already installs (JSC, Odin, node), and the build plus the run is ~30 s.
       # No Chrome: recording is local.
       - name: Web oracle (Chrome recordings)
         if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
@@ -128,7 +101,7 @@ jobs:
       # The DOM oracle (tests/dom): each HTML case parsed by `lava html`, its tree dump
       # and serialization against the committed Chrome recording. Beside test-web for
       # the same reasons: the binary is already built, no Chrome is needed, and the
-      # suite is 0.6 s locally for 60 cases (120 lava runs, on an already built tree).
+      # suite is <1 s locally.
       - name: DOM oracle (Chrome recordings)
         if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
         run: make test-dom
@@ -142,45 +115,23 @@ jobs:
   test:
     name: Linux (full build + tests)
     needs: scope
-    # The Window surface is the only one (S5 of the Node-profile removal): the node-vs-Lava
-    # oracles, the property suite and the fetch smoke went with the Node profile. Left
-    # out: test-stdio (not yet a CI gate) and bench-gate (Lava new-vs-base, local only: the
-    # baseline would be a second build on this runner; bench/README.md).
+    # The Window surface is the only one (S5 of the Node-profile removal). Left out:
+    # bench-gate (Lava new-vs-base, local only: the baseline would be a second build on
+    # this runner; bench/README.md).
     if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # SQLite only for pkg/std/sqlite's own tests: the binding is kept, nothing links it.
-      - name: Install JavaScriptCoreGTK (6.0), SQLite and the decoders
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libjavascriptcoregtk-6.0-dev libsqlite3-dev libbrotli-dev libzstd-dev zlib1g-dev pkg-config
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-
-      # Bun installs the dev dependencies; the version comes from package.json's
-      # packageManager so CI uses the same Bun as `make check-js` does locally.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      - name: Install JS dev dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Setup Odin
-        uses: ./.github/actions/setup-odin
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-
-      # See the checks job: the pinned BoringSSL build, keyed by its script.
-      - name: Cache BoringSSL
-        uses: actions/cache@v6
-        with:
-          path: .deps/boringssl
-          key: boringssl-${{ runner.os }}-${{ hashFiles('scripts/build-boringssl.sh') }}
+          install-native: 'true'
+          install-sqlite: 'true'
+          install-odin: 'true'
+          cache-native-deps: 'true'
 
       # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
       - name: Cache nghttp2
@@ -235,6 +186,12 @@ jobs:
       - name: Serve (Odin tests + SIGTERM smoke)
         run: make test-serve
 
+      - name: Fetch HTML smoke
+        run: make test-fetch-html-smoke
+
+      - name: Stdio write tests
+        run: make test-stdio
+
   # MUTATION GATE. Breaks the code each recorded test claims to pin and requires
   # the test to go red. It exists because three tests in #321 passed for the
   # wrong reason and every one was caught only by doing this by hand: an oracle
@@ -255,45 +212,25 @@ jobs:
     # green on the Window-only build; drop the event check to resume.
     if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.scope != 'docs'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
     steps:
       # Full history: --changed takes its merge-base with origin/master.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Install JavaScriptCoreGTK (6.0), SQLite and the decoders
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libjavascriptcoregtk-6.0-dev libsqlite3-dev libbrotli-dev libzstd-dev zlib1g-dev pkg-config
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-
-      # Bun runs the JS gates (`bun fmt`, `bun run js:*`) and installs the dev
-      # dependencies. The version comes from package.json's packageManager so CI
-      # formats with the same Bun as `make check-js` does locally.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      - name: Install JS dev dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Setup Odin
-        uses: ./.github/actions/setup-odin
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache BoringSSL
-        uses: actions/cache@v6
-        with:
-          path: .deps/boringssl
-          key: boringssl-${{ runner.os }}-${{ hashFiles('scripts/build-boringssl.sh') }}
+          install-native: 'true'
+          install-sqlite: 'true'
+          install-odin: 'true'
+          cache-native-deps: 'true'
 
       # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
       - name: Cache nghttp2

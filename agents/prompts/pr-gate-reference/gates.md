@@ -6,17 +6,16 @@ disagree with this table, they win — and fix this table.
 **Who runs these.** On a PR, `ci.yml` runs two jobs:
 
 - **`checks`:** `make check`, `make fmt` (must leave no diff), `make check-js`, `make test-web`, `make test-dom`, `make check-md` and `make check-actions`.
-- **`test` (Linux):** `make build`, `make test-odin-green` (and `SERIAL=1`), `make test-eventloop-odin`, `make test-runtime-odin`, `make test-html-odin`, `make test-http-odin`, `make test-sqlite-odin`, `make test-bench-pages-smoke` and `make test-serve`.
+- **`test` (Linux):** `make build`, `make test-odin-green` (and `SERIAL=1`), `make test-eventloop-odin`, `make test-runtime-odin`, `make test-html-odin`, `make test-http-odin`, `make test-sqlite-odin`, `make test-bench-pages-smoke`, `make test-serve`, `make test-fetch-html-smoke` and `make test-stdio`.
 
 The `mutation` job is manual-only (`workflow_dispatch`). `/pr-gate` is invoked by a human, locally. `--review-only` executes no `make` target and reads CI's conclusions instead; it is for reviewing from a machine without the toolchain.
 
 Routed targets that are **not** in CI need a local run:
 
-- `make test-fetch-html-smoke`;
-- `make test-stdio`;
-- `make test-mutation`.
+- `make test-mutation`;
+- `make bench-gate`.
 
-Since S5 (#130) Larva has one surface, the Window profile, and its only oracle is Chrome. The node-vs-Lava suites (`test-lava`, `test-compat*`, `test-property`, `test-eventloop-lava`, `test-fetch-smoke`, `bun-buffer-tests`, `api-surface`) were deleted with it. `runtime/gates/route-gates.mjs` may still name some of them: a human updates it, since it is protected.
+Since S5 (#130) Larva has one surface, the Window profile, and its only oracle is Chrome. The node-vs-Lava suites (`test-lava`, `test-compat*`, `test-property`, `test-eventloop-lava`, `test-fetch-smoke`, `bun-buffer-tests`, `api-surface`) were deleted with it. `runtime/gates/route-gates.mjs` matches only the current targets.
 
 **What CI itself runs on a pull request** is decided by `scripts/ci-scope.mjs`, not by this table:
 

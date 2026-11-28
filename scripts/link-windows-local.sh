@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local port of the CI Windows link step (.github/workflows/ci.yml).
-# Links build/lava.exe against the provisioned bun-webkit JSC + OpenSSL using
+# Links build/lava.exe against the provisioned bun-webkit JSC + BoringSSL using
 # Odin's bundled lld. Mirrors the CI logic exactly; the only local difference is
 # sourcing the MSVC env from a vcvarsall dump rather than the ilammy/msvc-dev-cmd
 # action.
@@ -60,15 +60,12 @@ WK_WIN="$(cygpath -w "$PWD/$WK_DIR/lib")"
 BUILD_WIN="$(cygpath -w "$PWD/build")"
 export LIB="$WK_WIN;$BUILD_WIN;$MSVC_LIB"
 
-# OpenSSL import libs (libssl.lib/libcrypto.lib). MD = dynamic release CRT, matching
-# Odin's default Windows CRT. Same find-the-dir approach as CI.
-OSSL_LIB="$(find '/c/Program Files/OpenSSL-Win64' '/c/Program Files/OpenSSL' -ipath '*x64*MD*' -iname 'libssl.lib' 2>/dev/null | head -1 || true)"
-[ -n "$OSSL_LIB" ] || OSSL_LIB="$(find '/c/Program Files/OpenSSL-Win64' '/c/Program Files/OpenSSL' -iname 'libssl.lib' 2>/dev/null | head -1 || true)"
-if [ -n "$OSSL_LIB" ]; then
-  export LIB="$(cygpath -w "$(dirname "$OSSL_LIB")");$LIB"
-  echo "OpenSSL libs: $(dirname "$OSSL_LIB")"
+# BoringSSL static libs (pkg/tls/tls.odin links ../../.deps/boringssl/lib/{ssl,crypto}.lib on Windows).
+BSSL_DIR="${BORINGSSL_DIR:-.deps/boringssl}"
+if [ -f "$BSSL_DIR/lib/ssl.lib" ] && [ -f "$BSSL_DIR/lib/crypto.lib" ]; then
+  echo "BoringSSL libs: $BSSL_DIR/lib"
 else
-  echo "WARNING: libssl.lib not found"
+  echo "WARNING: BoringSSL libs not found at $BSSL_DIR/lib/{ssl,crypto}.lib (pkg/tls requires them on Windows)"
 fi
 
 # compiler-rt int128 builtins __divti3/__fixdfti (JSC references but doesn't bundle).
