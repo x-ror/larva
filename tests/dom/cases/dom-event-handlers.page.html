@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html>
+<head><title>event handlers</title>
+<script>
+function log(s) {
+  document.getElementById('log').appendChild(document.createTextNode(String(s) + '\n'));
+}
+// Added before the parser reaches <body onload>: the attribute's handler comes after it.
+window.addEventListener('load', function () { log('load listener from head'); });
+</script>
+</head>
+<body onload="log('body onload attribute ' + (this === window) + ' ' + event.type + ' ' + arguments.length)">
+<pre id="log"></pre>
+<form id="f" method="post"><button id="b" onclick="log('button attribute ' + id + ' ' + localName + ' ' + method + ' ' + readyState + ' ' + event.type + ' ' + arguments.length + ' ' + (this === b))">go</button></form>
+<div id="d" onclick="log('div attribute')" onfoo="log('never')"></div>
+<p id="bad" onclick="log(">x</p>
+<span id="ret"></span>
+<script>
+function desc(proto, name) {
+  var d = Object.getOwnPropertyDescriptor(proto, name);
+  if (!d) return name + ' none';
+  return name + ' ' + (d.get ? d.get.name : '-') + ' ' + (d.set ? d.set.name + '/' + d.set.length : '-') + ' ' +
+    d.enumerable + ' ' + d.configurable;
+}
+log(desc(HTMLElement.prototype, 'onclick'));
+log(desc(HTMLElement.prototype, 'onerror'));
+log(desc(Document.prototype, 'onclick'));
+log(desc(Document.prototype, 'onreadystatechange'));
+log(desc(window, 'onclick'));
+log(desc(window, 'onunhandledrejection'));
+log(desc(HTMLBodyElement.prototype, 'onload'));
+log(desc(Element.prototype, 'onclick'));
+log('in ' + ('onclick' in document.body) + ' ' + ('onkeydown' in window) + ' ' + ('onDOMContentLoaded' in window) + ' ' +
+  ('onbeforeunload' in window) + ' ' + ('onbeforeunload' in document) + ' ' + ('onmessage' in window));
+
+// The IDL attribute: what a set keeps, and what the getter reads back.
+var s = document.getElementById('ret');
+log('initial ' + s.onclick + ' ' + document.onclick + ' ' + window.onclick);
+function h1() {}
+s.onclick = h1;
+log('function kept ' + (s.onclick === h1));
+s.onclick = 5;
+log('number ' + s.onclick);
+var obj = {};
+s.onclick = obj;
+log('object kept ' + (s.onclick === obj));
+s.onclick = 'log(1)';
+log('string ' + s.onclick);
+s.onclick = null;
+
+// The handler's place among the listeners: taken when first set, kept while it changes,
+// given up when it is set to null.
+var order = [];
+s.addEventListener('click', function () { order.push('A'); });
+s.onclick = function () { order.push('H1'); };
+s.addEventListener('click', function () { order.push('B'); });
+s.dispatchEvent(new Event('click'));
+s.onclick = function () { order.push('H2'); };
+s.dispatchEvent(new Event('click'));
+s.onclick = null;
+s.addEventListener('click', function () { order.push('C'); });
+s.onclick = function () { order.push('H3'); };
+s.dispatchEvent(new Event('click'));
+log('order ' + order.join(','));
+
+// The return value: false cancels a cancelable event, nothing else does.
+s.onclick = function () { return false; };
+var e1 = new Event('click', { cancelable: true });
+log('return false ' + s.dispatchEvent(e1) + ' ' + e1.defaultPrevented);
+var e2 = new Event('click');
+log('return false uncancelable ' + s.dispatchEvent(e2) + ' ' + e2.defaultPrevented);
+s.onclick = function () { return 0; };
+var e3 = new Event('click', { cancelable: true });
+log('return 0 ' + s.dispatchEvent(e3) + ' ' + e3.defaultPrevented);
+s.onclick = function (e) { log('this ' + (this === s) + ' ' + (e.currentTarget === s) + ' ' + arguments.length); };
+s.dispatchEvent(new Event('click'));
+s.onclick = null;
+
+// Content attributes, compiled on first use with the element, its form owner and the
+// document in scope.
+var b = document.getElementById('b');
+log('button getter ' + typeof b.onclick + ' ' + b.onclick.name + ' ' + b.onclick.length);
+log(String(b.onclick));
+log('same function ' + (b.onclick === b.onclick));
+b.dispatchEvent(new Event('click', { bubbles: true }));
+
+var d = document.getElementById('d');
+log('unknown ' + typeof d.onfoo);
+d.addEventListener('click', function () { log('div listener'); });
+d.dispatchEvent(new Event('click'));
+d.setAttribute('onclick', "log('div attribute changed')");
+d.dispatchEvent(new Event('click'));
+d.removeAttribute('onclick');
+log('removed ' + d.onclick);
+d.dispatchEvent(new Event('click'));
+d.setAttribute('onclick', "log('div attribute again')");
+d.dispatchEvent(new Event('click'));
+d.onclick = function () { log('div idl over attribute'); };
+log('attribute stays ' + d.getAttribute('onclick'));
+d.dispatchEvent(new Event('click'));
+d.setAttribute('ONCLICK', "log('div attribute uppercase')");
+d.dispatchEvent(new Event('click'));
+
+// One made by innerHTML, and one whose source does not compile.
+var host = document.createElement('div');
+host.innerHTML = '<i onclick="log(\'innerHTML attribute \' + event.type)"></i>';
+host.firstChild.dispatchEvent(new Event('click'));
+var errors = [];
+window.onerror = function (message) {
+  errors.push(String(message).split(':')[0]);
+  return true;
+};
+var bad = document.getElementById('bad');
+log('bad getter ' + bad.onclick);
+bad.dispatchEvent(new Event('click'));
+log('bad errors ' + errors.join(','));
+window.onerror = null;
+
+// Document and window handlers, bubbled to.
+document.onclick = function (e) { log('document handler ' + (this === document) + ' ' + e.eventPhase); };
+window.onclick = function (e) { log('window handler ' + (this === window) + ' ' + e.eventPhase); };
+s.dispatchEvent(new Event('click', { bubbles: true }));
+document.onclick = null;
+window.onclick = null;
+
+// <body onload> is the window's handler.
+log('body forwards ' + (typeof document.body.onload) + ' ' + (document.body.onload === window.onload) + ' ' +
+  (typeof document.onload));
+window.addEventListener('load', function () { log('load listener from body'); });
+</script>
+</body>
+</html>

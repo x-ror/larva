@@ -583,8 +583,7 @@ fetch_body_drain_cb :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 	exception: jsc.JSValueRef
 	invoke_user_callback(req.ctx, req.on_body_drain, nil, 0, &exception)
 
-	if exception != nil {
-		report_uncaught(req.ctx, exception)
+	if exception != nil && !report_uncaught(req.ctx, exception) {
 		mark_async_failed(req.ctx)
 	}
 }

@@ -445,6 +445,9 @@
     // JSONStringify(String(v)), so a replaced String reaches the emitted source.
     String: String,
     Error: Error,
+    // The Function constructor, for internal/event_handlers: an event handler content
+    // attribute (`onclick="…"`) is compiled from its source, in the global scope.
+    Function: Function,
     TypeError: TypeError,
     RangeError: RangeError,
     Uint8Array: Uint8Array,
@@ -551,6 +554,11 @@
     ArrayPrototypeConcat: callerN(ArrayProto.concat),
     ArrayPrototypeReverse: caller0(ArrayProto.reverse),
     ArrayPrototypeSort: caller1(ArrayProto.sort),
+
+    // --- Error.prototype.* ---
+    // internal/error_event's report message (`Uncaught TypeError: …`): V8's text for a
+    // thrown error is what this computes, name and message read off the error.
+    ErrorPrototypeToString: caller0(Error.prototype.toString),
 
     // --- String.prototype.* (StringPrototypeSlice(str, ...)) ---
     StringPrototypeSlice: caller2(StringProto.slice),

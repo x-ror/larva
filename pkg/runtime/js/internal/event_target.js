@@ -95,6 +95,14 @@
   // (`lava run`): installed at this module's eval (installWindowTarget, below).
   var hostWindow = null;
   var hostIsDocument = null;
+  // internal/event_handlers' hooks (setHandlerHooks): `hostScan(node)` runs once per node,
+  // when its listener list is made — the first addEventListener, dispatch or handler
+  // access — so the handlers of its event handler content attributes (`onclick="…"`, set
+  // by the parser before any of those) take their place in the list first; `windowTouch()`
+  // runs at every access to the window's list, so `<body onload>` is in it by the time it
+  // is read.
+  var hostScan = null;
+  var windowTouch = null;
 
   // internal/abort derives from this module, so its brand check is bound on first use
   // (a require inside a function: the sanctioned late binding).
@@ -529,8 +537,10 @@
         if (listeners === undefined) {
           listeners = { __proto__: null };
           WeakMapPrototypeSet(hostListeners, o, listeners);
+          if (o !== hostWindow && hostScan !== null) hostScan(o);
         }
 
+        if (o === hostWindow && windowTouch !== null) windowTouch();
         return listeners;
       };
     }
@@ -745,19 +755,27 @@
    * @returns {Object} The entry, for detachHandler once the handler is set to null.
    */
   function attachHandler(target, type, read) {
-    var entry = newEntry(
-      function (event) {
-        var handler = read(this);
-        // WebIDL "invoke a callback function": a non-callable object, which only a
-        // [LegacyTreatNonObjectAsNull] handler holds, is invoked as returning undefined
-        // (Chrome 158, tests/web/cases/history-events: `onpopstate = {}` reports nothing).
-        if (typeof handler !== 'function') return;
-        if (ReflectApply(handler, this, [event]) === false) cancel(eventState(event));
-      },
-      false,
-      false,
-      false,
-    );
+    return attachListener(target, type, function (event) {
+      var handler = read(this);
+      // WebIDL "invoke a callback function": a non-callable object, which only a
+      // [LegacyTreatNonObjectAsNull] handler holds, is invoked as returning undefined
+      // (Chrome 158, tests/web/cases/history-events: `onpopstate = {}` reports nothing).
+      if (typeof handler !== 'function') return;
+      if (ReflectApply(handler, this, [event]) === false) cancel(eventState(event));
+    });
+  }
+
+  /**
+   * attachHandler's list entry around a callback of the caller's own: internal/event_handlers'
+   * processing of a handler, which compiles content attributes and has onerror's special
+   * form. Not removable by a page's removeEventListener (the callback is not the page's).
+   * @param {EventTarget} target
+   * @param {string} type
+   * @param {function(Event)} callback Called with the dispatch's currentTarget as `this`.
+   * @returns {Object} The entry, for detachHandler.
+   */
+  function attachListener(target, type, callback) {
+    var entry = newEntry(callback, false, false, false);
     var listeners = listenersOf(target);
     var list = listeners[type];
     if (list === undefined) {
@@ -771,6 +789,35 @@
 
   function detachHandler(target, type, entry) {
     removeEntry(listenersOf(target), type, entry);
+  }
+
+  /**
+   * Cancels `event` as preventDefault() would (a passive listener's cannot): a handler's
+   * return value (internal/event_handlers).
+   * @param {Event} event
+   */
+  function cancelEvent(event) {
+    cancel(eventState(event));
+  }
+
+  /**
+   * internal/event_handlers' hooks, set once: see hostScan and windowTouch.
+   * @param {function(Object)} scan
+   * @param {function()} touch
+   */
+  function setHandlerHooks(scan, touch) {
+    if (hostScan !== null) throw new TypeErrorP('event_target: handler hooks are set once');
+    hostScan = scan;
+    windowTouch = touch;
+  }
+
+  /**
+   * Makes the listener list of `target` if there is none: what runs internal/event_handlers'
+   * scan of a node before its handler attributes are read or written.
+   * @param {Object} target
+   */
+  function touchListeners(target) {
+    listenersOf(target);
   }
 
   /**
@@ -841,60 +888,20 @@
     members: ['detail', 'initCustomEvent:1', 'constructor', '@@toStringTag'],
   });
 
-  // The window's event handler IDL attributes (HTML §8.1.8.1) Larva fires events for:
-  // `load` (a page with a document), `hashchange` and `popstate` (internal/location),
-  // `scroll` (internal/layout: the viewport's, which bubbles from the document).
-  var WINDOW_HANDLERS = ['load', 'hashchange', 'popstate', 'scroll'];
-
   /**
    * Makes the page's global an EventTarget, as Chrome's window is — whether or not the
    * page has a document (`lava page`, `lava run`): its [[Prototype]] chain reaches
    * EventTarget.prototype, so addEventListener and the rest are inherited, not own, and
-   * a bare `addEventListener(…)` runs on it (receiver). And its `on<type>` handler
-   * attributes for WINDOW_HANDLERS: own accessors, enumerable and configurable.
-   * @node Chrome 158, tests/dom/cases/dom-window-events.page and dom-load.page (the
-   *   chain, onload); tests/web/cases/history-events.expected (the descriptors, a
-   *   non-object set reading null, `this` the window, the handler keeping its place).
+   * a bare `addEventListener(…)` runs on it (receiver). Its `on<type>` handler attributes
+   * are internal/event_handlers'.
+   * @node Chrome 158, tests/dom/cases/dom-window-events.page and dom-load.page.
    * @deviates The chain is global → its class prototype → EventTarget.prototype: Blink's
    *   Window.prototype and WindowProperties are not modeled, so `window instanceof
-   *   Window` is still false (there is no Window interface object yet). The window has
-   *   only the handler attributes of the events Larva fires (WINDOW_HANDLERS).
+   *   Window` is still false (there is no Window interface object yet).
    */
   function installWindowTarget(global) {
     hostWindow = global;
     ObjectSetPrototypeOf(ObjectGetPrototypeOf(global), PublicEventTarget.prototype);
-    for (var i = 0; i < WINDOW_HANDLERS.length; i++)
-      defineWindowHandler(global, WINDOW_HANDLERS[i]);
-  }
-
-  // One handler attribute: the handler, and the listener entry it holds in the window's
-  // list for `type` while non-null.
-  function defineWindowHandler(global, type) {
-    var name = 'on' + type;
-    var handler = null;
-    var entry = null;
-    function read() {
-      return handler;
-    }
-
-    ObjectDefineProperty(global, name, {
-      __proto__: null,
-      get: nativeShape.wrapGetter(name, function () {
-        return handler;
-      }),
-      set: nativeShape.wrapSetter(name, function (fn) {
-        // [LegacyTreatNonObjectAsNull]: any object is kept, anything else is null.
-        handler = (typeof fn === 'object' && fn !== null) || typeof fn === 'function' ? fn : null;
-        if (handler !== null && entry === null) {
-          entry = attachHandler(global, type, read);
-        } else if (handler === null && entry !== null) {
-          detachHandler(global, type, entry);
-          entry = null;
-        }
-      }),
-      enumerable: true,
-      configurable: true,
-    });
   }
 
   installWindowTarget(globalThis);
@@ -909,7 +916,11 @@
     fireSteps: fireSteps,
     setHostTargets: setHostTargets,
     attachHandler: attachHandler,
+    attachListener: attachListener,
     detachHandler: detachHandler,
+    cancelEvent: cancelEvent,
+    setHandlerHooks: setHandlerHooks,
+    touchListeners: touchListeners,
     // For an Event subclass defined in another module (internal/xhr's ProgressEvent):
     // the implementation class to extend, the token its constructor passes to Event's
     // with a state record, and the EventInit conversion.

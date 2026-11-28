@@ -120,3 +120,5 @@ function shape(name) {
 shape('EventTarget');
 shape('Event');
 shape('CustomEvent');
+shape('ErrorEvent');
+shape('PromiseRejectionEvent');

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head><title>error events</title></head>
+<body>
+<pre id="log"></pre>
+<script>
+function log(s) {
+  document.getElementById('log').appendChild(document.createTextNode(String(s) + '\n'));
+}
+function where(s) {
+  return String(s).replace(/:\d+\//, '/');
+}
+// Every error reported below is canceled, by the handler's `true` or preventDefault():
+// a canceled error is not the page's uncaught error.
+window.onerror = function (message, source, lineno, colno, error) {
+  log('onerror ' + arguments.length + ' ' + message + ' | ' + where(source) + ' ' + typeof lineno + ' ' + typeof colno +
+    ' ' + (error instanceof Error ? error.message : error) + ' ' + (this === window));
+  return true;
+};
+window.addEventListener('error', function (e) {
+  log('error listener ' + Object.prototype.toString.call(e) + ' ' + (e instanceof ErrorEvent) + ' ' + e.isTrusted + ' ' +
+    e.cancelable + ' ' + e.bubbles + ' ' + e.defaultPrevented + ' ' + (e.target === window) + ' ' + e.eventPhase);
+});
+window.onunhandledrejection = function (e) {
+  log('onunhandledrejection ' + Object.prototype.toString.call(e) + ' ' + (e instanceof PromiseRejectionEvent) + ' ' +
+    e.isTrusted + ' ' + e.cancelable + ' ' + (e.promise instanceof Promise) + ' ' +
+    (e.reason instanceof Error ? e.reason.message : e.reason));
+  e.preventDefault();
+};
+
+// The interfaces.
+var ee = new ErrorEvent('error', { message: 'm', filename: 'f', lineno: 3, colno: 4, error: 'x', cancelable: true });
+log('ErrorEvent ' + ee.type + ' ' + ee.message + ' ' + ee.filename + ' ' + ee.lineno + ' ' + ee.colno + ' ' + ee.error +
+  ' ' + ee.cancelable + ' ' + ee.isTrusted);
+var ed = new ErrorEvent('x');
+log('ErrorEvent defaults ' + JSON.stringify(ed.message) + ' ' + JSON.stringify(ed.filename) + ' ' + ed.lineno + ' ' +
+  ed.colno + ' ' + ed.error);
+log('ErrorEvent shape ' + ErrorEvent.length + ' ' + (Object.getPrototypeOf(ErrorEvent.prototype) === Event.prototype) +
+  ' ' + Object.getOwnPropertyNames(ErrorEvent.prototype).join(','));
+var p = Promise.resolve();
+var pe = new PromiseRejectionEvent('unhandledrejection', { promise: p, reason: 7 });
+log('PromiseRejectionEvent ' + pe.type + ' ' + (pe.promise === p) + ' ' + pe.reason + ' ' + PromiseRejectionEvent.length +
+  ' ' + Object.getOwnPropertyNames(PromiseRejectionEvent.prototype).join(','));
+try {
+  new PromiseRejectionEvent('x', {});
+} catch (e) {
+  log('PromiseRejectionEvent without promise ' + e.name);
+}
+log('reportError ' + typeof reportError + ' ' + reportError.length);
+
+// A dispatched ErrorEvent goes through window.onerror's special form too.
+window.dispatchEvent(new ErrorEvent('error', { message: 'synthetic', filename: 'file', lineno: 1, colno: 2, error: 'e' }));
+// Any other event at window.onerror gets the event as the one argument.
+window.dispatchEvent(new Event('error'));
+
+// reportError: reported now, synchronously.
+log('before reportError');
+reportError(new TypeError('reported'));
+log('after reportError');
+
+// A listener that throws: reported before the next listener runs.
+var t = document.createElement('div');
+t.addEventListener('x', function () { throw new RangeError('from listener'); });
+t.addEventListener('x', function () { log('next listener'); });
+t.dispatchEvent(new Event('x'));
+
+// A throw from a microtask. (A rejection nobody handles is not here: Chrome fires its
+// unhandledrejection in a task of its own, after this document's load event.)
+queueMicrotask(function () { throw new Error('from microtask'); });
+log('end of first script');
+</script>
+<script>
+log('second script');
+throw new SyntaxError('from script');
+</script>
+<script>
+throw 'a string';
+</script>
+<script>
+log('third script');
+</script>
+</body>
+</html>

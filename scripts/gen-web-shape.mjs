@@ -45,7 +45,7 @@ export const FAMILIES = {
     'ByteLengthQueuingStrategy',
     'CountQueuingStrategy',
   ],
-  events: ['EventTarget', 'Event', 'CustomEvent'],
+  events: ['EventTarget', 'Event', 'CustomEvent', 'ErrorEvent', 'PromiseRejectionEvent'],
   abort: ['AbortController', 'AbortSignal'],
   domexception: ['DOMException', 'QuotaExceededError'],
   operations: [
@@ -57,6 +57,7 @@ export const FAMILIES = {
     'setInterval',
     'clearTimeout',
     'clearInterval',
+    'reportError',
   ],
   crypto: ['crypto', 'Crypto'],
   performance: [
@@ -164,7 +165,6 @@ export const MISSING = [
   'DecompressionStream',
   'SubtleCrypto',
   'CryptoKey',
-  'reportError',
   'MediaQueryListEvent',
 ];
 

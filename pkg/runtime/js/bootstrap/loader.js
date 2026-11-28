@@ -100,6 +100,10 @@
   req('internal/domexception');
   // EventTarget/Event/CustomEvent, which AbortSignal derives from.
   req('internal/event_target');
+  // ErrorEvent/PromiseRejectionEvent/reportError and the page's error reporting, then
+  // the window's on<type> handler attributes (whose onerror has the ErrorEvent form).
+  req('internal/error_event');
+  req('internal/event_handlers');
   req('internal/abort');
   req('internal/encoding');
   req('internal/url');

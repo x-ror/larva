@@ -37,6 +37,7 @@
   var webErrors = require('internal/web_errors');
   var nativeShape = require('internal/native_shape');
   var events = require('internal/event_target');
+  var handlers = require('internal/event_handlers');
   var mutationObserver = require('internal/mutation_observer');
   var reflect = require('internal/dom_reflect');
   var layout = require('internal/layout');
@@ -462,6 +463,7 @@
 
       nSetAttribute(this, name, value);
       reflect.attributeChanged(this, name);
+      handlers.attributeChanged(this, name, value);
     }
 
     removeAttribute(name) {
@@ -469,6 +471,7 @@
       needArgs(arguments.length, 1, 'Element', 'removeAttribute');
       name = toDOMString(name, 'Element', 'removeAttribute');
       reflect.attributeRemoving(this, name);
+      handlers.attributeRemoving(this, name, nHasAttribute(this, name));
       nRemoveAttribute(this, name);
     }
 
@@ -1328,6 +1331,7 @@
     P.ArrayPrototypeConcat(
       reflect.members('HTMLElement', HTMLElement.prototype),
       layout.htmlElementMembers(HTMLElement.prototype),
+      handlers.elementMembers(HTMLElement.prototype),
     ),
   );
   var PublicCharacterData = define('CharacterData', CharacterData, PublicNode, [
@@ -1349,34 +1353,43 @@
     'querySelectorAll:1',
   ]);
   layout.documentMembers(Document.prototype);
-  var PublicDocument = define('Document', Document, PublicNode, [
-    'documentElement',
-    'scrollingElement',
-    'cookie',
-    'readyState',
-    'title',
-    'body',
-    'head',
-    'currentScript',
-    'children',
-    'firstElementChild',
-    'lastElementChild',
-    'childElementCount',
-    'getElementsByTagName:1',
-    'getElementsByClassName:1',
-    'createDocumentFragment:0',
-    'createTextNode:1',
-    'createComment:1',
-    'createElement:1',
-    'getElementById:1',
-    'querySelector:1',
-    'querySelectorAll:1',
-    'write:0',
-    'writeln:0',
-    'createExpression:1',
-    'createNSResolver:1',
-    'evaluate:2',
-  ]);
+  var documentHandlers = handlers.documentMembers(Document.prototype);
+  var PublicDocument = define(
+    'Document',
+    Document,
+    PublicNode,
+    P.ArrayPrototypeConcat(
+      [
+        'documentElement',
+        'scrollingElement',
+        'cookie',
+        'readyState',
+        'title',
+        'body',
+        'head',
+        'currentScript',
+        'children',
+        'firstElementChild',
+        'lastElementChild',
+        'childElementCount',
+        'getElementsByTagName:1',
+        'getElementsByClassName:1',
+        'createDocumentFragment:0',
+        'createTextNode:1',
+        'createComment:1',
+        'createElement:1',
+        'getElementById:1',
+        'querySelector:1',
+        'querySelectorAll:1',
+        'write:0',
+        'writeln:0',
+        'createExpression:1',
+        'createNSResolver:1',
+        'evaluate:2',
+      ],
+      documentHandlers,
+    ),
+  );
   define('HTMLDocument', HTMLDocument, PublicDocument, []);
   define('NodeList', NodeList, null, [
     'entries:0',
@@ -1391,7 +1404,13 @@
   for (var i = 0; i < ELEMENT_INTERFACES.length; i++) {
     var name = ELEMENT_INTERFACES[i];
     var impl = { [name]: class extends HTMLElement {} }[name];
-    define(name, impl, PublicHTMLElement, reflect.members(name, impl.prototype));
+    var members = reflect.members(name, impl.prototype);
+    // <body>'s window handlers (onload, onerror, …), which forward to the window's.
+    if (name === 'HTMLBodyElement') {
+      members = P.ArrayPrototypeConcat(members, handlers.bodyMembers(impl.prototype));
+    }
+
+    define(name, impl, PublicHTMLElement, members);
   }
 
   /**
@@ -1513,6 +1532,18 @@
 
     var global = globalThis;
     events.setHostTargets(nIsNode, nParent, isDocument);
+    handlers.install({
+      __proto__: null,
+      nodeType: nNodeType,
+      localName: nLocalName,
+      parent: nParent,
+      attributes: native.attributes,
+      document: nDocument,
+      body: function () {
+        var doc = nDocument();
+        return doc === null ? null : htmlChild(doc, 'body', 'frameset');
+      },
+    });
     nativeShape.defineGlobalAttribute('window', function () {
       return global;
     });

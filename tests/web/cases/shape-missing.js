@@ -8,7 +8,6 @@ for (const name of [
   'DecompressionStream',
   'SubtleCrypto',
   'CryptoKey',
-  'reportError',
   'MediaQueryListEvent',
 ])
   print(name + ' ' + typeof globalThis[name]);

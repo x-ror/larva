@@ -28,24 +28,52 @@
     throw error;
   }
 
+  // internal/error_event's `report` (fires `error` at the window; true when a handler
+  // canceled it) and the native that prints what no handler canceled: set once, by
+  // setReporters, at that module's eval.
+  var errorReporter = null;
+  var printUncaught = native ? native.printUncaught : null;
+
   /**
    * HTML's "report an exception" for a page callback the platform called and must
-   * outlive (an event listener, internal/event_target): the error becomes the page's
-   * uncaught error — the path a throwing timer callback takes (report_uncaught and a
-   * non-zero exit) — and the caller goes on with the rest of its callbacks.
+   * outlive (an event listener, internal/event_target; a MutationObserver callback): the
+   * window's `error` event, now, and unless a handler canceled it the page's uncaught
+   * error ("Uncaught …" and a non-zero exit); the caller goes on with the rest of its
+   * callbacks.
    * @param {*} error
-   * @deviates Reported one task later, from the cleanup queue above, where Chrome
-   *   reports before the next listener runs: no JS entry reaches report_uncaught
-   *   synchronously, and the order is visible only on stderr, which no oracle reads.
-   *   Without the queue (no natives, or a page without a loop) it surfaces as an
+   * @node Chrome 158, tests/dom/cases/dom-error-events.page: a throwing listener's
+   *   `error` runs before the next listener.
+   * @deviates Without the natives (an embedder that installs none) it surfaces as an
    *   unhandled rejection rather than not at all.
    */
   function reportException(error) {
+    if (errorReporter !== null && errorReporter(error)) return;
+    if (printUncaught !== null) {
+      printUncaught(error);
+      return;
+    }
+
     if (enqueue !== null && enqueue(rethrow, error, ++registries)) return;
     PromiseReject(error);
   }
 
-  module.exports = { __proto__: null, reportException: reportException };
+  /**
+   * Wires internal/error_event's reporters, once: `onError` here and in report_uncaught,
+   * `onRejection` in unhandled_rejection_cb (pkg/runtime/globals.odin).
+   * @param {function(*): boolean} onError
+   * @param {function(Promise, *): boolean} onRejection
+   */
+  function setReporters(onError, onRejection) {
+    if (errorReporter !== null) return;
+    errorReporter = onError;
+    if (native) native.setReporters(onError, onRejection);
+  }
+
+  module.exports = {
+    __proto__: null,
+    reportException: reportException,
+    setReporters: setReporters,
+  };
 
   // Nothing to bind on an embedder that installs no natives: the engine's own
   // constructor stays (and page_create deletes it where the RunLoop is driven).
