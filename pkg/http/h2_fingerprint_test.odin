@@ -54,7 +54,7 @@ NGHTTP2_HD_INFLATE_FINAL :: 0x01
 @(private = "file")
 NGHTTP2_HD_INFLATE_EMIT :: 0x02
 
-foreign import nghttp2_hd "system:nghttp2"
+foreign import nghttp2_hd "../../.deps/nghttp2/lib/libnghttp2.a"
 
 @(default_calling_convention = "c", private = "file")
 foreign nghttp2_hd {

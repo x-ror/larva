@@ -17,15 +17,19 @@ import profile "lava:pkg/profile"
 // pinned SDK's core: or vendor: (the Huffman decoders in core:compress/deflate and
 // core:image/jpeg are private to their formats and use other code tables), and none in
 // an already-linked C library (BoringSSL has none). nghttp2 is what docs/LARVA.md
-// decision 3 names: MIT, packaged as libnghttp2-dev on every distribution CI or a user
-// builds on, the library curl links, fuzzed upstream (OSS-Fuzz), and I/O-agnostic, so it
+// decision 3 names: MIT, the library curl links, fuzzed upstream (OSS-Fuzz), and
+// I/O-agnostic, so it
 // sits behind our loop and TLS without a thread of its own. Every wire knob the Chrome
 // fingerprint needs is an argument: SETTINGS go out in the order given, the connection
 // window by nghttp2_session_set_local_window_size, the pseudo-header order is the order
 // of the nv array, and the HEADERS priority is the pri_spec. A hand-rolled stack would
 // be ~1500 lines of remote-parsed format (HPACK's dynamic table and Huffman, CONTINUATION,
-// flow control) for no fingerprint it could set that nghttp2 cannot. Linked dynamically:
-// bin/lava grows only by this file's code.
+// flow control) for no fingerprint it could set that nghttp2 cannot.
+//
+// Linked statically from a pinned release (scripts/build-nghttp2.sh, v1.64.0), never the
+// distro's: nghttp2 v1.65.0 stopped sending RFC 7540 priority on HEADERS, which Chrome
+// 158 still sends, so a system libnghttp2 would make the fingerprint a property of the
+// build host. CI's ubuntu-latest has such a release; the script says why 1.64 is the pin.
 //
 // nghttp2 allocates through libc malloc, as BoringSSL does for the SSL beside it: its
 // memory never reaches a caller's allocator, and nghttp2_session_del is the one release,
@@ -37,7 +41,7 @@ import profile "lava:pkg/profile"
 // server refuses (REFUSED_STREAM, or a GOAWAY below it) fails rather than being retried
 // on a new connection as Chrome would; no server push (refused by ENABLE_PUSH 0) and no
 // h2c (cleartext http:// stays HTTP/1.1, as in Chrome).
-foreign import nghttp2 "system:nghttp2"
+foreign import nghttp2 "../../.deps/nghttp2/lib/libnghttp2.a"
 
 @(private)
 NGHTTP2_HEADERS :: 0x01
@@ -170,9 +174,10 @@ On_Stream_Close_Proc :: #type proc "c" (
 	user_data: rawptr,
 ) -> c.int
 
-// The ssize_t forms of mem_send/mem_recv: nghttp2 1.59 (Ubuntu 24.04, CI's) has no
-// nghttp2_ssize variants yet, and later releases keep these for ABI. None of the
-// bindings returns `_Bool` (§4 FFI ABI).
+// The ssize_t forms of mem_send/mem_recv: deprecated in favour of the nghttp2_ssize ones
+// since 1.60, still in the pinned 1.64 and identical in ABI on Linux (ssize_t and
+// nghttp2_ssize are both ptrdiff_t-wide). None of the bindings returns `_Bool` (§4 FFI
+// ABI).
 @(default_calling_convention = "c")
 foreign nghttp2 {
 	@(private)
