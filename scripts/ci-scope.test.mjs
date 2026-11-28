@@ -31,7 +31,7 @@ test('one runtime file among docs makes the whole PR code', () => {
 test('a shell script under scripts/ is code, not tooling', () => {
   // build.sh and the oracle/smoke runners decide what the code gates see.
   assert.equal(classify(['scripts/build.sh']), 'code');
-  assert.equal(classify(['scripts/run-fetch-smoke.sh']), 'code');
+  assert.equal(classify(['scripts/run-tests.sh']), 'code');
 });
 
 test("the web oracle's runner and print shim are code, its recorder tooling", () => {
@@ -57,7 +57,7 @@ test('the Makefile and the workflows are code', () => {
 
 test('the mutation manifest and tests are code', () => {
   assert.equal(classify(['tests/mutation-manifest.json']), 'code');
-  assert.equal(classify(['tests/node-compat/cases/00-commonjs.js']), 'code');
+  assert.equal(classify(['tests/stdio/stdio-write.test.mjs']), 'code');
 });
 
 test('no paths is code, never a skip', () => {

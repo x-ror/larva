@@ -142,8 +142,8 @@ Thin, per-platform `foreign` declarations of JSC's C API. Highlights:
   (`pkg/jsc/host_function.odin`), so it can vanish under a JSC upgrade; callers
   then fall back to `JSObjectMakeFunctionWithCallback`. The two are **not**
   observably identical (`.length`, constructibility — see `inject_native_function`),
-  so `LAVA_HOSTFN_DISABLE=1` forces the fallback and `make test-lava-nohostfn` runs
-  every oracle suite through it, the same way `LAVA_NET_FORCE_READINESS` covers the
+  so `LAVA_HOSTFN_DISABLE=1` forces the fallback and `LAVA_HOSTFN_DISABLE=1 make test-web` runs
+  the Window oracle through it, the same way `LAVA_NET_FORCE_READINESS` covers the
   second I/O backend.
 
 ### 3.3 Standard library: native + embedded JS
@@ -538,7 +538,7 @@ every file under `pkg/runtime/js` with acorn (the detector is
 `scripts/lib/primordials-detect.mjs`; its fixtures and the baseline comparison are
 siblings, each with a `node:test` file) and counts **four classes** of
 pollutable site, each baselined separately in
-`tests/node-compat/pollution-baseline.json`:
+`tests/pollution-baseline.json`:
 
 | class      | example         | resolved through                |
 | ---------- | --------------- | ------------------------------- |

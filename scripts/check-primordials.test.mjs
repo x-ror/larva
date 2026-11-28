@@ -221,7 +221,7 @@ function ratchetSandbox() {
       'scripts/check-primordials.mjs',
       'scripts/lib',
       'pkg/runtime/js',
-      'tests/node-compat/pollution-baseline.json',
+      'tests/pollution-baseline.json',
     ]) {
       cpSync(join(repo, rel), join(root, rel), { recursive: true });
     }
@@ -240,9 +240,9 @@ test('ratchet CLI fails and names the file when a scanned module gains a site', 
   const { root, cli } = ratchetSandbox();
   try {
     const key = 'internal/punycode.js';
-    const base = JSON.parse(
-      readFileSync(join(root, 'tests', 'node-compat', 'pollution-baseline.json'), 'utf8'),
-    )[key].method;
+    const base = JSON.parse(readFileSync(join(root, 'tests', 'pollution-baseline.json'), 'utf8'))[
+      key
+    ].method;
     appendFileSync(
       join(root, 'pkg', 'runtime', 'js', key),
       '\nfunction injectedRatchetSite(a) { return a.push(1); }\n',

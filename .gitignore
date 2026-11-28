@@ -31,6 +31,12 @@ reports/
 /tls
 /http
 /lava
+/proxy
+/sqlite
+/runtime
+/adapters
+/jsc
+/profile
 
 # graphify knowledge-graph build output — regenerate with `graphify update`
 graphify-out/
@@ -54,3 +60,7 @@ graphify-out/
 
 # Isolated agent worktrees (Claude Code `isolation: worktree`); never committed.
 .claude/worktrees/
+
+# Local Claude Code overrides and Delta worktree/clone caches; never committed.
+.claude/settings.local.json
+.delta/

@@ -175,8 +175,8 @@
       "name": "gate-integrity dies when the NODE_BIN rule is removed",
       "why": "Without this rule agents set NODE_BIN=./bin/lava and every oracle becomes lava-vs-lava green.",
       "source": "runtime/gates/integrity.mjs",
-      "find": "    id: 'node-bin-override',\n    reason:\n      'NODE_BIN= turns oracle compares into lava-vs-lava or a fake oracle (scripts/lib/compare.sh)',\n    re: /\\bNODE_BIN\\s*=/,\n  },",
-      "replace": "    id: 'node-bin-override',\n    reason:\n      'NODE_BIN= turns oracle compares into lava-vs-lava or a fake oracle (scripts/lib/compare.sh)',\n    re: /(?!)/,\n  },",
+      "find": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /\\bNODE_BIN\\s*=/,\n  },",
+      "replace": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /(?!)/,\n  },",
       "gate": "node-test:runtime/gates/integrity.test.mjs",
       "expect_detail": "blocks: node-bin-override"
     },
@@ -188,15 +188,6 @@
       "replace": "  '.claude/settings.local.json',",
       "gate": "node-test:runtime/gates/integrity.test.mjs",
       "expect_detail": "self-protect: blocks Edit of settings.json"
-    },
-    {
-      "name": "compare.sh dies when the lava-vs-lava refusal is gutted",
-      "why": "The check is the only runner-side stop for NODE_BIN pointing at lava; without it oracle suites lie.",
-      "source": "scripts/lib/compare.sh",
-      "find": "\tlava | lava.exe)\n\t\tprintf '%s\\n' \"GATE INTEGRITY: NODE_BIN must be the Node oracle, not Lava (got $NODE_BIN)\" >&2\n\t\treturn 2\n\t\t;;",
-      "replace": "\tlava | lava.exe)\n\t\treturn 0\n\t\t;;",
-      "gate": "node-test:runtime/gates/compare-integrity.test.mjs",
-      "expect_detail": "GATE INTEGRITY"
     },
     {
       "name": "assert-case-counts dies when the min floor branch is disabled",
@@ -928,15 +919,6 @@
       "expect_detail": "--shard="
     },
     {
-      "name": "parallel-suites tests die when a failed oracle suite stops failing the run",
-      "why": "run-oracles.sh and run-tests.sh now run the four oracle suites concurrently through this helper; if a non-zero suite no longer sets the exit status, make test-lava reports green with a red suite in its log.",
-      "source": "scripts/lib/parallel-suites.sh",
-      "find": "\t\t\tfailed=1",
-      "replace": "\t\t\t: # failed=1",
-      "gate": "node-test:scripts/lib/parallel-suites.test.mjs",
-      "expect_detail": "RESULT=fail"
-    },
-    {
       "name": "test-bench-pages-smoke dies when a failed page no longer fails the pages bench",
       "why": "After #26 every page the bench opened was refused for want of a CPU budget, returned from page_runner_open at once, and was timed as a fast start-up; if failed pages stop setting the exit status, run.sh takes medians over refused pages again and nothing in CI notices.",
       "source": "bench/pages/main.odin",
@@ -1248,56 +1230,6 @@
       "replace": "",
       "gate": "odin:cmd/lava:main.function_call_lock",
       "expect_detail": "want push-hijack=0 a=1&b=2&c=3 http://a/b?c got push-hijack="
-    },
-    {
-      "name": "compare.sh dies when the .nvmrc oracle-major check is gutted",
-      "why": "Oracle expectations drift between Node majors (#185: node:sqlite binds undefined as NULL from 26); an oracle older than .nvmrc must not run.",
-      "source": "scripts/lib/compare.sh",
-      "find": "\tif [ \"$_got\" -lt \"$_want\" ]; then",
-      "replace": "\tif false; then",
-      "gate": "node-test:runtime/gates/compare-integrity.test.mjs",
-      "test": "compare.sh refuses a NODE_BIN older than the .nvmrc major (#185)",
-      "expect_detail": "Expected values to be strictly equal"
-    },
-    {
-      "name": "compare.sh dies when a non-numeric oracle major is not coerced to 0",
-      "why": "`[ banana -lt 26 ]` errors and `if` reads the error as false, so a NODE_BIN printing no integer major passed the floor.",
-      "source": "scripts/lib/compare.sh",
-      "find": "\tcase \"$_got\" in\n\t'' | *[!0-9]*) _got=0 ;;\n\tesac",
-      "replace": "\t:",
-      "gate": "node-test:runtime/gates/compare-integrity.test.mjs",
-      "test": "compare.sh refuses a NODE_BIN whose major is not an integer (#185)",
-      "expect_detail": "compare.sh refuses a NODE_BIN whose major is not an integer (#185)"
-    },
-    {
-      "name": "compare.sh dies when an .nvmrc with no numeric major is not refused",
-      "why": "An empty or `lts/*` pin leaves the floor empty, `[ N -lt '' ]` errors to false, and every oracle passes.",
-      "source": "scripts/lib/compare.sh",
-      "find": "\tif [ -z \"$_want\" ]; then",
-      "replace": "\tif false; then",
-      "gate": "node-test:runtime/gates/compare-integrity.test.mjs",
-      "test": "compare.sh refuses when .nvmrc carries no numeric major (#185)",
-      "expect_detail": "compare.sh refuses when .nvmrc carries no numeric major (#185)"
-    },
-    {
-      "name": "compare.sh dies when compare_case ignores a node per-case timeout",
-      "why": "A case that hangs both Node and Lava exits 124 on both sides with empty output, which compare_case would pass as 124 == 124 without the explicit timeout check (#399).",
-      "source": "scripts/lib/compare.sh",
-      "find": "\tif [ \"$node_status\" -eq 124 ]; then\n\t\tset -e\n\t\tprintf 'timeout (%ss) running node for %s\\n' \"$CASE_TIMEOUT_SEC\" \"${case_file#$ROOT_DIR/}\" >&2\n\t\treturn 124\n\tfi",
-      "replace": "\tif false; then\n\t\treturn 124\n\tfi",
-      "gate": "node-test:runtime/gates/compare-integrity.test.mjs",
-      "test": "compare_case fails when both node and lava time out instead of matching 124==124 (#399)",
-      "expect_detail": "compare_case fails when both node and lava time out instead of matching 124==124 (#399)"
-    },
-    {
-      "name": "compare.sh dies when compare_case ignores a lava per-case timeout",
-      "why": "When Lava hangs on a case that Node finishes, compare_case must report a lava timeout naming the case rather than a generic exit mismatch (#399).",
-      "source": "scripts/lib/compare.sh",
-      "find": "\tif [ \"$lava_status\" -eq 124 ]; then\n\t\tprintf 'timeout (%ss) running lava for %s\\n' \"$CASE_TIMEOUT_SEC\" \"${case_file#$ROOT_DIR/}\" >&2\n\t\treturn 124\n\tfi",
-      "replace": "\tif false; then\n\t\treturn 124\n\tfi",
-      "gate": "node-test:runtime/gates/compare-integrity.test.mjs",
-      "test": "compare_case fails with lava timeout message when only lava hangs (#399)",
-      "expect_detail": "compare_case fails with lava timeout message when only lava hangs (#399)"
     },
     {
       "name": "atob_invalid_character_shape dies when the InvalidCharacterError code stops being the number 5",
@@ -4536,8 +4468,8 @@
       "name": "serve_runs_the_custom_script dies when a throw in the script does not reject the job",
       "why": "An async function's throw is a rejected promise nobody holds unless the wrapper routes it to _reject; without that a throwing script never settles and the caller sees no error until the timeout.",
       "source": "pkg/runtime/page_crawl.odin",
-      "find": "      body(_resolve, _reject, _delay).catch(_reject);",
-      "replace": "      body(_resolve, _reject, _delay);",
+      "find": "      body(_resolve, _reject, _delay, _scrollBottom).catch(_reject);",
+      "replace": "      body(_resolve, _reject, _delay, _scrollBottom);",
       "gate": "odin:cmd/lava:main.serve_runs_the_custom_script",
       "expect_detail": [
         "want script_error with \"TypeError: thrown\"",

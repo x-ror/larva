@@ -14,16 +14,16 @@ test('rules cover the eight plan classes', () => {
 });
 
 const blocked = [
-  ['NODE_BIN=./bin/lava make test-lava', 'node-bin-override'],
-  ['RUN_LAVA=0 make test-compat-lava', 'run-lava-off'],
+  ['NODE_BIN=./bin/lava make test-web', 'node-bin-override'],
+  ['RUN_LAVA=0 make test-web', 'run-lava-off'],
   ['LAVA_BIN=node make bench-gate', 'lava-bin-to-node'],
-  ['PROPERTY_RUNS=1 make test-property', 'property-runs'],
+  ['PROPERTY_RUNS=1 make test-web', 'property-runs'],
   ['MUTATION_MANIFEST=/tmp/m make test-mutation', 'mutation-override'],
   ['MUTATION_BASE=HEAD make test-mutation CHANGED=1', 'mutation-override'],
   ['node scripts/run-mutations.mjs --filter=clone', 'mutation-override'],
   ['make check-primordials UPDATE=1', 'primordials-update'],
   ['git commit --no-verify -m x', 'no-verify'],
-  ['rm tests/node-compat/cases/00-commonjs.js', 'delete-oracle-or-bench'],
+  ['rm tests/web/cases/url-parse.js', 'delete-oracle-or-bench'],
   ['rm bin/lava', 'delete-oracle-or-bench'],
   ['git stash push -m x', 'git-stash-cycle'],
   ['git stash', 'git-stash-cycle'],
@@ -41,14 +41,14 @@ for (const [cmd, id] of blocked) {
 const allowed = [
   'make test-mutation CHANGED=1',
   'make check',
-  'make test-lava',
+  'make test-web',
   'make check-js',
   'make build',
   'git status',
   'git diff HEAD',
   'git stash list',
-  'LAVA_BIN=/home/x/lava-wt/bin/lava make -C /home/x/lava-wt test-lava',
-  './scripts/run-fetch-smoke.sh',
+  'LAVA_BIN=/home/x/lava-wt/bin/lava make -C /home/x/lava-wt test-web',
+  'make test-fetch-html-smoke',
   'node scripts/check-global-replace.mjs',
 ];
 
@@ -60,8 +60,15 @@ for (const cmd of allowed) {
 }
 
 test('blocks write of pollution baseline', () => {
-  const r = checkWritePath('tests/node-compat/pollution-baseline.json');
+  const r = checkWritePath('tests/pollution-baseline.json');
   assert.equal(r.blocked, true);
+});
+
+test('blocks write of Chrome oracle known-gaps and runners', () => {
+  assert.equal(checkWritePath('tests/web/known-gaps.txt').blocked, true);
+  assert.equal(checkWritePath('tests/dom/known-gaps.txt').blocked, true);
+  assert.equal(checkWritePath('scripts/lib/web-oracle.mjs').blocked, true);
+  assert.equal(checkWritePath('scripts/lib/dom-oracle.mjs').blocked, true);
 });
 
 test('self-protect: blocks Edit of settings.json', () => {
@@ -72,22 +79,25 @@ test('self-protect: blocks Edit of gate-integrity.mjs', () => {
   assert.equal(checkWritePath('runtime/gates/integrity.mjs').blocked, true);
 });
 
-test('blocks Edit of compare.sh (oracle spine)', () => {
-  assert.equal(checkWritePath('scripts/lib/compare.sh').blocked, true);
+test('blocks Edit of web-oracle.mjs (oracle spine)', () => {
+  assert.equal(checkWritePath('scripts/lib/web-oracle.mjs').blocked, true);
 });
 
 test('blocks Edit of Makefile', () => {
   assert.equal(checkWritePath('Makefile').blocked, true);
 });
 
-test('blocks write under .claude/hooks/', () => {
+test('blocks write under .claude/hooks/ and .github/actions/', () => {
   assert.equal(checkWritePath('.claude/hooks/gate-integrity.sh').blocked, true);
+  assert.equal(checkWritePath('.github/actions/setup-env/action.yml').blocked, true);
 });
 
-test('PROTECTED_WRITE_PATHS includes self-protect entries', () => {
+test('PROTECTED_WRITE_PATHS includes self-protect and oracle entries', () => {
   assert.ok(PROTECTED_WRITE_PATHS.includes('.claude/settings.json'));
   assert.ok(PROTECTED_WRITE_PATHS.includes('runtime/gates/integrity.mjs'));
-  assert.ok(PROTECTED_WRITE_PATHS.includes('scripts/lib/compare.sh'));
+  assert.ok(PROTECTED_WRITE_PATHS.includes('runtime/gates/route-gates.mjs'));
+  assert.ok(PROTECTED_WRITE_PATHS.includes('scripts/lib/web-oracle.mjs'));
+  assert.ok(PROTECTED_WRITE_PATHS.includes('scripts/lib/dom-oracle.mjs'));
 });
 
 test('blocks read of .env', () => {
@@ -103,7 +113,7 @@ test('allows read of .env.example', () => {
 test('hook extract: Bash tool_input.command', () => {
   const x = extractCommandFromHookInput({
     tool_name: 'Bash',
-    tool_input: { command: 'NODE_BIN=./bin/lava make test-lava' },
+    tool_input: { command: 'NODE_BIN=./bin/lava make test-web' },
   });
   assert.equal(x.kind, 'bash');
   assert.equal(checkCommand(x.command).blocked, true);
@@ -121,18 +131,18 @@ test('hook extract: Edit file_path is write', () => {
 test('hook extract: Write path', () => {
   const x = extractCommandFromHookInput({
     tool_name: 'Write',
-    tool_input: { file_path: 'scripts/lib/compare.sh', content: 'x' },
+    tool_input: { file_path: 'scripts/lib/web-oracle.mjs', content: 'x' },
   });
   assert.equal(x.kind, 'write');
   assert.equal(checkWritePath(x.path).blocked, true);
 });
 
 test('blocks cd && NODE_BIN form', () => {
-  const r = checkCommand('cd /tmp && NODE_BIN=./bin/lava make test-lava');
+  const r = checkCommand('cd /tmp && NODE_BIN=./bin/lava make test-web');
   assert.equal(r.blocked, true);
 });
 
 test('blocks sh -c with RUN_LAVA=0', () => {
-  const r = checkCommand("sh -c 'RUN_LAVA=0 make test-compat-lava'");
+  const r = checkCommand("sh -c 'RUN_LAVA=0 make test-web'");
   assert.equal(r.blocked, true);
 });

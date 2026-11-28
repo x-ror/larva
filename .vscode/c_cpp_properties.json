@@ -2,7 +2,11 @@
   "configurations": [
     {
       "name": "Linux",
-      "includePath": ["${workspaceFolder}/.deps/lexbor/include", "${workspaceFolder}/pkg/runtime/picohttpparser"],
+      "includePath": [
+        "${workspaceFolder}/.deps/lexbor/include",
+        "${workspaceFolder}/.deps/boringssl/include",
+        "${workspaceFolder}/pkg/runtime/picohttpparser"
+      ],
       "defines": [],
       "compilerPath": "/usr/bin/cc",
       "cStandard": "c11",
