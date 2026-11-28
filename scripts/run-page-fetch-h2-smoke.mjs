@@ -134,13 +134,18 @@ const names = [
 for (const name of names) {
   const said = run.stdout.includes(`${name} h2\n`);
   const got = seen[name];
-  const diff = got ? differences(name, got) : ['  no h2 stream reached the server'];
+  const diff = got ? differences(name, got) : ['no h2 stream reached the server'];
   if (said && diff.length === 0) {
     console.log(`ok   ${name}`);
   } else {
     failed++;
-    console.log(`FAIL ${name}${said ? '' : ' (the page did not read the h2 response)'}`);
-    for (const line of diff) console.log(line);
+    // The first difference on the FAIL line itself, so a one-line summary of the
+    // run (scripts/run-mutations.mjs keeps FAIL lines) still says why.
+    const why = diff.length
+      ? diff[0].trim().split('\n')[0]
+      : 'the page did not read the h2 response';
+    console.log(`FAIL ${name}: ${why}`);
+    for (const line of diff.slice(1)) console.log(line);
   }
 }
 if (failed) {
