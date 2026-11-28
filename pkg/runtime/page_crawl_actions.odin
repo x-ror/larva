@@ -102,7 +102,10 @@ CRAWL_ACTIONS_TAIL :: `
   };
   const tag = (n) => String(n.localName || n.tagName || '').toLowerCase();
   const attr = (n, name) => n.getAttribute(name);
-  const changed = (el) => { fire(el, 'input', { bubbles: true, composed: true }); fire(el, 'change', { bubbles: true }); };
+  const changed = (el) => {
+    fire(el, 'input', { bubbles: true, composed: true });
+    fire(el, 'change', { bubbles: true });
+  };
   const click = (el) => {
     const init = { bubbles: true, cancelable: true, composed: true };
     for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) fire(el, t, init);
@@ -145,7 +148,9 @@ CRAWL_ACTIONS_TAIL :: `
         const el = need(a.selector);
         const options = el.querySelectorAll('option');
         let hit = false;
-        for (let i = 0; i < options.length && !hit; i++) hit = (attr(options[i], 'value') ?? options[i].textContent) === a.value;
+        for (let i = 0; i < options.length && !hit; i++) {
+          hit = (attr(options[i], 'value') ?? options[i].textContent) === a.value;
+        }
         if (!hit) throw 'no option with value ' + a.value;
         el.value = a.value;
         changed(el);
@@ -186,7 +191,9 @@ CRAWL_ACTIONS_TAIL :: `
     run(a).then((value) => {
       let entry;
       try {
-        entry = JSON.stringify(a.type === 'eval' ? { type: a.type, ok: true, value: value === undefined ? null : value } : { type: a.type, ok: true });
+        entry = JSON.stringify(a.type === 'eval'
+          ? { type: a.type, ok: true, value: value === undefined ? null : value }
+          : { type: a.type, ok: true });
       } catch (e) {
         fail(a, 'the result is not JSON-serializable: ' + describe(e));
         return;

@@ -113,7 +113,7 @@ FIXTURES := [?]struct {
 		`<!doctype html><body><button id="inc">+</button><p id="count">0</p><p id="order"></p>` +
 		`<p id="settled"></p><input id="name"><p id="echo"></p><p id="typed"></p>` +
 		`<select id="pick"><option value="a">A</option><option value="b">B</option></select><p id="picked"></p>` +
-		`<button id="load">load</button><p id="out">empty</p>` +
+		`<button id="load">load</button><p id="out">empty</p><input id="ok" type="checkbox"><p id="checked"></p>` +
 		`<a id="away" href="/elsewhere">away</a><a id="frag" href="#top">top</a>` +
 		`<form id="f" action="/submit"><button id="go">go</button></form><script>` +
 		`const $ = (id) => document.getElementById(id); let n = 0; const order = [];` +
@@ -125,9 +125,12 @@ FIXTURES := [?]struct {
 		`setTimeout(() => { if (!$('lazy')) { const d = document.createElement('p'); d.id = 'lazy';` +
 		`d.textContent = 'lazy'; document.body.appendChild(d); } }, 80); });` +
 		`$('name').addEventListener('input', () => { $('typed').textContent = 'input:' + $('name').value; });` +
-		`document.addEventListener('change', (e) => { if (e.target === $('name')) $('echo').textContent = 'changed:' + e.target.value; });` +
+		`document.addEventListener('change', (e) => {` +
+		`if (e.target === $('name')) $('echo').textContent = 'changed:' + e.target.value; });` +
 		`$('pick').addEventListener('change', () => { $('picked').textContent = $('pick').value; });` +
-		`$('load').addEventListener('click', () => fetch('/data').then((r) => r.text()).then((t) => { $('out').textContent = t; }));` +
+		`$('load').addEventListener('click', () => fetch('/data').then((r) => r.text())` +
+		`.then((t) => { $('out').textContent = t; }));` +
+		`$('ok').addEventListener('change', () => { $('checked').textContent = String($('ok').checked); });` +
 		`</script></body>`,
 	},
 }
@@ -677,8 +680,8 @@ serve_runs_actions_after_load :: proc(t: ^testing.T) {
 			`{"type":"type","selector":"#name","text":" world"},` +
 			`{"type":"select","selector":"#pick","value":"b"},` +
 			`{"type":"scroll","y":300},{"type":"scroll","selector":"#away"},{"type":"wait","ms":10},` +
-			`{"type":"click","selector":"#frag"},` +
-			`{"type":"eval","script":"return {count: document.getElementById('count').textContent, y: scrollY >= 0}"}]`,
+			`{"type":"click","selector":"#frag"},{"type":"click","selector":"#ok"},` +
+			`{"type":"eval","script":"return {count: document.getElementById('count').textContent}"}]`,
 		),
 	)
 	defer reply_destroy(&r)
@@ -689,13 +692,14 @@ serve_runs_actions_after_load :: proc(t: ^testing.T) {
 	testing.expect_value(t, element_text(r.body, "typed"), "input:hello world")
 	testing.expect_value(t, element_text(r.body, "echo"), "changed:hello world")
 	testing.expect_value(t, element_text(r.body, "picked"), "b")
+	testing.expect_value(t, element_text(r.body, "checked"), "true")
 	testing.expect_value(
 		t,
 		reply_header(r, adapters.HEADER_ACTIONS),
 		`[{"type":"click","ok":true},{"type":"eval","ok":true,"value":"1"},{"type":"click","ok":true},` +
 		`{"type":"fill","ok":true},{"type":"type","ok":true},{"type":"select","ok":true},` +
 		`{"type":"scroll","ok":true},{"type":"scroll","ok":true},{"type":"wait","ok":true},` +
-		`{"type":"click","ok":true},{"type":"eval","ok":true,"value":{"count":"2","y":true}}]`,
+		`{"type":"click","ok":true},{"type":"click","ok":true},{"type":"eval","ok":true,"value":{"count":"2"}}]`,
 	)
 
 	// A feed taller than the viewport scrolls: to a y, then to an element further down.
@@ -747,7 +751,12 @@ serve_actions_wait_for_elements_and_network :: proc(t: ^testing.T) {
 	)
 	defer reply_destroy(&lazy)
 	testing.expectf(t, lazy.status == 200, "want 200: %s", describe(lazy))
-	testing.expectf(t, strings.contains(lazy.body, `<p id="lazy">lazy</p>`), "the awaited element is missing: %s", lazy.body)
+	testing.expectf(
+		t,
+		strings.contains(lazy.body, `<p id="lazy">lazy</p>`),
+		"the awaited element is missing: %s",
+		lazy.body,
+	)
 
 	never := render(
 		port,
@@ -764,7 +773,10 @@ serve_actions_wait_for_elements_and_network :: proc(t: ^testing.T) {
 	)
 	testing.expectf(
 		t,
-		strings.contains(reply_header(never, adapters.HEADER_ACTIONS), `"ok":false,"error":"no element matched #never within 100 ms"`),
+		strings.contains(
+			reply_header(never, adapters.HEADER_ACTIONS),
+			`"ok":false,"error":"no element matched #never within 100 ms"`,
+		),
 		"the failed action's result: %q",
 		reply_header(never, adapters.HEADER_ACTIONS),
 	)
@@ -815,7 +827,8 @@ serve_reports_failed_actions :: proc(t: ^testing.T) {
 		result:        string,
 	} {
 		{
-			`[{"type":"click","selector":"#inc"},{"type":"click","selector":"#missing"},{"type":"click","selector":"#inc"}]`,
+			`[{"type":"click","selector":"#inc"},{"type":"click","selector":"#missing"},` +
+			`{"type":"click","selector":"#inc"}]`,
 			"action_failed",
 			500,
 			`[{"type":"click","ok":true},{"type":"click","ok":false,"error":"no element matched #missing"}]`,
@@ -1263,6 +1276,17 @@ serve_allocations_pair_through_its_allocator :: proc(t: ^testing.T) {
 		{"/a", "&cookies=__Host-x%3D1", 400},
 		// The proxy is parsed, cloned into the transfer and freed with both.
 		{"/a", "&proxy=http%3A%2F%2Fu%3Ap%40127.0.0.1%3A1", 502},
+		// The actions' results, and a failed action's message, are the job's until the
+		// answer is written; a timeout in the middle of the list leaves none.
+		{
+			"/actions",
+			actions_param(`[{"type":"click","selector":"#inc"},{"type":"eval","script":"return 'x'.repeat(64)"}]`),
+			200,
+		},
+		{"/actions", actions_param(`[{"type":"click","selector":"#missing"}]`), 500},
+		{"/actions", actions_param(`[{"type":"click","selector":"#away"}]`), 501},
+		{"/actions", actions_param(`[{"type":"wait","ms":5000}]`, "&timeout=200"), 504},
+		{"/actions", actions_param(`[{"type":"click","selector":"#inc","x":[1,{"y":2}]}]`), 400},
 	}
 	for e in ends {
 		r := render(port, origin.port, e.path, e.extra)
