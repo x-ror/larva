@@ -196,10 +196,6 @@ foreign nghttp2 {
 	@(private)
 	nghttp2_session_mem_recv :: proc(session: ^nghttp2_session, data: [^]u8, inlen: c.size_t) -> int ---
 	@(private)
-	nghttp2_session_want_read :: proc(session: ^nghttp2_session) -> c.int ---
-	@(private)
-	nghttp2_session_want_write :: proc(session: ^nghttp2_session) -> c.int ---
-	@(private)
 	nghttp2_submit_settings :: proc(session: ^nghttp2_session, flags: u8, iv: [^]nghttp2_settings_entry, niv: c.size_t) -> c.int ---
 	@(private)
 	nghttp2_session_set_local_window_size :: proc(session: ^nghttp2_session, flags: u8, stream_id: i32, window_size: i32) -> c.int ---

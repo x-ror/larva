@@ -1872,8 +1872,8 @@
       "name": "request_offers_what_it_decodes dies when build_request stops offering what it decodes",
       "why": "Without an Accept-Encoding a server sends identity, and every page arrives uncompressed.",
       "source": "pkg/http/request.odin",
-      "find": "\tif !has_header(headers, \"Accept-Encoding\") {",
-      "replace": "\tif false {",
+      "find": "\tif !has_header(headers, \"Accept-Encoding\") {\n\t\twrite_header(",
+      "replace": "\tif false {\n\t\twrite_header(",
       "gate": "make:test-http-odin",
       "expect_detail": "larva_http.request_offers_what_it_decodes"
     },
@@ -2028,7 +2028,7 @@
       "find": "\tif err != .None {\n\t\treset_response(t)",
       "replace": "\tif err != .None {\n",
       "gate": "make:test-http-odin",
-      "expect_detail": "failed, yet status"
+      "expect_detail": ["failed, yet status", "a failed fetch kept a response"]
     },
     {
       "name": "fetch_decodes_the_response_body dies when a redirect is taken for the final response",
