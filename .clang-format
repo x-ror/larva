@@ -19,6 +19,6 @@ AllowShortIfStatementsOnASingleLine: Never
 InsertBraces: true
 AllowShortLoopsOnASingleLine: false
 IncludeBlocks: Preserve
-# #includes sorted within each blank-line-separated block. clang-format cannot reorder
-# declarations; the types-before-functions order is a convention (CLAUDE.md §4).
-SortIncludes: CaseSensitive
+# Case-sensitive #include sorting within each blank-line-separated block is inherited from
+# BasedOnStyle: LLVM (left unset to avoid scalar-vs-object schema mismatch across versions).
+# clang-format cannot reorder declarations; the types-before-functions order is a convention (CLAUDE.md §4).
