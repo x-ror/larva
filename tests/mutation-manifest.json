@@ -4878,6 +4878,33 @@
       "expect_detail": "FAIL dom-reflect-elements.page"
     },
     {
+      "name": "module_graph_evaluates_once_with_live_bindings_and_dynamic_import dies when the module map is bypassed",
+      "why": "A module imported from two places must be fetched and evaluated once (HTML's module map keyed by URL); re-instantiating it on every import runs its side effects twice and splits its bindings between copies.",
+      "source": "pkg/runtime/js/internal/module_loader.js",
+      "find": "    var rec = registry[url];\n    if (rec !== undefined) {",
+      "replace": "    var rec = registry[url];\n    if (false) {",
+      "gate": "odin:cmd/lava:main.module_graph_evaluates_once_with_live_bindings_and_dynamic_import",
+      "expect_detail": "module graph"
+    },
+    {
+      "name": "page_network_module_scripts_fetch_their_graph dies when module_fetch stops reading the network module map",
+      "why": "An http(s) module the page fetched over the network must answer the loader's synchronous walk from the module map; without that branch every network import fails as a fetch error and no module of the graph runs.",
+      "source": "pkg/runtime/page_module.odin",
+      "find": "\tif module_is_network(url) {\n\t\tcached, fetched := module_source(s, url)",
+      "replace": "\tif false && module_is_network(url) {\n\t\tcached, fetched := module_source(s, url)",
+      "gate": "odin:cmd/lava:main.page_network_module_scripts_fetch_their_graph",
+      "expect_detail": "data-log=\"classic,dcl\""
+    },
+    {
+      "name": "page_network_module_scripts_fetch_their_graph dies when an inline module waits for every module fetch, not its own graph",
+      "why": "A module job must wait only for the modules reachable from it; waiting for the page's whole module traffic lets an unrelated import() fetch hold a deferred module script past DOMContentLoaded's order.",
+      "source": "pkg/runtime/page_module.odin",
+      "find": "\treturn len(job.imports) > 0 && module_graph_pending(s, job.imports)",
+      "replace": "\treturn s.module_fetches > 0",
+      "gate": "odin:cmd/lava:main.page_network_module_scripts_fetch_their_graph",
+      "expect_detail": "dyn:dyn,inline:dep"
+    },
+    {
       "name": "serve_sessions_share_cookies_across_requests dies when the page keeps its own jar",
       "why": "Without the session's jar on the crawl job, the page's fetch, XHR and document.cookie use a jar of their own: a cookie the page sets is lost to the session's next request, and seed and navigation cookies are invisible to document.cookie.",
       "source": "pkg/adapters/serve.odin",
