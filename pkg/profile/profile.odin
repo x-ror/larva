@@ -269,18 +269,13 @@ CHROME_158_LINUX := Client_Profile {
 			0x0601, // rsa_pkcs1_sha512
 		},
 		alpn = {2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'},
-		// ALPS for h2 under the new codepoint, as recorded. The value is Chrome's own
-		// HTTP/2 SETTINGS as a bare payload (6 bytes per entry, no frame header),
-		// matching the h2 settings below; it never reaches the wire unless a server
-		// negotiates ALPS, so no recording here shows it (scripts/record-h2-preface.mjs's
-		// listener is OpenSSL, which has no ALPS).
+		// ALPS for h2 under the new codepoint, as the ClientHello recording shows. The
+		// value goes out only to a server that negotiates ALPS, so it has a recording
+		// of its own, tests/h2/chrome-158-linux.alps.hex (scripts/record-h2-preface.mjs
+		// with a BoringSSL server, scripts/record-alps): Chrome 158 sends it EMPTY — its
+		// SETTINGS still go in the HTTP/2 preface, not in the handshake.
 		alps_protocol = "h2",
-		alps_settings = {
-			0x00, 0x01, 0x00, 0x01, 0x00, 0x00, // HEADER_TABLE_SIZE 65536
-			0x00, 0x02, 0x00, 0x00, 0x00, 0x00, // ENABLE_PUSH 0
-			0x00, 0x04, 0x00, 0x60, 0x00, 0x00, // INITIAL_WINDOW_SIZE 6291456
-			0x00, 0x06, 0x00, 0x04, 0x00, 0x00, // MAX_HEADER_LIST_SIZE 262144
-		},
+		alps_settings = {},
 		alps_new_codepoint = true,
 		// The Chrome Root Store's trust anchor IDs (relative OIDs), as recorded.
 		trust_anchors = {

@@ -4947,7 +4947,7 @@
       "find": "\t\talpn = {2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'},\n",
       "replace": "\t\talpn = {8, 'h', 't', 't', 'p', '/', '1', '.', '1'},\n",
       "gate": "odin:pkg/tls:lava_tls.clienthello_matches_chrome_158",
-      "expect_detail": "t13d1517h2_8daaf6152771_344585cda68d"
+      "expect_detail": "extension 0010 differs from Chrome's"
     },
     {
       "name": "h2_preface_matches_chrome_158 dies when the pseudo-header order is not the profile's",

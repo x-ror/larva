@@ -377,15 +377,28 @@ worker allocates the decoded body, the allocator a fetch runs with must be threa
 and outlive `eventloop.destroy`. Destroying the loop with a fetch in flight finishes it
 with `.Cancelled`, from inside `destroy`.
 
+Over https it speaks HTTP/2 when the server selects h2 by ALPN (#7,
+`pkg/http/h2_linux.odin`): nghttp2 does the framing, HPACK and flow control, fed the
+decrypted bytes by the transfer's own socket and TLS code, so redirects, cookies,
+proxies, decoding and the bounds above are the same for both protocols. The connection
+preface — SETTINGS, the connection WINDOW_UPDATE, the HEADERS priority and the
+pseudo-header order — comes from the client profile's `h2` section, recorded from Chrome
+158 in `tests/h2` (`scripts/record-h2-preface.mjs`) and compared by
+`pkg/http/h2_fingerprint_test.odin`. One stream per connection: the connection closes
+with the transfer, and a stream the server refuses fails rather than being retried.
+
 The runtime's `fetch()` still has its own transport and chunked decoder, bound to JS
-callbacks; moving it onto `pkg/http` is stage-2 work.
+callbacks, and speaks HTTP/1.1 alone: it offers only http/1.1 by ALPN, without ALPS, so
+its ClientHello is the one place Larva's is not Chrome's. Moving it onto `pkg/http` is
+stage-2 work.
 
 `pkg/tls` holds the TLS client bindings that used to live in `pkg/runtime/tls.odin`, so
 the client and the runtime's `fetch()` share one set without the
 client importing the runtime. Since #6 they bind BoringSSL, built static from a pinned
 commit, and configure the ClientHello from the client profile's `tls` section
-(`pkg/profile`), so a JA3/JA4 capture of Larva reads as Chrome 158's;
-`pkg/tls/fingerprint_test.odin` compares it with Chrome's recorded ClientHello.
+(`pkg/profile`), ALPN h2,http/1.1 and ALPS included, so a JA3/JA4 capture of Larva
+reads as Chrome 158's; `pkg/tls/fingerprint_test.odin` compares it with Chrome's
+recorded ClientHello.
 
 Cookies live in `pkg/http/cookie`, a jar with no I/O that both stacks share: a
 `Request.cookie_jar` makes every hop of a transfer store its Set-Cookie before a
@@ -400,9 +413,9 @@ in memory only. Domain= and the site key (per-site limits, SameSite) follow Mozi
 Public Suffix List as Chrome consults it (`pkg/http/cookie/psl.odin`): the vendored
 list is compiled by `scripts/gen-psl.mjs` into a sorted table embedded in the binary.
 
-What it does not do yet, all stage 2 (docs/LARVA.md decision 3): connection reuse,
-HTTP/2, sessions that outlive a page, proxies and client profiles. Linux only;
-elsewhere `fetch` returns `.No_Transport`.
+What it does not do yet, all stage 2 (docs/LARVA.md decision 3): connection reuse and
+HTTP/2 multiplexing, sessions that outlive a page, and client profiles beyond the one
+default. Linux only; elsewhere `fetch` returns `.No_Transport`.
 
 ---
 

@@ -7,12 +7,18 @@
 // writes Chrome's raw bytes to tests/h2/, which pkg/http/h2_fingerprint_test.odin
 // compares Larva's own preface against.
 //
-//   node scripts/record-h2-preface.mjs [--record] [--chrome=google-chrome]
+//   node scripts/record-h2-preface.mjs [--record] [--chrome=google-chrome] [--odin=odin]
 //
 // The certificate is a throwaway self-signed one made with the openssl CLI; Chrome is
 // told to ignore it (--ignore-certificate-errors), which changes nothing it sends after
 // the handshake. Node's TLS is OpenSSL, which does not negotiate ALPS, so Chrome sends
 // its SETTINGS in the clear frame as it does to any server without ALPS.
+//
+// Chrome's ALPS value (the settings it sends inside the handshake when a server does
+// negotiate ALPS for h2) needs a BoringSSL server: scripts/record-alps, an Odin program
+// over pkg/tls's archives, run here with `odin run` after the preface is captured. With
+// --record it goes to tests/h2/chrome-158-linux.alps.hex, which pkg/profile's
+// alps_settings must equal (pkg/tls/fingerprint_test.odin).
 
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,6 +36,8 @@ const args = Object.fromEntries(
 );
 const CHROME = args.chrome ?? 'google-chrome';
 const OUT = join(ROOT, 'tests/h2/chrome-158-linux.preface.hex');
+const OUT_ALPS = join(ROOT, 'tests/h2/chrome-158-linux.alps.hex');
+const ODIN = args.odin ?? 'odin';
 const MAGIC = Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n', 'latin1');
 const TYPE_HEADERS = 1;
 const FLAG_END_HEADERS = 0x4;
@@ -101,8 +109,65 @@ function makeCert(dir) {
   return { key: readFileSync(key), cert: readFileSync(cert) };
 }
 
-function capture(run) {
-  const dir = mkdtempSync(join(tmpdir(), 'larva-h2-'));
+function chromeAt(port, dir) {
+  return spawn(
+    CHROME,
+    [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--no-first-run',
+      '--no-proxy-server',
+      '--ignore-certificate-errors',
+      '--user-data-dir=' + join(dir, `profile-${port}`),
+      // The name record-tls-hello.mjs uses, for the same reason: a public-looking
+      // host, not `localhost`, which Chrome treats specially.
+      `--host-resolver-rules=MAP echo.larva.test 127.0.0.1`,
+      `https://echo.larva.test:${port}/`,
+    ],
+    { stdio: 'ignore' },
+  );
+}
+
+// captureAlps runs scripts/record-alps and points Chrome at it; resolves with the hex
+// ALPS value Chrome sent, `-` for an empty one, or `none` when it negotiated none.
+function captureAlps(dir) {
+  return new Promise((resolve, reject) => {
+    const server = spawn(
+      ODIN,
+      [
+        'run',
+        join(ROOT, 'scripts/record-alps'),
+        `-collection:lava=${ROOT}`,
+        `-out:${join(dir, 'record-alps')}`,
+        '--',
+        join(dir, 'cert.pem'),
+        join(dir, 'key.pem'),
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    let chrome;
+    let out = '';
+    server.stdout.on('data', (d) => {
+      out += d;
+      const port = /^port (\d+)$/m.exec(out);
+      if (port && !chrome) chrome = chromeAt(Number(port[1]), dir);
+      const alps = /^alps (\S+)$/m.exec(out);
+      if (alps) {
+        chrome?.kill('SIGKILL');
+        resolve(alps[1]);
+      }
+    });
+    server.on('error', reject);
+    setTimeout(() => {
+      server.kill('SIGKILL');
+      chrome?.kill('SIGKILL');
+      reject(new Error('no ALPS handshake within 120 s'));
+    }, 120_000).unref();
+  });
+}
+
+function capture(run, dir) {
   const { key, cert } = makeCert(dir);
   return new Promise((resolve, reject) => {
     let child;
@@ -133,25 +198,8 @@ function capture(run) {
 }
 
 if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
-  const raw = await capture((port, dir) =>
-    spawn(
-      CHROME,
-      [
-        '--headless=new',
-        '--no-sandbox',
-        '--disable-gpu',
-        '--no-first-run',
-        '--no-proxy-server',
-        '--ignore-certificate-errors',
-        '--user-data-dir=' + join(dir, 'profile'),
-        // The name record-tls-hello.mjs uses, for the same reason: a public-looking
-        // host, not `localhost`, which Chrome treats specially.
-        `--host-resolver-rules=MAP echo.larva.test 127.0.0.1`,
-        `https://echo.larva.test:${port}/`,
-      ],
-      { stdio: 'ignore' },
-    ),
-  );
+  const dir = mkdtempSync(join(tmpdir(), 'larva-h2-'));
+  const raw = await capture(chromeAt, dir);
   const { frames: fs } = frames(raw);
   console.log(`chrome: ${akamai(fs)}`);
   for (const f of fs) {
@@ -159,8 +207,13 @@ if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
       `  type=${f.type} flags=0x${f.flags.toString(16)} stream=${f.stream} ${f.payload.length}B`,
     );
   }
+  const alps = await captureAlps(dir);
+  console.log(`chrome ALPS (h2): ${alps}`);
   if (args.record) {
     writeFileSync(OUT, raw.toString('hex') + '\n');
     console.log(`wrote ${OUT.slice(ROOT.length + 1)}`);
+    // record-alps prints an empty value as `-`; the file holds the hex, empty for none.
+    writeFileSync(OUT_ALPS, (alps === '-' ? '' : alps) + '\n');
+    console.log(`wrote ${OUT_ALPS.slice(ROOT.length + 1)}`);
   }
 }

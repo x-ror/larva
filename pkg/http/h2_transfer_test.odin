@@ -73,6 +73,8 @@ foreign boringssl_server {
 	SSL_CTX_use_PrivateKey_file :: proc(ctx: openssl.SSL_CTX, file: cstring, type: c.int) -> c.int ---
 	SSL_CTX_set_alpn_select_cb :: proc(ctx: openssl.SSL_CTX, cb: Alpn_Select_Proc, arg: rawptr) ---
 	SSL_accept :: proc(ssl: openssl.SSL) -> c.int ---
+	SSL_has_application_settings :: proc(ssl: openssl.SSL) -> c.int ---
+	SSL_get0_peer_application_settings :: proc(ssl: openssl.SSL, out_data: ^[^]u8, out_len: ^c.size_t) ---
 }
 
 @(private = "file")
@@ -97,6 +99,11 @@ H2_Server :: struct {
 	ctx:      openssl.SSL_CTX,
 	// The ALPN protocol the server selects when the client offers it.
 	alpn:     string,
+	// ALPS as the last h2 connection negotiated it: whether the client took it, and
+	// the value it sent (the server offers ALPS for h2, with an empty value of its own).
+	alps:     bool,
+	alps_hex: [256]byte,
+	alps_len: int,
 }
 
 // One HTTP/2 connection's server state; one request stream at a time is all the client
@@ -208,6 +215,11 @@ select_alpn :: proc "c" (
 		if string(list[i + 1:i + 1 + n]) == s.alpn {
 			out^ = raw_data(list[i + 1:])
 			out_len^ = u8(n)
+
+			if s.alpn == "h2" {
+				openssl.SSL_add_application_settings(ssl, raw_data(list[i + 1:]), 2, nil, 0)
+			}
+
 			return SSL_TLSEXT_ERR_OK
 		}
 
@@ -258,6 +270,19 @@ serve_conn :: proc(s: ^H2_Server, client: net.TCP_Socket) {
 	}
 
 	buf: [16 * 1024]byte
+	s.alps = SSL_has_application_settings(ssl) == 1
+
+	if s.alps {
+		data: [^]u8
+		n: c.size_t
+		SSL_get0_peer_application_settings(ssl, &data, &n)
+		sb := strings.builder_from_bytes(s.alps_hex[:])
+		for b in data[:min(int(n), len(s.alps_hex) / 2)] {
+			fmt.sbprintf(&sb, "%02x", b)
+		}
+
+		s.alps_len = strings.builder_len(sb)
+	}
 
 	if openssl.tls_alpn_selected(ssl) != "h2" {
 		// HTTP/1.1: read the head, answer, close.
@@ -491,6 +516,26 @@ h2_fetch_follows_a_redirect_with_its_cookie :: proc(t: ^testing.T) {
 		DEFAULT_USER_AGENT,
 	)
 	testing.expect_value(t, string(resp.body[:]), want)
+}
+
+// ALPS, which only a server that negotiates it sees: Larva takes it for h2 and sends
+// Chrome's recorded value (tests/h2/chrome-158-linux.alps.hex, scripts/record-alps).
+@(test)
+h2_alps_sends_chromes_value :: proc(t: ^testing.T) {
+	CHROME_158_ALPS_HEX :: #load("../../tests/h2/chrome-158-linux.alps.hex", string)
+
+	s, ok := h2_server_start(t)
+	defer h2_server_stop(s)
+
+	if !ok {
+		return
+	}
+
+	resp, _ := run_fetch({url = fmt.tprintf("https://127.0.0.1:%d/headers", s.port)})
+	defer response_destroy(&resp)
+	testing.expect_value(t, resp.error, Error.None)
+	testing.expect(t, s.alps, "ALPS was not negotiated")
+	testing.expect_value(t, string(s.alps_hex[:s.alps_len]), strings.trim_space(CHROME_158_ALPS_HEX))
 }
 
 // A POST body larger than the server's initial window goes out whole, as the server's
