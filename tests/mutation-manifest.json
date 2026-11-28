@@ -4536,8 +4536,8 @@
       "name": "serve_runs_the_custom_script dies when a throw in the script does not reject the job",
       "why": "An async function's throw is a rejected promise nobody holds unless the wrapper routes it to _reject; without that a throwing script never settles and the caller sees no error until the timeout.",
       "source": "pkg/runtime/page_crawl.odin",
-      "find": "      body(_resolve, _reject, _delay).catch(_reject);",
-      "replace": "      body(_resolve, _reject, _delay);",
+      "find": "      body(_resolve, _reject, _delay, _scrollBottom).catch(_reject);",
+      "replace": "      body(_resolve, _reject, _delay, _scrollBottom);",
       "gate": "odin:cmd/lava:main.serve_runs_the_custom_script",
       "expect_detail": [
         "want script_error with \"TypeError: thrown\"",
