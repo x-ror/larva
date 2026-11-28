@@ -143,6 +143,7 @@ Transfer :: struct {
 	has_init:    bool,
 	site_floor:  Site,
 	tainted:     bool,
+	user:        bool,
 }
 
 // transfer_start takes ownership of `url`. The work starts on the next loop turn, so
@@ -183,6 +184,7 @@ transfer_start :: proc(
 	if req.initiator != "" {
 		if init, err := parse_url(req.initiator); err == .None {
 			t.initiator, t.init_url, t.has_init = strings.clone(req.initiator), init, true
+			t.user = req.user_activation
 		}
 	}
 
@@ -243,6 +245,7 @@ request_context :: proc(t: ^Transfer) -> Request_Context {
 			has_init = t.has_init,
 			site_floor = t.site_floor,
 			tainted = t.tainted,
+			user = t.user,
 		},
 		t.url,
 	)

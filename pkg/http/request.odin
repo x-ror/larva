@@ -85,6 +85,8 @@ Request_Context :: struct {
 	site:        Site,
 	// A document made the request; false for a navigation the user started.
 	initiated:   bool,
+	// The document's navigation had user activation (Request.user_activation).
+	user:        bool,
 	// "" sends none.
 	referer:     string,
 	origin:      string,
@@ -106,6 +108,7 @@ Hop_Inputs :: struct {
 	// The Fetch standard's tainted origin flag: a redirect went from one origin to
 	// another while the request was already cross-origin, so Origin is sent as "null".
 	tainted:     bool,
+	user:        bool,
 }
 
 // hop_context answers Request_Context for one hop of a request to `url`: Sec-Fetch-Site
@@ -128,6 +131,7 @@ hop_context :: proc(hop: Hop_Inputs, url: Url) -> (rc: Request_Context) {
 	}
 
 	rc.initiated = true
+	rc.user = hop.user
 	rc.site = max(hop.site_floor, request_site(hop.init_url, url))
 	rc.referer = request_referer(hop.initiator, hop.init_url, url)
 	cross := !same_origin(hop.init_url, url)
@@ -337,9 +341,11 @@ request_fields :: proc(
 		case .Sec_Fetch_Mode:
 			value = MODE_NAMES[rc.mode] if trustworthy else ""
 		case .Sec_Fetch_User:
-			// A navigation the user started: the spec's user activation. One a document
-			// started (a crawler following a link) has none.
-			value = "?1" if trustworthy && rc.mode == .Navigate && !rc.initiated else ""
+			// A navigation the user started, or one a document started with user
+			// activation (a trusted click): the spec's "user-activated" flag. A script's
+			// location.href or form.submit() has none (tests/headers/: nav-location,
+			// nav-form-* without the field, nav-click with it).
+			value = "?1" if trustworthy && rc.mode == .Navigate && (!rc.initiated || rc.user) else ""
 		case .Sec_Fetch_Dest:
 			value = DEST_NAMES[rc.destination] if trustworthy else ""
 		case .Referer:

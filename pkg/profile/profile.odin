@@ -386,9 +386,11 @@ CHROME_158_LINUX := Client_Profile {
 		headers_priority = {weight = 256, exclusive = true, depends_on = 0},
 	},
 	// Chrome 158's request fields, from tests/headers/chrome-158-linux.{h2,h1}.json (the
-	// same Chrome for Testing build, https at a non-localhost name). Where a slot sits
-	// that no recorded request exercised — Content-Length and Caller for a navigation or a
-	// script, Cookie for a navigation — it follows the fetch() order.
+	// same Chrome for Testing build, https at a non-localhost name). A navigation's
+	// Content-Length, Caller (Cache-Control), Content-Type and Origin slots are a form
+	// POST's (nav-form-post), its Cookie a document-started navigation's. Where a slot
+	// sits that no recorded request exercised — Content-Length and Caller for a script —
+	// it follows the fetch() order.
 	headers = {
 		.Document = {
 			order = {
@@ -398,9 +400,10 @@ CHROME_158_LINUX := Client_Profile {
 				.Sec_CH_UA_Mobile,
 				.Sec_CH_UA_Platform,
 				.Upgrade_Insecure_Requests,
+				.Caller_Content_Type,
 				.User_Agent,
-				.Accept,
 				.Origin,
+				.Accept,
 				.Sec_Fetch_Site,
 				.Sec_Fetch_Mode,
 				.Sec_Fetch_User,

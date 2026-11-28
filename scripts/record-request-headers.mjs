@@ -10,6 +10,15 @@
 //
 //   node scripts/record-request-headers.mjs [--record] [--chrome=google-chrome]
 //
+// After the page's own requests it navigates (#13), so the navigations a page starts are
+// recorded beside the one the user typed: `location.href` to the same origin
+// (nav-location), a form's submit() as a urlencoded POST (nav-form-post) and as a GET
+// (nav-form-get, its query stripped from the name), `location.href` to another site
+// (nav-cross-site), and a link followed by a trusted click (nav-click): the recorder
+// presses the mouse over a link that covers the viewport through the DevTools protocol
+// (--remote-debugging-pipe), as Puppeteer's page.click does — the only way to get user
+// activation, which a script's a.click() does not have.
+//
 // Two protocols, one run each: `h2` (ALPN h2, what Chrome uses against any modern
 // origin) and `h1` (ALPN http/1.1 over the same TLS, what it falls back to). Both are
 // https at a public-looking name, not localhost: Sec-Fetch-* and the client hints go
@@ -69,10 +78,30 @@ const PAGE_JS = `
     }),
   ];
   for (const s of steps) { try { await s(); } catch (e) {} }
-  fetch('/done');
+  location.href = '/nav-location';
 })();
 `;
 const PAGE = `<!doctype html><title>headers</title><script src="/script.js"></script><script>${PAGE_JS}</script>`;
+
+// The navigation chain after PAGE, by path: each document starts the next navigation.
+// A form's submit() fires no submit event and has no user activation, as location does.
+const autoSubmit = (method, action) =>
+  `<!doctype html><form method="${method}" action="${action}"><input name="q" value="a b"></form>` +
+  '<script>document.forms[0].submit()</script>';
+const NAV_PAGES = {
+  '/nav-location': autoSubmit('post', '/nav-form-post'),
+  '/nav-form-post': autoSubmit('get', '/nav-form-get'),
+  '/nav-form-get':
+    "<!doctype html><script>location.href = location.origin.replace('a.larva.test', 'c.other.test')" +
+    " + '/nav-cross-site'</script>",
+  '/nav-cross-site':
+    "<!doctype html><script>location.href = location.origin.replace('c.other.test', 'a.larva.test')" +
+    " + '/nav-click-page'</script>",
+  // CLICK_PAGE is clicked by the recorder (clickAt) once it has been served.
+  '/nav-click-page':
+    '<!doctype html><style>a{position:fixed;inset:0;display:block}</style><a href="/nav-click">go</a>',
+  '/nav-click': "<!doctype html><script>fetch('/done')</script>",
+};
 
 function makeCert(dir) {
   const key = join(dir, 'key.pem');
@@ -109,7 +138,9 @@ function respond(path, origin, send) {
   const cors = origin
     ? { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' }
     : {};
-  if (path === '/') {
+  if (NAV_PAGES[path] !== undefined) {
+    send(200, { 'content-type': 'text/html' }, NAV_PAGES[path]);
+  } else if (path === '/') {
     // A cookie for every later request, to record where Chrome puts it.
     send(200, { 'content-type': 'text/html', 'set-cookie': 'k=v; Path=/' }, PAGE);
   } else if (path === '/script.js') {
@@ -127,6 +158,7 @@ function run(protocol, dir) {
     let port;
     const record = (method, path, raw) => {
       const name = path === '/' ? 'navigation' : path.slice(1).replace(/\.js$/, '');
+      if (name === 'nav-click-page') setTimeout(() => clickAt(child, 20, 20), 500);
       // A preflight is not the request; favicon is not the page's.
       if (method === 'OPTIONS' || name === 'favicon.ico') return;
       seen[name] = pairs(raw, port);
@@ -140,7 +172,7 @@ function run(protocol, dir) {
     if (protocol === 'h2') {
       server = createSecureServer({ key, cert, allowHTTP1: false });
       server.on('stream', (stream, headers, _flags, raw) => {
-        const path = headers[':path'];
+        const path = headers[':path'].split('?')[0];
         record(headers[':method'], path, raw);
         const pre = headers[':method'] === 'OPTIONS';
         respond(pre ? '/preflight' : path, headers.origin, (status, h, body) => {
@@ -157,9 +189,10 @@ function run(protocol, dir) {
       server.on('sessionError', () => {});
     } else {
       server = createHttpsServer({ key, cert, ALPNProtocols: ['http/1.1'] }, (req, res) => {
-        record(req.method, req.url, req.rawHeaders);
+        const path = req.url.split('?')[0];
+        record(req.method, path, req.rawHeaders);
         const pre = req.method === 'OPTIONS';
-        respond(pre ? '/preflight' : req.url, req.headers.origin, (status, h, body) => {
+        respond(pre ? '/preflight' : path, req.headers.origin, (status, h, body) => {
           if (pre) {
             h['access-control-allow-headers'] = req.headers['access-control-request-headers'] ?? '';
             h['access-control-allow-methods'] = 'GET, POST';
@@ -181,10 +214,11 @@ function run(protocol, dir) {
           '--no-proxy-server',
           '--ignore-certificate-errors',
           '--user-data-dir=' + join(dir, `profile-${protocol}`),
+          '--remote-debugging-pipe',
           '--host-resolver-rules=MAP a.larva.test 127.0.0.1, MAP b.larva.test 127.0.0.1, MAP c.other.test 127.0.0.1',
           `https://a.larva.test:${port}/`,
         ],
-        { stdio: 'ignore' },
+        { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
       );
       child.on('error', reject);
     });
@@ -194,6 +228,46 @@ function run(protocol, dir) {
       reject(new Error(`${protocol}: no /done within 60 s; saw ${Object.keys(seen).join(', ')}`));
     }, 60_000).unref();
   });
+}
+
+// clickAt presses and releases the left button at (x, y) of the page over the DevTools
+// pipe (fd 3 in, fd 4 out, NUL-terminated JSON): a trusted click with user activation.
+function clickAt(child, x, y) {
+  const toChrome = child.stdio[3];
+  const fromChrome = child.stdio[4];
+  let id = 0;
+  let buf = '';
+  const waiting = new Map();
+  const send = (method, params, sessionId) =>
+    new Promise((resolve) => {
+      id++;
+      waiting.set(id, resolve);
+      toChrome.write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+    });
+  fromChrome.on('data', (chunk) => {
+    buf += chunk;
+    let at;
+    while ((at = buf.indexOf('\0')) >= 0) {
+      const msg = JSON.parse(buf.slice(0, at));
+      buf = buf.slice(at + 1);
+      waiting.get(msg.id)?.(msg.result);
+    }
+  });
+  return (async () => {
+    const { targetInfos } = await send('Target.getTargets', {});
+    const page = targetInfos.find((t) => t.type === 'page');
+    const { sessionId } = await send('Target.attachToTarget', {
+      targetId: page.targetId,
+      flatten: true,
+    });
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send(
+        'Input.dispatchMouseEvent',
+        { type, x, y, button: 'left', clickCount: 1 },
+        sessionId,
+      );
+    }
+  })();
 }
 
 // format writes one header pair per line, so a re-recording diffs by field.

@@ -82,6 +82,10 @@ Request :: struct {
 	// Must be an http(s) URL parse_url takes when set; anything else is treated as "".
 	initiator:      string,
 	redirect:       Redirect_Mode,
+	// A navigation a document started with user activation (a trusted click on a link
+	// or a submit button): Sec-Fetch-User ?1, as a navigation the user typed sends. Only
+	// meaningful with an initiator; a script's navigation has none.
+	user_activation: bool,
 }
 
 // Handle names a transfer fetch started, for cancel. It is valid until on_done runs.

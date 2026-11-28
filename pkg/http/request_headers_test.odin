@@ -37,6 +37,10 @@ Header_Case :: struct {
 	destination: profile.Destination,
 	mode:        Mode,
 	initiated:   bool,
+	// The initiating document's URL when it is not PAGE (the navigation chain), and
+	// whether its navigation had user activation (Request.user_activation).
+	initiator:   string,
+	user:        bool,
 	caller:      []Header,
 	body:        string,
 	jar_cookie:  string,
@@ -136,6 +140,71 @@ CASES := [?]Header_Case {
 		initiated = true,
 		caller = {{"cookie", "k=v"}},
 	},
+	// The navigations a document starts (#13), as lava serve follows them: the jar's
+	// cookie, the initiator its document's URL, a form POST with the Content-Type and
+	// Cache-Control serve's navigation hop adds.
+	{
+		name = "nav-location",
+		host = "a.larva.test",
+		path = "/nav-location",
+		destination = .Document,
+		mode = .Navigate,
+		initiated = true,
+		jar_cookie = "k=v",
+	},
+	{
+		name = "nav-form-post",
+		method = "POST",
+		host = "a.larva.test",
+		path = "/nav-form-post",
+		destination = .Document,
+		mode = .Navigate,
+		initiated = true,
+		initiator = "https://a.larva.test:8443/nav-location",
+		caller = {{"Cache-Control", "max-age=0"}, {"Content-Type", "application/x-www-form-urlencoded"}},
+		body = "q=a+b",
+		jar_cookie = "k=v",
+	},
+	{
+		name = "nav-form-get",
+		host = "a.larva.test",
+		path = "/nav-form-get?q=a+b",
+		destination = .Document,
+		mode = .Navigate,
+		initiated = true,
+		initiator = "https://a.larva.test:8443/nav-form-post",
+		jar_cookie = "k=v",
+	},
+	{
+		name = "nav-cross-site",
+		host = "c.other.test",
+		path = "/nav-cross-site",
+		destination = .Document,
+		mode = .Navigate,
+		initiated = true,
+		initiator = "https://a.larva.test:8443/nav-form-get?q=a+b",
+	},
+	{
+		name = "nav-click-page",
+		host = "a.larva.test",
+		path = "/nav-click-page",
+		destination = .Document,
+		mode = .Navigate,
+		initiated = true,
+		initiator = "https://c.other.test:8443/nav-cross-site",
+		jar_cookie = "k=v",
+	},
+	{
+		name = "nav-click",
+		host = "a.larva.test",
+		path = "/nav-click",
+		destination = .Document,
+		mode = .Navigate,
+		initiated = true,
+		initiator = "https://a.larva.test:8443/nav-click-page",
+		user = true,
+		jar_cookie = "k=v",
+	},
 }
 
 // Every recorded request's fields, names and order and values, over HTTP/2 (pseudo-fields
@@ -180,16 +249,18 @@ request_headers_match_chrome_158 :: proc(t: ^testing.T) {
 larva_fields :: proc(c: ^Header_Case, h2: bool) -> [][2]string {
 	url_text := fmt.tprintf("https://%s:8443%s", c.host, c.path)
 	url, _ := parse_url(url_text, context.temp_allocator)
-	init, _ := parse_url(PAGE, context.temp_allocator)
+	initiator := c.initiator if c.initiator != "" else PAGE
+	init, _ := parse_url(initiator, context.temp_allocator)
 	method := c.method if c.method != "" else "GET"
 	rc := hop_context(
 		{
 			destination = c.destination,
 			mode = c.mode,
 			method = method,
-			initiator = PAGE if c.initiated else "",
+			initiator = initiator if c.initiated else "",
 			init_url = init,
 			has_init = c.initiated,
+			user = c.user,
 		},
 		url,
 	)
