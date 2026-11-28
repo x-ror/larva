@@ -13,7 +13,10 @@
 //      process exits 0 once it has been;
 //   3. SIGINT on an idle server exits 0 as well;
 //   4. a session carries a cookie set on one request to the next — on its document and
-//      on its `<script src>` requests — and the captured cookies header lists it.
+//      on its `<script src>` requests — and the captured cookies header lists it;
+//   5. an `actions` list clicks a counter (CSS and XPath), fills an input echoed on
+//      change and waits for an element the click inserts late, with each action's
+//      result in X-Larva-Actions.
 //
 // Binds 127.0.0.1 ports, so it is not in `make test`. Needs bin/lava and node, not Chrome.
 
@@ -37,6 +40,14 @@ const PAGES = {
     'addEventListener("load", () => fetch("/data").then((r) => r.text()).then((t) => {' +
     'document.getElementById("out").textContent = t; }));</script></body>',
   '/data': 'fetched',
+  // The actions DSL's page: a click increments #n and inserts #late 50 ms later; the
+  // input's change echoes its value.
+  '/counter':
+    '<!doctype html><body><button id="b">+</button><p id="n">0</p><input id="q"><p id="e"></p><script>' +
+    'let n = 0; const $ = (id) => document.getElementById(id);' +
+    '$("b").addEventListener("click", () => { $("n").textContent = String(++n); setTimeout(() => {' +
+    'if (!$("late")) { const d = document.createElement("p"); d.id = "late"; document.body.appendChild(d); } }, 50); });' +
+    '$("q").addEventListener("change", () => { $("e").textContent = $("q").value; });</script></body>',
   // A script inserted at load, under a perpetual timer: only its fetch holds a
   // network-idle wait, and /late.js answers after the quiet window would have closed.
   '/late':
@@ -144,6 +155,29 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
       late.status === 200 && late.body.includes('<p id="out">late js ran</p>'),
       'wait=networkidle waits for a script fetch longer than its quiet window',
       `${late.status} ${late.headers['x-larva-error'] ?? ''} ${late.body}`,
+    );
+    const actions = [
+      { type: 'click', selector: '#b' },
+      { type: 'click', selector: 'xpath=//button[@id="b"]' },
+      { type: 'fill', selector: '#q', text: 'hi' },
+      { type: 'waitFor', selector: '#late', timeout: 2000 },
+      { type: 'eval', script: 'return document.getElementById("n").textContent' },
+    ];
+    const acted = await render(
+      lava.port,
+      '/counter',
+      `&actions=${encodeURIComponent(JSON.stringify(actions))}`,
+    );
+    check(
+      acted.status === 200 &&
+        acted.body.includes('<p id="n">2</p>') &&
+        acted.body.includes('<p id="e">hi</p>') &&
+        acted.body.includes('<p id="late">') &&
+        acted.headers['x-larva-actions'] ===
+          '[{"type":"click","ok":true},{"type":"click","ok":true},{"type":"fill","ok":true},' +
+            '{"type":"waitFor","ok":true},{"type":"eval","ok":true,"value":"2"}]',
+      'actions click, fill and wait for a late element, each result in the header',
+      `${acted.status} ${acted.headers['x-larva-error'] ?? ''} ${acted.headers['x-larva-actions'] ?? ''} ${acted.body}`,
     );
     const before = served;
     const inflight = render(lava.port, '/slow');
