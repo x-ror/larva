@@ -315,23 +315,29 @@ core has fake geometry. Sensor-script and captcha sites stay on Chrome either wa
 Status as of 2026-11-28. The issues are the source of truth; this column is updated
 in the PR that changes a stage's state.
 
-What stands between today's tree and real crawler traffic, in order (from the issue
-status updates of 2026-11-28; each item links the issue that owns it):
+What stands between today's tree and real crawler traffic, in order (status of
+2026-11-28, after #161–#169 landed; each item links the issue that owns it):
 
-1. **Network-fetched subresources:** classic `<script src>` is fetched over the
-   network for a page with an http(s) URL (#13); stylesheets, images and iframes are
-   not fetched, and `<base href>` does not move a script's URL yet.
-2. **Network-idle wait** across XHR and `fetch` for SPA pages (#13, #15).
-3. **Sessions:** a cookie jar, connection pool and proxy tunnels shared across a
-   session's requests; today each page owns its own jar (#9, #3).
-4. **Module scripts** (`type=module`, `import()`): the JSC C API has no module loader
-   (#13).
-5. **The real-URL oracle corpus** (#2), which says which domains already render as
-   Chrome does.
-6. **Wire fingerprint:** BoringSSL ClientHello and HTTP/2 SETTINGS from the client
-   profile (#6, #7, #8).
-7. **CDP** (#16), if the caller drives browsers through Puppeteer or Playwright rather
+1. **Interaction actions** (`click`, `type`, `select`, `scroll`, `waitFor`, `eval`)
+   in the `lava serve` request (#15). In progress; XPath (#11) is in.
+2. **Inline event handlers and error reporting:** `onclick=` content attributes, the
+   `onX` IDL attributes, `window.onerror` and `unhandledrejection` (#12). In progress.
+3. **HTTP/2** with Chrome's SETTINGS, WINDOW_UPDATE and pseudo-header order, and
+   `h2` + ALPS in the ClientHello so JA4 equals Chrome's (#7, #8). In progress; the
+   BoringSSL ClientHello itself is in (#6).
+4. **The real-URL oracle corpus** (#2), which says which domains already render as
+   Chrome does. Blocked on a sample of real crawler URLs.
+5. **Navigation inside a page** (link clicks, form submits, `location.assign`) and
+   the subresources still not fetched: stylesheets, images, iframes (#13, #11).
+6. **CDP** (#16), if the caller drives browsers through Puppeteer or Playwright rather
    than the HTTP contract of #15.
+
+Landed since the previous status: classic `<script src>` and module graphs fetched
+over the network with the session's jar and proxy (#162, #164); the network-idle wait
+across `fetch`, XHR and script fetches (#161); sessions with seeded and captured
+cookies and per-request proxies (#165); observers, fake geometry, scrolling and
+`matchMedia` (#166); XPath and `document.evaluate` (#168); BoringSSL with a Chrome 158
+ClientHello (#169).
 
 Per-page start-up cost is tracked separately (#119).
 
@@ -423,8 +429,15 @@ the listener closes, admitted requests are answered. Pinned by `cmd/lava/serve_t
 and `make test-serve`. `wait=networkidle` (`networkidle0`) and `networkidle2` (#13) wait,
 after `load`, until at most 0 or 2 `fetch`/XHR/`<script src>` requests have been in flight for `idle_ms`
 (default 500), timers running or not; a page that never goes quiet ends in
-`kill_timeout`. Not there yet: the actions DSL,
-the fixed body wait, cookie and network capture, proxies, identity and viewport
+`kill_timeout`. An `actions` parameter (a JSON array) runs page actions after that wait and
+before the selector wait — `click` (pointerdown, mousedown, pointerup, mouseup, click;
+untrusted events), `fill`/`type`, `select`, `scroll`, `wait`, `waitFor`, `eval` — on CSS
+or `xpath=` selectors, the page settling (and with a network-idle wait, going idle) after
+each; every action's result is in `X-Larva-Actions`, the first failure ends the request
+with `action_failed`, and a click that would navigate (a link off the page, a form
+submit) is `unsupported`, since navigation is not followed
+(`pkg/runtime/page_crawl_actions.odin`). Not there yet: the rest of #15's actions
+DSL (hover, navigation, conditionals, loops, variables), the fixed body wait, cookie and network capture, proxies, identity and viewport
 parameters, gzip responses, keep-alive, a TLS listener, admission per host and capacity
 publishing, and CDP (stage 6). A served page's `src` scripts are fetched from the
 network on the worker's loop (above). Under `wait=load` its `load` is the loader's — the

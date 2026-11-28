@@ -79,3 +79,40 @@ proto detail accessor ec
 proto initCustomEvent data ecw fn name="initCustomEvent" length=1 own=[length,name] prototype=false ctor=false src="function initCustomEvent() { [native code] }"
 proto constructor data -cw fn name="CustomEvent" length=1 own=[length,name,prototype] prototype=true ctor=true src="function CustomEvent() { [native code] }"
 proto [Symbol(Symbol.toStringTag)] data -c- string "CustomEvent"
+== ErrorEvent
+global ErrorEvent data -cw fn name="ErrorEvent" length=1 own=[length,name,prototype] prototype=true ctor=true src="function ErrorEvent() { [native code] }"
+[[Prototype]] function Event
+call: TypeError: Failed to construct 'ErrorEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+static prototype data --- object [object ErrorEvent]
+prototype [[Prototype]] Event.prototype
+proto message accessor ec
+  get name="get message" length=0 own=[length,name] prototype=false ctor=false src="function get message() { [native code] }"
+  set undefined
+proto filename accessor ec
+  get name="get filename" length=0 own=[length,name] prototype=false ctor=false src="function get filename() { [native code] }"
+  set undefined
+proto lineno accessor ec
+  get name="get lineno" length=0 own=[length,name] prototype=false ctor=false src="function get lineno() { [native code] }"
+  set undefined
+proto colno accessor ec
+  get name="get colno" length=0 own=[length,name] prototype=false ctor=false src="function get colno() { [native code] }"
+  set undefined
+proto error accessor ec
+  get name="get error" length=0 own=[length,name] prototype=false ctor=false src="function get error() { [native code] }"
+  set undefined
+proto constructor data -cw fn name="ErrorEvent" length=1 own=[length,name,prototype] prototype=true ctor=true src="function ErrorEvent() { [native code] }"
+proto [Symbol(Symbol.toStringTag)] data -c- string "ErrorEvent"
+== PromiseRejectionEvent
+global PromiseRejectionEvent data -cw fn name="PromiseRejectionEvent" length=2 own=[length,name,prototype] prototype=true ctor=true src="function PromiseRejectionEvent() { [native code] }"
+[[Prototype]] function Event
+call: TypeError: Failed to construct 'PromiseRejectionEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+static prototype data --- object [object PromiseRejectionEvent]
+prototype [[Prototype]] Event.prototype
+proto promise accessor ec
+  get name="get promise" length=0 own=[length,name] prototype=false ctor=false src="function get promise() { [native code] }"
+  set undefined
+proto reason accessor ec
+  get name="get reason" length=0 own=[length,name] prototype=false ctor=false src="function get reason() { [native code] }"
+  set undefined
+proto constructor data -cw fn name="PromiseRejectionEvent" length=2 own=[length,name,prototype] prototype=true ctor=true src="function PromiseRejectionEvent() { [native code] }"
+proto [Symbol(Symbol.toStringTag)] data -c- string "PromiseRejectionEvent"

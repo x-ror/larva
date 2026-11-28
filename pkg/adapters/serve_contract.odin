@@ -2,6 +2,7 @@ package larva_adapters
 
 import "base:runtime"
 import "core:crypto"
+import "core:encoding/json"
 import "core:net"
 import "core:strconv"
 import "core:strings"
@@ -53,20 +54,50 @@ import proxy "lava:pkg/http/proxy"
 //             credentials (pkg/http/proxy). A proxy that cannot be reached, refuses the
 //             tunnel or answers 407 fails the request with `proxy_failed`; a page's own
 //             request through a failing proxy rejects as a network error would.
+//   actions   a JSON array of page actions (#15's actions DSL, cut to an MVP), run in
+//             order after the `wait` condition and before the selector wait, the script
+//             and the capture — #15's production order. Each is an object with `type`
+//             and that type's fields, nothing else:
+//               {"type":"click","selector":S}
+//               {"type":"fill","selector":S,"text":T}   value := T
+//               {"type":"type","selector":S,"text":T}   value += T
+//               {"type":"select","selector":S,"value":V}
+//               {"type":"scroll","y":N} | {"type":"scroll","selector":S}
+//               {"type":"wait","ms":N}
+//               {"type":"waitFor","selector":S[,"timeout":N]}  default WAIT_FOR_DEFAULT_MS
+//               {"type":"eval","script":JS}  an async function body; its return value
+//                                            (JSON) is the action's `value`
+//             S is a CSS selector, or XPath after `xpath=`. After each action the page
+//             settles before the next starts: the loop runs until a tick finds nothing
+//             ready (microtasks, timers already due, I/O that completed), and with a
+//             network-idle `wait` until the network is idle by the same rule. What each
+//             action did is HEADER_ACTIONS. The first action that fails ends the list
+//             and the request: `action_failed`, or `unsupported` for a click that would
+//             navigate (a link off the page, a form's submit), which this stage cannot
+//             follow — the caller takes such a page to Chrome. See page_crawl_actions.odin
+//             for what each action dispatches. A list that is not this shape is
+//             `actions_invalid` before any navigation; a `type` not listed (#15's Hover,
+//             NavigateTo, IfElementExists…) is `unsupported`.
 //
 // Any other parameter is refused with `unsupported` (501): a feature this stage does not
-// have (screenshot, actions…) must make the caller fall back to Chrome, not quietly
-// return a page without it (#15: "a distinct error code").
+// have (screenshot…) must make the caller fall back to Chrome, not quietly return a page
+// without it (#15: "a distinct error code").
 //
-// A success is 200 with the body and HEADER_FINAL_URL, HEADER_STATUS, HEADER_COOKIES and
-// Server-Timing. A failure is the status ERROR_STATUS gives, HEADER_ERROR naming the
-// code, the same metadata headers where they are known, and a one-line text/plain
-// message.
+// A success is 200 with the body and HEADER_FINAL_URL, HEADER_STATUS, HEADER_COOKIES,
+// HEADER_ACTIONS (with `actions`) and Server-Timing. A failure is the status
+// ERROR_STATUS gives, HEADER_ERROR naming the code, the same metadata headers where they
+// are known, and a one-line text/plain message.
+//
+// HEADER_ACTIONS is a JSON array with one entry per action that ran, in order:
+// `{"type":…,"ok":true}` (eval adds `"value":…`), or `{"type":…,"ok":false,"error":…}`
+// for the one that failed, which is the last. Non-ASCII is \u-escaped, so the value is a
+// plain ASCII header.
 //
 // HEADER_COOKIES is every cookie in the request's jar once the request ended — the whole
 // session's for a session, HttpOnly ones included, since the capture API sees what the
 // HTTP stack sees (#9) — as cookie.write_json's JSON array (Puppeteer's cookie shape).
 
+HEADER_ACTIONS :: "X-Larva-Actions"
 HEADER_COOKIES :: "X-Larva-Cookies"
 HEADER_ERROR :: "X-Larva-Error"
 HEADER_FINAL_URL :: "X-Larva-Final-Url"
@@ -108,6 +139,11 @@ Error_Code :: enum {
 	Page_Killed,
 	// The document could not be captured (serialized).
 	Capture_Failed,
+	// An action failed: no element matched, a waitFor timed out, an eval threw.
+	// HEADER_ACTIONS says which.
+	Action_Failed,
+	// `actions` is not a JSON array of well-formed actions.
+	Actions_Invalid,
 }
 
 @(rodata)
@@ -127,6 +163,8 @@ ERROR_NAME := [Error_Code]string {
 	.Selector_Not_Found = "selector_not_found",
 	.Page_Killed        = "page_killed",
 	.Capture_Failed     = "capture_failed",
+	.Action_Failed      = "action_failed",
+	.Actions_Invalid    = "actions_invalid",
 }
 
 @(rodata)
@@ -146,6 +184,8 @@ ERROR_STATUS := [Error_Code]int {
 	.Selector_Not_Found = 500,
 	.Page_Killed        = 500,
 	.Capture_Failed     = 500,
+	.Action_Failed      = 500,
+	.Actions_Invalid    = 400,
 }
 
 DEFAULT_LISTEN :: "127.0.0.1:8080"
@@ -163,6 +203,9 @@ DEFAULT_MAX_SESSIONS :: 1024
 MAX_SESSION_ID_BYTES :: 128
 // Puppeteer's networkidle0/networkidle2 window.
 DEFAULT_IDLE_MS :: 500
+// A list longer than this is actions_invalid: a bound on the page work one request asks
+// for, well past any real flow.
+MAX_ACTIONS :: 100
 
 // Server_Config is what `lava serve` starts a server with. Zero fields take the
 // defaults above (server_init fills them).
@@ -198,6 +241,8 @@ Render_Request :: struct {
 	// "" for none.
 	session:       string,
 	cookies:       string,
+	// The `actions` JSON as given, validated; "" for none.
+	actions:       string,
 	// The zero value for none.
 	proxy:         proxy.Proxy,
 	// A network-idle wait: idle_ms > 0, at most idle_inflight requests in flight.
@@ -213,6 +258,7 @@ render_request_destroy :: proc(r: ^Render_Request) {
 	delete(r.script, r.allocator)
 	delete(r.session, r.allocator)
 	delete(r.cookies, r.allocator)
+	delete(r.actions, r.allocator)
 	proxy.destroy(&r.proxy, r.allocator)
 	r^ = {}
 }
@@ -271,7 +317,7 @@ parse_render_query :: proc(
 			return req,
 				.Unsupported,
 				"unsupported parameter (this stage serves url, wait, idle_ms, selector, script, result, timeout, " +
-				"session, cookies, proxy)"
+				"session, cookies, proxy, actions)"
 		}
 
 		if param in seen {
@@ -324,6 +370,12 @@ parse_render_query :: proc(
 			}
 
 			idle_ms = ms
+		case .Actions:
+			if code, message := actions_validate(value, cfg); code != .None {
+				return req, code, message
+			}
+
+			req.actions = strings.clone(value, allocator)
 		}
 	}
 
@@ -384,6 +436,7 @@ Param :: enum {
 	Cookies,
 	Proxy,
 	Idle_Ms,
+	Actions,
 }
 
 @(private = "file")
@@ -411,9 +464,126 @@ param_from_name :: proc(name: string) -> (Param, bool) {
 		return .Proxy, true
 	case "idle_ms":
 		return .Idle_Ms, true
+	case "actions":
+		return .Actions, true
 	}
 
 	return {}, false
+}
+
+// actions_validate checks an `actions` value against the shape the contract lists, so a
+// malformed list is refused before the navigation it would otherwise waste. The page
+// runs the same text through JSON.parse; core:encoding/json's strict JSON spec accepts no
+// more than that does, so what passes here parses there.
+//
+// Returns:
+//   .None; .Unsupported for an action type the contract does not list; otherwise
+//   .Actions_Invalid. The message is static.
+@(private = "file")
+actions_validate :: proc(text: string, cfg: Server_Config) -> (code: Error_Code, message: string) {
+	// Scratch: nothing parsed here outlives the call (the caller clones `text`).
+	value, err := json.parse_string(text, .JSON, allocator = context.temp_allocator)
+
+	if err != nil {
+		return .Actions_Invalid, "actions is not valid JSON"
+	}
+
+	list, is_list := value.(json.Array)
+
+	if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {
+		return .Actions_Invalid, "actions must be a JSON array of 1-100 actions"
+	}
+
+	for item in list {
+		action, is_object := item.(json.Object)
+
+		if !is_object {
+			return .Actions_Invalid, "an action must be a JSON object"
+		}
+
+		kind, has_kind := action["type"].(json.String)
+
+		if !has_kind {
+			return .Actions_Invalid, "an action needs a string type"
+		}
+
+		// Which fields each type takes; `type` aside, nothing else is accepted, so a
+		// misspelt field is refused rather than ignored.
+		required, optional: []string
+		switch kind {
+		case "click":
+			required = {"selector"}
+		case "fill", "type":
+			required = {"selector", "text"}
+		case "select":
+			required = {"selector", "value"}
+		case "scroll":
+			// Exactly one of the two, checked below.
+			optional = {"y", "selector"}
+		case "wait":
+			required = {"ms"}
+		case "waitFor":
+			required = {"selector"}
+			optional = {"timeout"}
+		case "eval":
+			required = {"script"}
+		case:
+			return .Unsupported,
+				"unsupported action type (this stage runs click, fill, type, select, scroll, wait, waitFor, eval)"
+		}
+
+		for name in required {
+			if name not_in action {
+				return .Actions_Invalid, "an action is missing a field its type needs"
+			}
+		}
+
+		for name, field in action {
+			if name == "type" {
+				continue
+			}
+
+			known := false
+			for want in required {
+				known ||= want == name
+			}
+			for want in optional {
+				known ||= want == name
+			}
+
+			if !known {
+				return .Actions_Invalid, "an action has a field its type does not take"
+			}
+
+			switch name {
+			case "selector", "text", "value", "script":
+				s, is_string := field.(json.String)
+
+				if !is_string || (name == "selector" && s == "") {
+					return .Actions_Invalid, "an action's selector, text, value or script must be a string"
+				}
+			case "ms", "y", "timeout":
+				// Bounded before the integer check, so the conversion cannot overflow.
+				n, is_number := field.(json.Float)
+
+				if !is_number ||
+				   n < 0 ||
+				   (name != "y" && n > f64(cfg.max_timeout_ms)) ||
+				   n > 1e9 ||
+				   n != f64(i64(n)) {
+					return .Actions_Invalid,
+						"an action's ms, y or timeout must be a whole, non-negative number (ms and timeout within " +
+						"the server's maximum)"
+				}
+			}
+		}
+
+		if kind == "scroll" && ("y" in action) == ("selector" in action) {
+			return .Actions_Invalid, "a scroll action takes either y or selector"
+		}
+	}
+
+	return .None, ""
 }
 
 @(private = "file")

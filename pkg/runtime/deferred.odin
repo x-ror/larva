@@ -74,7 +74,61 @@ make_deferred_bindings :: proc(ctx: jsc.JSContextRef) -> jsc.JSObjectRef {
 	bindings := jsc.JSObjectMake(ctx, nil, nil)
 	bind(ctx, bindings, "enqueue", deferred_enqueue_cb)
 	bind(ctx, bindings, "installFinalizationRegistry", deferred_install_registry_cb)
+	bind(ctx, bindings, "setReporters", deferred_set_reporters_cb)
+	bind(ctx, bindings, "printUncaught", deferred_print_uncaught_cb)
 	return bindings
+}
+
+// setReporters(onError, onRejection): internal/error_event's reporters, through
+// deferred.js, once per page and before page code — what report_uncaught and
+// unhandled_rejection_cb fire the window's `error` and `unhandledrejection` with. Each is
+// protected here and unprotected once, by destroy_runtime_state. A second call, or a
+// non-function, changes nothing.
+deferred_set_reporters_cb :: proc "c" (
+	ctx: jsc.JSContextRef,
+	function: jsc.JSObjectRef,
+	this_object: jsc.JSObjectRef,
+	argument_count: c.size_t,
+	arguments: [^]jsc.JSValueRef,
+	exception: ^jsc.JSValueRef,
+) -> jsc.JSValueRef {
+	context = runtime.default_context()
+	state := get_state_from_ctx(ctx)
+
+	if state == nil || state.error_reporter != nil || argument_count < 2 {
+		return jsc.JSValueMakeUndefined(ctx)
+	}
+
+	if !is_function(ctx, arguments[0]) || !is_function(ctx, arguments[1]) {
+		return jsc.JSValueMakeUndefined(ctx)
+	}
+
+	jsc.JSValueProtect(ctx, arguments[0])
+	jsc.JSValueProtect(ctx, arguments[1])
+	state.error_reporter = arguments[0]
+	state.rejection_reporter = arguments[1]
+	return jsc.JSValueMakeUndefined(ctx)
+}
+
+// printUncaught(error): the page's uncaught error for a JS-reported exception no `error`
+// handler canceled (deferred.js reportException) — printed and counted as report_uncaught
+// does, without dispatching again.
+deferred_print_uncaught_cb :: proc "c" (
+	ctx: jsc.JSContextRef,
+	function: jsc.JSObjectRef,
+	this_object: jsc.JSObjectRef,
+	argument_count: c.size_t,
+	arguments: [^]jsc.JSValueRef,
+	exception: ^jsc.JSValueRef,
+) -> jsc.JSValueRef {
+	context = runtime.default_context()
+
+	if argument_count >= 1 && get_state_from_ctx(ctx) != nil {
+		report_uncaught_print(ctx, arguments[0])
+		mark_async_failed(ctx)
+	}
+
+	return jsc.JSValueMakeUndefined(ctx)
 }
 
 // deferred_fail_closed deletes from the page what the install could not replace —
@@ -289,8 +343,7 @@ deferred_cleanup_task :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 		return
 	}
 
-	if exc != nil {
-		report_uncaught(ctx, exc)
+	if exc != nil && !report_uncaught(ctx, exc) {
 		mark_async_failed(ctx)
 	}
 }

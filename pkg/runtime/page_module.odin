@@ -116,8 +116,9 @@ page_run_module_script :: proc(page: ^Page, source, url, name: string) -> (ok: b
 	ok = true
 
 	if exception != nil {
-		report_uncaught(ctx, exception)
-		mark_async_failed(ctx)
+		if !report_uncaught(ctx, exception) {
+			mark_async_failed(ctx)
+		}
 	} else {
 		ok = result != nil && jsc.JSValueToBoolean(ctx, result)
 	}

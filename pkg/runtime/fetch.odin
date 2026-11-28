@@ -277,8 +277,7 @@ fetch_invoke :: proc(f: ^Fetch_Request, fn: jsc.JSObjectRef, arg: jsc.JSValueRef
 	exception: jsc.JSValueRef
 	invoke_user_callback(f.ctx, fn, &arg, 1, &exception)
 
-	if exception != nil {
-		report_uncaught(f.ctx, exception)
+	if exception != nil && !report_uncaught(f.ctx, exception) {
 		mark_async_failed(f.ctx)
 	}
 }

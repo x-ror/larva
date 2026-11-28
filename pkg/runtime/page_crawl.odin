@@ -21,7 +21,7 @@ import eventloop "lava:pkg/runtime/eventloop"
 // on_done.
 //
 // The wait order is #15's production order, cut to what this stage has:
-//   load → network idle (when asked) → selector wait → custom script → capture.
+//   load → network idle (when asked) → actions → selector wait → custom script → capture.
 // `load` is the HTML loader's (page_html.odin). Without a network-idle wait it fires once
 // the loop has idled after DOMContentLoaded — the page's script fetches are on that loop,
 // so it waits for them — so a page whose loop never idles before then (a setInterval
@@ -33,8 +33,10 @@ import eventloop "lava:pkg/runtime/eventloop"
 // and fetch/XHR requests still in flight do not hold it; the wait after it is what lets
 // the page settle: it ends once no more than Crawl_Job.idle_inflight network requests
 // (page_net.odin: fetch, XMLHttpRequest and `<script src>`) have been in flight for
-// idle_ms, whatever timers keep running. The actions DSL, the fixed body wait and capture
-// of network bodies are later work (#15). Cookies are the session's (Crawl_Job.cookie_jar):
+// idle_ms, whatever timers keep running. The actions (page_crawl_actions.odin) run one at
+// a time, the page settling after each: ticked until a tick finds nothing ready to run,
+// and with a network-idle wait until the network is idle by the rule above. The fixed
+// body wait and capture of network bodies are later work (#15). Cookies are the session's (Crawl_Job.cookie_jar):
 // the adapter captures them from the jar it lent the page.
 
 // Crawl_Outcome is how the driver ended a crawl job. `.None` means it did not: the
@@ -54,6 +56,10 @@ Crawl_Outcome :: enum {
 	Script_Error,
 	// The document could not be serialized.
 	Failed,
+	// An action failed: Crawl_Job.actions_result says which, `message` why.
+	Action_Failed,
+	// An action would navigate, which this stage does not follow.
+	Action_Unsupported,
 }
 
 // Crawl_Job is one request's page: inputs the embedder sets before
@@ -62,53 +68,64 @@ Crawl_Outcome :: enum {
 // on_done has run; it reads the outputs only after on_done.
 Crawl_Job :: struct {
 	// The document, UTF-8 (html.decode_document's output).
-	document:      []byte,
+	document:       []byte,
 	// The document's URL: the page's origin (`location`) and its scripts' source name.
-	url:           string,
-	// A selector list to wait for after `load`; "" for none.
-	selector:      string,
+	url:            string,
+	// The page actions, a JSON array the embedder validated (pkg/adapters'
+	// actions_validate), run after the network-idle wait; "" for none.
+	actions:        string,
+	// A selector list to wait for after `load` and the actions; "" for none.
+	selector:       string,
 	// A custom script's body, run after the selector wait; "" for none. It runs as the
 	// body of an async function with `_resolve`, `_reject`, `_delay(ms)` and
 	// `_scrollBottom(maxScrolls, waitMs)` in scope (CRAWL_SCRIPT_HEAD), and
 	// the job waits until it calls `_resolve` or `_reject` (#15's page script contract).
-	script:        string,
+	script:         string,
 	// Capture the value given to `_resolve`, JSON-serialized, instead of the document.
-	script_result: bool,
+	script_result:  bool,
 	// Wait for network idle after `load`: no more than idle_inflight requests in
 	// flight for idle_ms (> 0) of wall time.
-	network_idle:  bool,
-	idle_ms:       int,
-	idle_inflight: int,
+	network_idle:   bool,
+	idle_ms:        int,
+	idle_inflight:  int,
 	// When the job times out, on the monotonic clock.
-	deadline:      time.Tick,
+	deadline:       time.Tick,
 	// The session's cookie jar the page's fetch(), XMLHttpRequest and document.cookie use
 	// instead of the page's own (Runtime_State.cookie_jar), or nil for the page's own.
 	// Borrowed until on_done; read and written on the worker thread while the embedder's
 	// thread may use it too, which the jar's own mutex makes safe (pkg/http/cookie).
-	cookie_jar:    ^cookie.Jar,
+	cookie_jar:     ^cookie.Jar,
 	// The proxy the page's own requests go through, the zero value for none. Its strings
 	// are borrowed until on_done.
-	proxy:         proxy.Proxy,
-	// Owns `body` and `message`. Used from the worker thread, so it must be thread-safe.
-	allocator:     runtime.Allocator,
+	proxy:          proxy.Proxy,
+	// Owns `body`, `message` and `actions_result`. Used from the worker thread, so it
+	// must be thread-safe.
+	allocator:      runtime.Allocator,
 	// Outputs.
-	outcome:       Crawl_Outcome,
-	body:          string,
-	message:       string,
+	outcome:        Crawl_Outcome,
+	body:           string,
+	message:        string,
+	// The actions' results, a JSON array of one entry per action that ran; "" when the
+	// list did not end (no actions, a timeout or a kill before the last).
+	actions_result: string,
 	// The driver's own state.
-	phase:         Crawl_Phase,
-	script_begun:  bool,
-	wake:          eventloop.Timer_ID,
+	phase:          Crawl_Phase,
+	actions_begun:  bool,
+	script_begun:   bool,
+	wake:           eventloop.Timer_ID,
 	// When the network-idle wait began: the quiet window counts from here at the
 	// earliest, so a page with no request yet still waits idle_ms for one to start.
-	idle_since:    time.Tick,
-	idle_wake:     eventloop.Timer_ID,
+	idle_since:     time.Tick,
+	idle_wake:      eventloop.Timer_ID,
 }
 
 // Crawl_Phase is where the driver is in the wait order.
 Crawl_Phase :: enum {
 	Loading,
 	Network_Idle,
+	Actions,
+	// Between two actions: the page settles before the next starts.
+	Settle,
 	Waiting,
 	Script,
 }
@@ -228,8 +245,11 @@ crawl_tick :: proc(page: ^Page, data: rawptr) -> (alive: bool, did_work: bool) {
 	if crawl_expired(job) {
 		message := "the page did not finish before its timeout"
 
-		if job.phase == .Network_Idle {
+		#partial switch job.phase {
+		case .Network_Idle:
 			message = "the page's network did not go idle before its timeout"
+		case .Actions, .Settle:
+			message = "the actions did not finish before the page's timeout"
 		}
 
 		crawl_end(job, .Timeout, message)
@@ -260,7 +280,7 @@ crawl_tick :: proc(page: ^Page, data: rawptr) -> (alive: bool, did_work: bool) {
 				return false, true
 			}
 
-			job.phase = .Network_Idle if job.network_idle else .Waiting
+			job.phase = .Network_Idle if job.network_idle else .Actions
 			job.idle_since = time.tick_now()
 			did_work = true
 		case .Network_Idle:
@@ -268,7 +288,70 @@ crawl_tick :: proc(page: ^Page, data: rawptr) -> (alive: bool, did_work: bool) {
 				return true, did_work
 			}
 
-			job.phase = .Waiting
+			job.phase = .Actions
+		case .Actions:
+			if job.actions == "" {
+				job.phase = .Waiting
+				continue
+			}
+
+			if !job.actions_begun {
+				job.actions_begun = true
+				did_work = true
+
+				if !crawl_actions_begin(job, page) {
+					return false, true
+				}
+			}
+
+			reply, results, message := crawl_actions_step(job, page)
+
+			if page.finished {
+				delete(results, job.allocator)
+				delete(message, job.allocator)
+				return false, true
+			}
+
+			switch reply {
+			case .Started:
+				// A synchronous action is already done: ask again now rather than a
+				// tick later.
+				did_work = true
+				continue
+			case .Pending:
+				if !crawl_loop_busy(page) {
+					crawl_end(job, .Action_Failed, "an action never finished: the page has nothing left to run")
+					return false, true
+				}
+
+				return true, did_work
+			case .Step:
+				// Settled from the next tick on, which runs after the action: this
+				// round's ran before it.
+				job.phase = .Settle
+				job.idle_since = time.tick_now()
+				return true, true
+			case .Done:
+				delete(message, job.allocator)
+				job.actions_result = results
+				job.phase = .Waiting
+			case .Failed, .Unsupported:
+				job.actions_result = results
+				crawl_end(job, .Action_Failed if reply == .Failed else .Action_Unsupported, "")
+				job.message = message
+				return false, true
+			}
+		case .Settle:
+			// The Loading phase's rule: a tick that ran something may have left more.
+			if ticked && did_work {
+				return true, did_work
+			}
+
+			if job.network_idle && !crawl_network_idle(job, page) {
+				return true, did_work
+			}
+
+			job.phase = .Actions
 		case .Waiting:
 			if job.selector != "" {
 				found, valid := crawl_selector_matches(page, job.selector)
@@ -356,7 +439,7 @@ crawl_capture :: proc(job: ^Crawl_Job, page: ^Page) {
 	job.outcome = .Ok
 }
 
-@(private = "file")
+@(private)
 crawl_end :: proc(job: ^Crawl_Job, outcome: Crawl_Outcome, message: string) {
 	job.outcome = outcome
 
@@ -373,7 +456,7 @@ crawl_expired :: proc(job: ^Crawl_Job) -> bool {
 // crawl_loop_busy reports whether the page's loop still has something that keeps it
 // alive: with nothing, no task can run that would change the document or settle a
 // promise, so a wait for either can only end at the deadline — it ends now instead.
-@(private = "file")
+@(private)
 crawl_loop_busy :: proc(page: ^Page) -> bool {
 	loop := page.loop
 	return loop != nil && eventloop.has_pending_work(loop) && !loop.backend_error && !loop.force_exit
@@ -500,26 +583,49 @@ Probe_State :: enum {
 }
 
 // crawl_script_probe calls the probe; `text` (job.allocator) is the JSON result or the
-// rejection's message. The call is page JS (a getter on a resolved value ran already, but
-// the probe is still the page's function), so it is charged to the page's CPU budget.
+// rejection's message.
 @(private = "file")
 crawl_script_probe :: proc(job: ^Crawl_Job, page: ^Page) -> (state: Probe_State, text: string) {
-	ctx := cast(jsc.JSContextRef)page.ctx
-	probe := page.eval_value
-
-	if probe == nil || !jsc.JSValueIsObject(ctx, probe) {
+	if !crawl_probe_present(page) {
 		return .Rejected, strings.clone("the script wrapper returned no probe", job.allocator)
 	}
 
-	raw: string
+	raw, threw := crawl_probe_call(job, page)
+	defer delete(raw, job.allocator)
+
+	switch {
+	case strings.has_prefix(raw, "ok:"):
+		return .Resolved, strings.clone(raw[len("ok:"):], job.allocator)
+	case strings.has_prefix(raw, "error:"):
+		return .Rejected, strings.clone(raw[len("error:"):], job.allocator)
+	case threw:
+		return .Rejected, strings.clone("the script's probe threw", job.allocator)
+	}
+
+	return .Pending, ""
+}
+
+// crawl_probe_call calls the function page.eval_value holds — the custom script's probe
+// or the actions' control function — with no arguments. `raw` (job.allocator) is what it
+// returned when that was a string, "" otherwise; `threw` reports an exception, or no
+// function to call. The call is page JS (a getter on a resolved value ran already, but
+// the probe is still the page's function), so it is charged to the page's CPU budget.
+@(private)
+crawl_probe_call :: proc(job: ^Crawl_Job, page: ^Page) -> (raw: string, threw: bool) {
+	if !crawl_probe_present(page) {
+		return "", true
+	}
+
+	ctx := cast(jsc.JSContextRef)page.ctx
+	text: string
 	allocated: bool
 	exception: jsc.JSValueRef
 	vm_cpu_enter(page.vm)
-	value := jsc.JSObjectCallAsFunction(ctx, cast(jsc.JSObjectRef)probe, nil, 0, nil, &exception)
+	value := jsc.JSObjectCallAsFunction(ctx, cast(jsc.JSObjectRef)page.eval_value, nil, 0, nil, &exception)
 
 	// Only a string is converted: it runs no page code, as converting an object would.
 	if exception == nil && value != nil && jsc.JSValueIsString(ctx, value) {
-		raw, allocated = value_to_string(ctx, value)
+		text, allocated = value_to_string(ctx, value)
 	}
 
 	vm_cpu_exit(page.vm)
@@ -528,18 +634,15 @@ crawl_script_probe :: proc(job: ^Crawl_Job, page: ^Page) -> (state: Probe_State,
 		page_fail(page, end)
 	}
 
-	defer if allocated {
-		delete(raw)
+	if allocated {
+		raw = strings.clone(text, job.allocator)
+		delete(text)
 	}
 
-	switch {
-	case strings.has_prefix(raw, "ok:"):
-		return .Resolved, strings.clone(raw[len("ok:"):], job.allocator)
-	case strings.has_prefix(raw, "error:"):
-		return .Rejected, strings.clone(raw[len("error:"):], job.allocator)
-	case exception != nil:
-		return .Rejected, strings.clone("the script's probe threw", job.allocator)
-	}
+	return raw, exception != nil
+}
 
-	return .Pending, ""
+@(private = "file")
+crawl_probe_present :: proc(page: ^Page) -> bool {
+	return page.eval_value != nil && jsc.JSValueIsObject(cast(jsc.JSContextRef)page.ctx, page.eval_value)
 }

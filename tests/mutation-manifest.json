@@ -2323,8 +2323,8 @@
       "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when a cancelled timer keeps its roots",
       "why": "A timer or interval the loop drops without firing (a cleared interval, a killed or exited page) would leave its callback protected in the VM for every later page.",
       "source": "pkg/runtime/globals.odin",
-      "find": "\tfree_js_callback(cb)\n}\n\nreport_uncaught",
-      "replace": "\tfree_js_callback(cb, release_roots = false)\n}\n\nreport_uncaught",
+      "find": "\tfree_js_callback(cb)\n}\n\n// report_uncaught is HTML's",
+      "replace": "\tfree_js_callback(cb, release_roots = false)\n}\n\n// report_uncaught is HTML's",
       "gate": "odin:cmd/lava:main.runner_pages_leave_the_vm_protect_count_where_they_found_it",
       "expect_detail": "left the VM's protect count"
     },
@@ -4530,8 +4530,8 @@
       "name": "serve_runs_the_custom_script dies when a throw in the script does not reject the job",
       "why": "An async function's throw is a rejected promise nobody holds unless the wrapper routes it to _reject; without that a throwing script never settles and the caller sees no error until the timeout.",
       "source": "pkg/runtime/page_crawl.odin",
-      "find": "      body(_resolve, _reject, _delay).catch(_reject);",
-      "replace": "      body(_resolve, _reject, _delay);",
+      "find": "      body(_resolve, _reject, _delay, _scrollBottom).catch(_reject);",
+      "replace": "      body(_resolve, _reject, _delay, _scrollBottom);",
       "gate": "odin:cmd/lava:main.serve_runs_the_custom_script",
       "expect_detail": [
         "want script_error with \"TypeError: thrown\"",
@@ -4546,6 +4546,42 @@
       "replace": "\t\t\t\tif false {\n",
       "gate": "odin:cmd/lava:main.serve_waits_for_a_selector_after_load",
       "expect_detail": "the waited-for element is missing"
+    },
+    {
+      "name": "serve_runs_actions_after_load dies when an action does not let the page settle",
+      "why": "Starting the next action in the same round as the last one ran reads the page before the click's own timers and promises have, so a click-then-read flow sees the state from before the click.",
+      "source": "pkg/runtime/page_crawl.odin",
+      "find": "\t\t\t\tjob.phase = .Settle\n\t\t\t\tjob.idle_since = time.tick_now()\n\t\t\t\treturn true, true",
+      "replace": "\t\t\t\tjob.phase = .Actions\n\t\t\t\tcontinue",
+      "gate": "odin:cmd/lava:main.serve_runs_actions_after_load",
+      "expect_detail": "{\"type\":\"eval\",\"ok\":true,\"value\":\"\"}"
+    },
+    {
+      "name": "serve_runs_actions_after_load dies when a click dispatches only `click`",
+      "why": "Pages that act on pointerdown/mousedown (menus, custom buttons, analytics-gated links) do nothing on a bare click event.",
+      "source": "pkg/runtime/page_crawl_actions.odin",
+      "find": "    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) fire(el, t, init);",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.serve_runs_actions_after_load",
+      "expect_detail": "to be pointerdown,mousedown,pointerup,mouseup,click, got click"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when a click on a link off the page is not refused",
+      "why": "Navigation is not followed: a link click that reports success returns the page before the click as if it were the page after it, instead of sending the caller to Chrome.",
+      "source": "pkg/runtime/page_crawl_actions.odin",
+      "find": "        throw new Unsupported('navigation is not supported: the click follows a link to ' + href);",
+      "replace": "        return;",
+      "gate": "odin:cmd/lava:main.serve_reports_failed_actions",
+      "expect_detail": "want 501 unsupported"
+    },
+    {
+      "name": "serve_actions_wait_for_elements_and_network dies when waitFor does not wait",
+      "why": "A waitFor that resolves at once captures before the element the flow needs exists.",
+      "source": "pkg/runtime/page_crawl_actions.odin",
+      "find": "        while (!find(a.selector)) {",
+      "replace": "        while (false) {",
+      "gate": "odin:cmd/lava:main.serve_actions_wait_for_elements_and_network",
+      "expect_detail": "the awaited element is missing"
     },
     {
       "name": "serve_reports_a_page_killed_by_its_cpu_budget dies when a kill is reported as an engine failure",
@@ -4811,9 +4847,9 @@
     {
       "name": "history-events dies when a non-callable event handler is invoked",
       "why": "A [LegacyTreatNonObjectAsNull] handler holding a non-callable object is invoked as returning undefined; calling it throws an uncaught TypeError at every event.",
-      "source": "pkg/runtime/js/internal/event_target.js",
-      "find": "        if (typeof handler !== 'function') return;\n",
-      "replace": "        if (handler === null) return;\n",
+      "source": "pkg/runtime/js/internal/event_handlers.js",
+      "find": "      if (typeof handler !== 'function') return;\n",
+      "replace": "      if (handler === null) return;\n",
       "gate": "make:test-web",
       "expect_detail": "FAIL history-events"
     },
@@ -5032,6 +5068,42 @@
       "replace": "\t\t_ = t\n",
       "gate": "odin:pkg/http:larva_http.cancel_finishes_the_transfer_at_once",
       "expect_detail": "not started: on_done ran 0 times inside cancel"
+    },
+    {
+      "name": "test-dom dies when an event handler content attribute compiles without its scope chain",
+      "why": "HTML compiles `onclick=\"…\"` with the document, the form owner and the element on its scope chain; without the `with` scopes a handler reading `method` or `localName` throws a ReferenceError instead of logging.",
+      "source": "pkg/runtime/js/internal/event_handlers.js",
+      "find": "    for (var i = 0; i < scopes.length; i++) head += 'with (arguments[' + i + ']) ';\n",
+      "replace": "",
+      "gate": "make:test-dom",
+      "expect_detail": "FAIL dom-event-handlers.page.tree"
+    },
+    {
+      "name": "test-dom dies when an event handler loses its place in the listener list when its value changes",
+      "why": "A handler's listener keeps the position it took when first set; re-adding it on every set moves `onclick = h2` behind listeners added after `onclick = h1`, which Chrome does not.",
+      "source": "pkg/runtime/js/internal/event_handlers.js",
+      "find": "    if (rec.entry === null) rec.entry = attachListener(rec.target, rec.type, processorOf(rec));",
+      "replace": "    deactivate(rec);\n    rec.entry = attachListener(rec.target, rec.type, processorOf(rec));",
+      "gate": "make:test-dom",
+      "expect_detail": "FAIL dom-event-handlers.page.tree"
+    },
+    {
+      "name": "test-dom dies when an uncaught error is not dispatched as the window's error event",
+      "why": "HTML's report-an-exception fires `error` at the window (window.onerror's five-argument form); skipping the dispatch prints the error and leaves the page's handlers blind to it.",
+      "source": "pkg/runtime/js/internal/error_event.js",
+      "find": "    if (reporting) return false;\n",
+      "replace": "    if (reporting || true) return false;\n",
+      "gate": "make:test-dom",
+      "expect_detail": "FAIL dom-error-events.page.tree"
+    },
+    {
+      "name": "error_events_decide_the_exit_code dies when an unhandled rejection skips the unhandledrejection event",
+      "why": "unhandled_rejection_cb must fire the window's unhandledrejection before printing; without it a page that called preventDefault() still fails with exit code 1.",
+      "source": "pkg/runtime/globals.odin",
+      "find": "state.rejection_reporter != nil && argument_count >= 2 {",
+      "replace": "state.rejection_reporter == nil && argument_count >= 2 {",
+      "gate": "odin:cmd/lava:main.error_events_decide_the_exit_code",
+      "expect_detail": "first canceled rejection"
     }
   ]
 }
