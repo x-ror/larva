@@ -56,7 +56,9 @@ const origin = createServer((req, res) => {
   // request carried, which document.cookie cannot show (sid is HttpOnly).
   if (req.url === '/sid.js') {
     res.writeHead(200, { 'Content-Type': 'text/javascript' });
-    res.end(`document.getElementById("s").textContent = ${JSON.stringify(req.headers.cookie ?? '')};`);
+    res.end(
+      `document.getElementById("s").textContent = ${JSON.stringify(req.headers.cookie ?? '')};`,
+    );
     return;
   }
   if (SCRIPTS[req.url] !== undefined) {
