@@ -58,7 +58,7 @@ jobs:
         if: needs.scope.outputs.scope != 'docs'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libjavascriptcoregtk-6.0-dev libbrotli-dev libzstd-dev zlib1g-dev libnghttp2-dev pkg-config
+          sudo apt-get install -y libjavascriptcoregtk-6.0-dev libbrotli-dev libzstd-dev zlib1g-dev pkg-config
 
       - uses: actions/setup-node@v7
         with:
@@ -89,6 +89,14 @@ jobs:
         with:
           path: .deps/boringssl
           key: boringssl-${{ runner.os }}-${{ hashFiles('scripts/build-boringssl.sh') }}
+
+      # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
+      - name: Cache nghttp2
+        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
+        uses: actions/cache@v6
+        with:
+          path: .deps/nghttp2
+          key: nghttp2-${{ runner.os }}-${{ hashFiles('scripts/build-nghttp2.sh') }}
 
       - name: Type-check
         if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
@@ -147,7 +155,7 @@ jobs:
       - name: Install JavaScriptCoreGTK (6.0), SQLite and the decoders
         run: |
           sudo apt-get update
-          sudo apt-get install -y libjavascriptcoregtk-6.0-dev libsqlite3-dev libbrotli-dev libzstd-dev zlib1g-dev libnghttp2-dev pkg-config
+          sudo apt-get install -y libjavascriptcoregtk-6.0-dev libsqlite3-dev libbrotli-dev libzstd-dev zlib1g-dev pkg-config
 
       - uses: actions/setup-node@v7
         with:
@@ -173,6 +181,14 @@ jobs:
         with:
           path: .deps/boringssl
           key: boringssl-${{ runner.os }}-${{ hashFiles('scripts/build-boringssl.sh') }}
+
+      # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
+      - name: Cache nghttp2
+        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
+        uses: actions/cache@v6
+        with:
+          path: .deps/nghttp2
+          key: nghttp2-${{ runner.os }}-${{ hashFiles('scripts/build-nghttp2.sh') }}
 
       - name: Build
         run: make build
@@ -252,7 +268,7 @@ jobs:
       - name: Install JavaScriptCoreGTK (6.0), SQLite and the decoders
         run: |
           sudo apt-get update
-          sudo apt-get install -y libjavascriptcoregtk-6.0-dev libsqlite3-dev libbrotli-dev libzstd-dev zlib1g-dev libnghttp2-dev pkg-config
+          sudo apt-get install -y libjavascriptcoregtk-6.0-dev libsqlite3-dev libbrotli-dev libzstd-dev zlib1g-dev pkg-config
 
       - uses: actions/setup-node@v7
         with:
@@ -278,6 +294,14 @@ jobs:
         with:
           path: .deps/boringssl
           key: boringssl-${{ runner.os }}-${{ hashFiles('scripts/build-boringssl.sh') }}
+
+      # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
+      - name: Cache nghttp2
+        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
+        uses: actions/cache@v6
+        with:
+          path: .deps/nghttp2
+          key: nghttp2-${{ runner.os }}-${{ hashFiles('scripts/build-nghttp2.sh') }}
 
       - name: Test (mutation gate)
         run: make test-mutation SHARD=${{ matrix.shard }}/3 ${{ needs.scope.outputs.scope != 'full' && 'CHANGED=1' || '' }}

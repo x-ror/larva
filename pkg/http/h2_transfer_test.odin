@@ -80,7 +80,7 @@ foreign boringssl_server {
 @(private = "file")
 On_Begin_Headers_Proc :: #type proc "c" (session: ^nghttp2_session, frame: ^nghttp2_frame_hd, user_data: rawptr) -> c.int
 
-foreign import nghttp2_server "system:nghttp2"
+foreign import nghttp2_server "../../.deps/nghttp2/lib/libnghttp2.a"
 
 @(default_calling_convention = "c", private = "file")
 foreign nghttp2_server {

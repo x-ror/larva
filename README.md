@@ -29,19 +29,19 @@ for how the runtime pieces fit together.
   else links SQLite)
 - zlib, brotli (`libbrotlidec`) and zstd development headers and libraries (Linux):
   `pkg/http` decodes gzip, deflate, br and zstd response bodies through them.
-- nghttp2 (`libnghttp2`) development headers and library (Linux): `pkg/http` speaks
-  HTTP/2 through it when a server selects h2.
 - `cmake`, `git`, a C++ compiler and network access on the first build (Linux):
   `pkg/html` links [lexbor](https://github.com/lexbor/lexbor) and `pkg/tls` links
   [BoringSSL](https://boringssl.googlesource.com/boringssl) (HTTPS, with Chrome's TLS
-  ClientHello), which `scripts/build-lexbor.sh` and `scripts/build-boringssl.sh` fetch
-  at a pinned commit, check by commit id and build into `.deps/`. No system OpenSSL is
+  ClientHello), and `pkg/http` links [nghttp2](https://github.com/nghttp2/nghttp2)
+  (HTTP/2, with Chrome's connection preface), which `scripts/build-lexbor.sh`,
+  `scripts/build-boringssl.sh` and `scripts/build-nghttp2.sh` fetch at a pinned commit,
+  check by commit id and build into `.deps/`. No system OpenSSL or libnghttp2 is
   linked.
 
 On Linux, the JSC package is exposed through `pkg-config` as `javascriptcoregtk-6.0`,
-SQLite as `sqlite3`, the decoders as `zlib`, `libbrotlidec` and `libzstd`, and
-HTTP/2 as `libnghttp2` (e.g. `apt-get install libjavascriptcoregtk-6.0-dev
-libsqlite3-dev libbrotli-dev libzstd-dev zlib1g-dev libnghttp2-dev cmake`).
+SQLite as `sqlite3`, and the decoders as `zlib`, `libbrotlidec` and `libzstd`
+(e.g. `apt-get install libjavascriptcoregtk-6.0-dev libsqlite3-dev libbrotli-dev
+libzstd-dev zlib1g-dev cmake`).
 
 On macOS, JSC is provided by the `JavaScriptCore` framework and SQLite by the
 system `libsqlite3`; OpenSSL comes from Homebrew (`brew install openssl@3`) and

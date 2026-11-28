@@ -38,3 +38,6 @@ build_archive "$ROOT_DIR/pkg/runtime/picohttpparser" picohttpparser
 
 # BoringSSL for pkg/tls (pinned source build into .deps/; see the script).
 "$ROOT_DIR/scripts/build-boringssl.sh"
+
+# nghttp2 for pkg/http's HTTP/2 (pinned source build into .deps/; see the script).
+"$ROOT_DIR/scripts/build-nghttp2.sh"
