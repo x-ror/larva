@@ -4887,6 +4887,15 @@
       "expect_detail": "first cipher is not GREASE"
     },
     {
+      "name": "window_layout_observers_drive_an_infinite_feed dies when a first observation is geometric",
+      "why": "Lazy loaders need every observed element reported intersecting on its first observation; judged by the estimate alone, everything below the fold never loads.",
+      "source": "pkg/runtime/js/internal/observers.js",
+      "find": "state = t.last === -1 || meets(",
+      "replace": "state = meets(",
+      "gate": "odin:cmd/lava:main.window_layout_observers_drive_an_infinite_feed",
+      "expect_detail": "feed:"
+    },
+    {
       "name": "module_graph_evaluates_once_with_live_bindings_and_dynamic_import dies when the module map is bypassed",
       "why": "A module imported from two places must be fetched and evaluated once (HTML's module map keyed by URL); re-instantiating it on every import runs its side effects twice and splits its bindings between copies.",
       "source": "pkg/runtime/js/internal/module_loader.js",
