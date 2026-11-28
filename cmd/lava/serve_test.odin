@@ -63,7 +63,51 @@ FIXTURES := [?]struct {
 	},
 	// `load` waits 300 ms for a timer: a request that is in flight for a while.
 	{"/slow", `<!doctype html><script>setTimeout(() => { document.body.id = 'slow-done'; }, 300)</script>`},
+	// The DOM write comes from a parser-blocking script fetched from this origin; the
+	// inline script after it sees its effect, so the parser waited for it.
+	{
+		"/ext",
+		`<!doctype html><body><p id="x">static</p><script src="ext.js"></script>` +
+		`<script>document.body.setAttribute('data-after', document.getElementById('x').textContent);</script></body>`,
+	},
+	{"/ext.js", `document.getElementById('x').textContent = 'external ran';`},
+	// An SPA: `load` starts a fetch, whose answer starts an XMLHttpRequest, each rendering
+	// what it got. A capture at load has neither; a network-idle wait has both.
+	{
+		"/spa",
+		`<!doctype html><body><p id="out">empty</p><script>` +
+		`addEventListener('load', () => fetch('/data').then((r) => r.text()).then((t) => {` +
+		`document.getElementById('out').textContent = t;` +
+		`const x = new XMLHttpRequest(); x.open('GET', '/more');` +
+		`x.onload = () => { const d = document.createElement('div'); d.id = 'more';` +
+		`d.textContent = x.responseText; document.body.appendChild(d); }; x.send(); }));` +
+		`</script></body>`,
+	},
+	// Answered after ORIGIN_SLOW_MS: a request that stays in flight for a while.
+	{"/data", "data-from-fetch"},
+	{"/more", "more-from-xhr"},
+	// Never network-idle: a request is always in flight.
+	{"/poll", `<!doctype html><script>setInterval(() => fetch('/data'), 40)</script>`},
+	// An async script slower than the page: it delays `load`, so it runs `interactive`.
+	{
+		"/async-script",
+		`<!doctype html><body><p id="out">empty</p><script async src="slow.js"></script>` +
+		`<script>setInterval(() => {}, 20)</script></body>`,
+	},
+	// A script inserted at `load`: only its fetch, in flight, holds a network-idle wait.
+	{
+		"/late-script",
+		`<!doctype html><body><p id="out">empty</p><script>setInterval(() => {}, 20);` +
+		`addEventListener('load', () => { const s = document.createElement('script'); s.src = 'slow.js';` +
+		`document.body.appendChild(s); });</script></body>`,
+	},
+	// Answered after ORIGIN_SLOW_MS, like /data.
+	{"/slow.js", `document.getElementById('out').textContent = 'script ran ' + document.readyState;`},
 }
+
+// How long the fixture origin sits on /data and /slow.js before answering.
+@(private = "file")
+ORIGIN_SLOW_MS :: 150
 
 @(private = "file")
 Origin :: struct {
@@ -114,9 +158,10 @@ origin_stop :: proc(o: ^Origin) {
 	free(o, runtime.heap_allocator())
 }
 
-// origin_serve answers one request per connection: /go/<path> redirects to <path>, any
-// other path is a FIXTURES entry or a 404. It allocates nothing: its thread runs in the
-// default context, outside the tests' tracking.
+// origin_serve answers one request per connection: /go/<path> redirects to <path>,
+// /login sets cookies, /whoami echoes the Cookie header it got, any other path is a
+// FIXTURES entry or a 404. It allocates nothing: its thread runs in the default context,
+// outside the tests' tracking.
 @(private = "file")
 origin_serve :: proc(o: ^Origin) {
 	for {
@@ -141,17 +186,46 @@ origin_serve :: proc(o: ^Origin) {
 		line := strings.truncate_to_byte(string(request[:n]), '\r')
 		_, _, after_method := strings.partition(line, " ")
 		target, _, _ := strings.partition(after_method, " ")
+		_, has_cookie, cookie_rest := strings.partition(string(request[:n]), "\r\nCookie: ")
+		sent_cookie := strings.truncate_to_byte(cookie_rest, '\r') if has_cookie != "" else ""
 		head: [512]byte
+		echo: [1024]byte
 		body := ""
 		response: string
 
-		if strings.has_prefix(target, "/go/") {
+		if target == "/login" {
+			// An HttpOnly cookie the page cannot see, one it can, and one the page's own
+			// script sets: all three must reach the session's next request.
+			body = `<!doctype html><script>document.cookie = 'pg=p1; path=/'</script>`
+			response = fmt.bprintf(
+				head[:],
+				"HTTP/1.1 200 OK\r\nSet-Cookie: sid=s1; Path=/; HttpOnly\r\nSet-Cookie: vis=v1; Path=/\r\n" +
+				"Content-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
+				len(body),
+			)
+		} else if target == "/whoami" {
+			body = fmt.bprintf(
+				echo[:],
+				`<!doctype html><body><p id="hdr">%s</p><p id="js"></p><script>` +
+				`document.getElementById('js').textContent = 'js:' + document.cookie</script></body>`,
+				sent_cookie,
+			)
+			response = fmt.bprintf(
+				head[:],
+				"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
+				len(body),
+			)
+		} else if strings.has_prefix(target, "/go/") {
 			response = fmt.bprintf(
 				head[:],
 				"HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
 				target[len("/go"):],
 			)
 		} else {
+			if target == "/data" || target == "/slow.js" {
+				time.sleep(ORIGIN_SLOW_MS * time.Millisecond)
+			}
+
 			status := "404 Not Found"
 			for f in FIXTURES {
 				if f.path == target {
@@ -342,6 +416,35 @@ serve_renders_the_document_after_load :: proc(t: ^testing.T) {
 	defer reply_destroy(&missing)
 	testing.expectf(t, missing.status == 200, "a 404 page is still a page: %s", describe(missing))
 	testing.expect_value(t, reply_header(missing, adapters.HEADER_STATUS), "404")
+}
+
+// A page's external script is fetched from its origin over the network on the worker's
+// loop (pkg/runtime/page_script.odin), with the parser paused until it has run.
+@(test)
+serve_runs_external_scripts_from_the_origin :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	r := render(s.server.port, origin.port, "/ext")
+	defer reply_destroy(&r)
+	testing.expectf(t, r.status == 200, "want 200: %s", describe(r))
+	testing.expectf(
+		t,
+		strings.contains(r.body, `<body data-after="external ran"><p id="x">external ran</p>`),
+		"the external script did not run before the parser went on: %s",
+		r.body,
+	)
 }
 
 // A selector wait runs past `load`: the element the load listener's timer inserts is in
@@ -538,6 +641,123 @@ serve_times_out_a_page_that_never_loads :: proc(t: ^testing.T) {
 	testing.expectf(t, r.elapsed < 3 * time.Second, "answered after %v, long past its 300 ms timeout", r.elapsed)
 }
 
+// A network-idle wait (#13) runs past `load` until no fetch or XMLHttpRequest has been in
+// flight for idle_ms: the SPA's chained requests render into the capture, which `load`
+// alone misses — and its window (100 ms) is shorter than the fetch (ORIGIN_SLOW_MS), so
+// only the in-flight count, not the quiet clock alone, holds it. Timers do not hold it — a setInterval page that never reaches `load`
+// finishes — and a page whose network never goes quiet ends at its timeout.
+@(test)
+serve_waits_for_network_idle :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+
+	at_load := render(port, origin.port, "/spa")
+	defer reply_destroy(&at_load)
+	testing.expectf(t, at_load.status == 200, "wait=load: want 200: %s", describe(at_load))
+	testing.expectf(
+		t,
+		strings.contains(at_load.body, `<p id="out">empty</p>`) && !strings.contains(at_load.body, "more-from-xhr"),
+		"wait=load captured after the SPA's requests: %s",
+		at_load.body,
+	)
+
+	idle := render(port, origin.port, "/spa", "&wait=networkidle&idle_ms=100")
+	defer reply_destroy(&idle)
+	testing.expectf(t, idle.status == 200, "wait=networkidle: want 200: %s", describe(idle))
+	testing.expectf(
+		t,
+		strings.contains(idle.body, `<p id="out">data-from-fetch</p>`) &&
+		strings.contains(idle.body, `<div id="more">more-from-xhr</div>`),
+		"wait=networkidle: the fetch and XHR renders are missing: %s",
+		idle.body,
+	)
+	// Once the XHR's render ran the loop has nothing left that could start a request, so
+	// the wait ends then rather than sitting out the window.
+	testing.expectf(
+		t,
+		idle.elapsed >= ORIGIN_SLOW_MS * time.Millisecond && idle.elapsed < 2 * time.Second,
+		"answered after %v: not after the slow fetch, or long past it",
+		idle.elapsed,
+	)
+
+	interval := render(port, origin.port, "/interval", "&wait=networkidle2&idle_ms=100&timeout=5000")
+	defer reply_destroy(&interval)
+	testing.expectf(t, interval.status == 200, "a perpetual timer held the network-idle wait: %s", describe(interval))
+	// The timer keeps the loop alive, so the quiet window is sat out in full.
+	testing.expectf(
+		t,
+		interval.elapsed >= 100 * time.Millisecond && interval.elapsed < 3 * time.Second,
+		"answered after %v: not after its 100 ms quiet window, or long past it",
+		interval.elapsed,
+	)
+
+	busy := render(port, origin.port, "/poll", "&wait=networkidle&idle_ms=100&timeout=600")
+	defer reply_destroy(&busy)
+	testing.expectf(
+		t,
+		busy.status == 504 &&
+		reply_header(busy, adapters.HEADER_ERROR) == "kill_timeout" &&
+		strings.contains(busy.body, "network did not go idle"),
+		"want kill_timeout for a network that never idles: %s",
+		describe(busy),
+	)
+}
+
+// A `<script src>` fetched over the network counts toward a network-idle wait (#13) as a
+// fetch does: one inserted at `load`, behind a timer that keeps the loop alive, is still
+// in flight when the quiet window (50 ms, shorter than ORIGIN_SLOW_MS) would close, and
+// the wait sits it out. An async script still being fetched at DOMContentLoaded delays
+// `load` itself, as in Chrome, so it runs while the document is `interactive`.
+@(test)
+serve_network_idle_waits_for_script_fetches :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+
+	late := render(port, origin.port, "/late-script", "&wait=networkidle&idle_ms=50")
+	defer reply_destroy(&late)
+	testing.expectf(
+		t,
+		late.status == 200 && strings.contains(late.body, `<p id="out">script ran complete</p>`),
+		"wait=networkidle captured before the script inserted at load ran: %s",
+		describe(late),
+	)
+
+	early := render(port, origin.port, "/async-script", "&wait=networkidle&idle_ms=50")
+	defer reply_destroy(&early)
+	testing.expectf(
+		t,
+		early.status == 200 && strings.contains(early.body, `<p id="out">script ran interactive</p>`),
+		"wait=networkidle: the async script did not delay load: %s",
+		describe(early),
+	)
+}
+
 // A page that spins in one entry is killed by its CPU budget and reported page_killed;
 // the worker it ran on goes on to serve the next request.
 @(test)
@@ -708,7 +928,9 @@ serve_refuses_what_it_does_not_serve :: proc(t: ^testing.T) {
 		status:               int,
 	} {
 		{"GET", fmt.tprintf("/render?url=%s&token=sesame&screenshot=1", url), "unsupported", 501},
-		{"GET", fmt.tprintf("/render?url=%s&token=sesame&wait=networkidle", url), "unsupported", 501},
+		{"GET", fmt.tprintf("/render?url=%s&token=sesame&wait=domcontentloaded", url), "unsupported", 501},
+		{"GET", fmt.tprintf("/render?url=%s&token=sesame&idle_ms=100", url), "bad_request", 400},
+		{"GET", fmt.tprintf("/render?url=%s&token=sesame&wait=networkidle&idle_ms=0", url), "bad_request", 400},
 		{"GET", "/render?token=sesame", "bad_request", 400},
 		{"GET", "/render?url=ftp%3A%2F%2Fx&token=sesame", "bad_request", 400},
 		{"GET", fmt.tprintf("/render?url=%s&token=sesame&timeout=0", url), "bad_request", 400},
@@ -777,6 +999,13 @@ serve_allocations_pair_through_its_allocator :: proc(t: ^testing.T) {
 		{"/a", "&selector=%23never", 500},
 		{"/a", "&selector=%5B%5B", 400},
 		{"/a", "&nope=1", 501},
+		// A session's jar outlives its request (freed by server_destroy); a request's own
+		// goes with it.
+		{"/login", "&session=x&cookies=a%3D1", 200},
+		{"/login", "&cookies=a%3D1", 200},
+		{"/a", "&cookies=__Host-x%3D1", 400},
+		// The proxy is parsed, cloned into the transfer and freed with both.
+		{"/a", "&proxy=http%3A%2F%2Fu%3Ap%40127.0.0.1%3A1", 502},
 	}
 	for e in ends {
 		r := render(port, origin.port, e.path, e.extra)
@@ -860,4 +1089,356 @@ serve_stops_gracefully_and_releases_everything :: proc(t: ^testing.T) {
 		after := fd_census()
 		testing.expectf(t, after == before, "the server left %d descriptors open", after - before)
 	}
+}
+
+// element_text returns what the serialized document holds between `<p id="<id>">` and
+// the next `</p>`, or "<missing>".
+@(private = "file")
+element_text :: proc(body, id: string) -> string {
+	open := fmt.tprintf(`<p id="%s">`, id)
+	at := strings.index(body, open)
+
+	if at < 0 {
+		return "<missing>"
+	}
+
+	rest := body[at + len(open):]
+	return rest[:max(strings.index(rest, "</p>"), 0)]
+}
+
+// Requests naming one session share its cookie jar: what request 1's response set —
+// HttpOnly or not — and what its page's script set through document.cookie are sent with
+// request 2's navigation, and the non-HttpOnly ones are what request 2's page reads off
+// document.cookie. Another session, or no session, sees none of it. Seed cookies are in
+// the jar before navigation, and the captured-cookies header lists the whole jar,
+// HttpOnly included.
+@(test)
+serve_sessions_share_cookies_across_requests :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 2})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+
+	login := render(port, origin.port, "/login", "&session=alice")
+	defer reply_destroy(&login)
+	testing.expectf(t, login.status == 200, "login: %s", describe(login))
+	captured := reply_header(login, adapters.HEADER_COOKIES)
+	testing.expectf(
+		t,
+		strings.contains(
+			captured,
+			`{"name":"sid","value":"s1","domain":"127.0.0.1","path":"/","expires":-1,"httpOnly":true,"secure":false,"session":true}`,
+		) &&
+		strings.contains(captured, `"name":"vis"`) &&
+		strings.contains(captured, `"name":"pg"`),
+		"captured cookies %q",
+		captured,
+	)
+
+	again := render(port, origin.port, "/whoami", "&session=alice")
+	defer reply_destroy(&again)
+	testing.expectf(t, again.status == 200, "whoami: %s", describe(again))
+	testing.expect_value(t, element_text(again.body, "hdr"), "sid=s1; vis=v1; pg=p1")
+	testing.expect_value(t, element_text(again.body, "js"), "js:vis=v1; pg=p1")
+
+	for extra in ([]string{"", "&session=bob"}) {
+		other := render(port, origin.port, "/whoami", extra)
+		defer reply_destroy(&other)
+		testing.expectf(t, other.status == 200, "whoami%s: %s", extra, describe(other))
+		testing.expectf(
+			t,
+			element_text(other.body, "hdr") == "",
+			"whoami%s got the session's cookies: %s",
+			extra,
+			other.body,
+		)
+		testing.expect_value(t, reply_header(other, adapters.HEADER_COOKIES), "[]")
+	}
+
+	seeded := render(port, origin.port, "/whoami", "&cookies=a%3D1%3B%20b%3D2")
+	defer reply_destroy(&seeded)
+	testing.expect_value(t, element_text(seeded.body, "hdr"), "a=1; b=2")
+	testing.expect_value(t, element_text(seeded.body, "js"), "js:a=1; b=2")
+
+	json_seed := render(port, origin.port, "/whoami", "&cookies=%5B%22h%3D3%3B%20HttpOnly%22%5D")
+	defer reply_destroy(&json_seed)
+	testing.expect_value(t, element_text(json_seed.body, "hdr"), "h=3")
+	testing.expect_value(t, element_text(json_seed.body, "js"), "js:")
+
+	// __Host- without Secure is refused by the jar: the caller's error, not a page
+	// without the cookie. So are a session id with a space and a JSON array of numbers.
+	for extra in ([]string{"&cookies=__Host-x%3D1", "&session=a%20b", "&cookies=%5B1%5D"}) {
+		bad := render(port, origin.port, "/whoami", extra)
+		defer reply_destroy(&bad)
+		testing.expectf(
+			t,
+			bad.status == 400 && reply_header(bad, adapters.HEADER_ERROR) == "bad_request",
+			"%s: want 400 bad_request: %s",
+			extra,
+			describe(bad),
+		)
+	}
+}
+
+// A session past its TTL, or the least recently used one past max_sessions, is
+// forgotten: its next request starts with an empty jar.
+@(test)
+serve_sessions_expire_and_evict :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+
+	{
+		s, started := serve_start(t, {threads = 1, max_sessions = 1})
+
+		if !started {
+			return
+		}
+
+		defer serve_stop(s)
+		port := s.server.port
+		a := render(port, origin.port, "/whoami", "&session=a&cookies=k%3Da")
+		reply_destroy(&a)
+		b := render(port, origin.port, "/whoami", "&session=b&cookies=k%3Db")
+		reply_destroy(&b)
+		kept := render(port, origin.port, "/whoami", "&session=b")
+		defer reply_destroy(&kept)
+		testing.expectf(t, element_text(kept.body, "hdr") == "k=b", "b lost its jar: %s", describe(kept))
+		evicted := render(port, origin.port, "/whoami", "&session=a")
+		defer reply_destroy(&evicted)
+		testing.expectf(t, element_text(evicted.body, "hdr") == "", "a survived its eviction: %s", describe(evicted))
+	}
+
+	{
+		s, started := serve_start(t, {threads = 1, session_ttl_ms = 1})
+
+		if !started {
+			return
+		}
+
+		defer serve_stop(s)
+		port := s.server.port
+		a := render(port, origin.port, "/whoami", "&session=a&cookies=k%3Da")
+		testing.expect_value(t, element_text(a.body, "hdr"), "k=a")
+		reply_destroy(&a)
+		time.sleep(5 * time.Millisecond)
+		expired := render(port, origin.port, "/whoami", "&session=a")
+		defer reply_destroy(&expired)
+		testing.expectf(t, element_text(expired.body, "hdr") == "", "a outlived its TTL: %s", describe(expired))
+	}
+}
+
+// The proxy fixture's credentials, `u:p`, as Basic.
+@(private = "file")
+PROXY_AUTH :: "Proxy-Authorization: Basic dTpw\r\n"
+
+// A fixture HTTP proxy: it answers absolute-form requests itself (a document with an
+// external script, /s.js, and a script that fetches /data; /s.js; and /data naming the
+// target it was asked for), answers CONNECT with 200 and then closes (no TLS server
+// behind it: the handshake fails), and answers 407 to a request without PROXY_AUTH. It
+// records the last CONNECT request line.
+@(private = "file")
+Proxy_Fixture :: struct {
+	listener:     net.TCP_Socket,
+	port:         int,
+	thread:       ^thread.Thread,
+	mutex:        sync.Mutex,
+	last_connect: [256]byte,
+	connect_len:  int,
+}
+
+@(private = "file")
+proxy_start :: proc(t: ^testing.T) -> (p: ^Proxy_Fixture, ok: bool) {
+	listener, err := net.listen_tcp({net.IP4_Loopback, 0})
+
+	if !testing.expectf(t, err == nil, "fixture proxy: listen: %v", err) {
+		return nil, false
+	}
+
+	endpoint, _ := net.bound_endpoint(listener)
+	p = new(Proxy_Fixture, runtime.heap_allocator())
+	p.listener = listener
+	p.port = endpoint.port
+	p.thread = thread.create_and_start_with_poly_data(p, proxy_serve)
+	return p, true
+}
+
+@(private = "file")
+proxy_stop :: proc(p: ^Proxy_Fixture) {
+	net.shutdown(p.listener, .Both)
+	thread.join(p.thread)
+	thread.destroy(p.thread)
+	net.close(p.listener)
+	free(p, runtime.heap_allocator())
+}
+
+@(private = "file")
+proxy_last_connect :: proc(p: ^Proxy_Fixture) -> string {
+	sync.guard(&p.mutex)
+	return strings.clone(string(p.last_connect[:p.connect_len]), context.temp_allocator)
+}
+
+@(private = "file")
+proxy_serve :: proc(p: ^Proxy_Fixture) {
+	for {
+		client, _, err := net.accept_tcp(p.listener)
+
+		if err != nil {
+			return
+		}
+
+		request: [4096]byte
+		n := 0
+		for !strings.contains(string(request[:n]), "\r\n\r\n") {
+			got, rerr := net.recv_tcp(client, request[n:])
+
+			if rerr != nil || got == 0 || n + got == len(request) {
+				break
+			}
+
+			n += got
+		}
+
+		head := string(request[:n])
+		line := strings.truncate_to_byte(head, '\r')
+		method, _, after_method := strings.partition(line, " ")
+		target, _, _ := strings.partition(after_method, " ")
+		out: [1024]byte
+		body: [512]byte
+		response: string
+
+		if method == "CONNECT" {
+			sync.lock(&p.mutex)
+			p.connect_len = copy(p.last_connect[:], line)
+			sync.unlock(&p.mutex)
+		}
+
+		switch {
+		case !strings.contains(head, PROXY_AUTH):
+			response = "HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+		case method == "CONNECT":
+			response = "HTTP/1.1 200 Connection established\r\n\r\n"
+		case strings.has_suffix(target, "/s.js"):
+			text := `document.getElementById('s').textContent = 'proxied script';`
+			response = fmt.bprintf(
+				out[:],
+				"HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
+				len(text),
+				text,
+			)
+		case strings.has_suffix(target, "/data"):
+			text := fmt.bprintf(body[:], "proxied %s", target)
+			response = fmt.bprintf(
+				out[:],
+				"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
+				len(text),
+				text,
+			)
+		case:
+			text :=
+				`<!doctype html><body><p id="s">pending</p><script src="/s.js"></script>` +
+				`<p id="f">pending</p><script>fetch('http://127.0.0.1:1/data')` +
+				`.then((r) => r.text()).then((t) => { document.getElementById('f').textContent = t; })</script></body>`
+			response = fmt.bprintf(
+				out[:],
+				"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
+				len(text),
+				text,
+			)
+		}
+
+		net.send_tcp(client, transmute([]byte)response)
+		net.close(client)
+	}
+}
+
+// proxy_param is `&proxy=http://<credentials>@127.0.0.1:<port>`, encoded.
+@(private = "file")
+proxy_param :: proc(credentials: string, port: int) -> string {
+	url := fmt.tprintf("http://%s@127.0.0.1:%d", credentials, port)
+	return fmt.tprintf("&proxy=%s", net.percent_encode(url, context.temp_allocator))
+}
+
+// A request with `proxy` goes through it: the document in absolute-form with the
+// credentials, the page's own fetch() and `<script src>` too (the target's port is 1,
+// where nothing listens, so nothing went direct), and an https target through CONNECT
+// with the credentials. A proxy that wants other credentials, or cannot be reached, is
+// proxy_failed — not navigation_failed.
+@(test)
+serve_routes_through_a_proxy :: proc(t: ^testing.T) {
+	px, ok := proxy_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer proxy_stop(px)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+	via := proxy_param("u:p", px.port)
+	doc := net.percent_encode("http://127.0.0.1:1/doc", context.temp_allocator)
+	secure := net.percent_encode("https://example.test/x", context.temp_allocator)
+
+	r := request(port, fmt.tprintf("/render?url=%s%s", doc, via))
+	defer reply_destroy(&r)
+	testing.expectf(t, r.status == 200, "through the proxy: %s", describe(r))
+	testing.expect_value(t, element_text(r.body, "f"), "proxied http://127.0.0.1:1/data")
+	testing.expect_value(t, element_text(r.body, "s"), "proxied script")
+
+	tls := request(port, fmt.tprintf("/render?url=%s%s", secure, via))
+	defer reply_destroy(&tls)
+	testing.expect_value(t, proxy_last_connect(px), "CONNECT example.test:443 HTTP/1.1")
+	testing.expectf(
+		t,
+		tls.status == 502 && reply_header(tls, adapters.HEADER_ERROR) == "navigation_failed",
+		"no TLS server behind the tunnel: %s",
+		describe(tls),
+	)
+
+	wrong := proxy_param("u:x", px.port)
+	for target in ([]string{doc, secure}) {
+		denied := request(port, fmt.tprintf("/render?url=%s%s", target, wrong))
+		defer reply_destroy(&denied)
+		testing.expectf(
+			t,
+			denied.status == 502 && reply_header(denied, adapters.HEADER_ERROR) == "proxy_failed",
+			"%s with the wrong credentials: %s",
+			target,
+			describe(denied),
+		)
+	}
+
+	gone := request(port, fmt.tprintf("/render?url=%s&proxy=http%%3A%%2F%%2F127.0.0.1%%3A1", doc))
+	defer reply_destroy(&gone)
+	testing.expectf(
+		t,
+		gone.status == 502 && reply_header(gone, adapters.HEADER_ERROR) == "proxy_failed",
+		"an unreachable proxy: %s",
+		describe(gone),
+	)
+
+	bad := request(port, fmt.tprintf("/render?url=%s&proxy=socks5%%3A%%2F%%2Fx", doc))
+	defer reply_destroy(&bad)
+	testing.expectf(t, bad.status == 400, "a socks proxy: %s", describe(bad))
 }

@@ -2931,8 +2931,8 @@
       "name": "the web oracle runner exits non-zero on a failing case",
       "why": "make test-web is read by its exit status (CI, make gates); a summary that prints fails and exits 0 is a green gate.",
       "source": "scripts/run-web-oracle.mjs",
-      "find": "process.exit(failed ? 1 : 0);",
-      "replace": "process.exit(0);",
+      "find": "process.exitCode = failed ? 1 : 0;",
+      "replace": "process.exitCode = 0;",
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "the runner exits non-zero when a case does not match its recording",
       "expect_detail": "the runner exits non-zero when a case does not match its recording"
@@ -3363,8 +3363,8 @@
       "name": "the DOM oracle runner exits non-zero on a failing view",
       "why": "Without the exit status the whole suite is decoration: CI reads the code, not the table.",
       "source": "scripts/run-dom-oracle.mjs",
-      "find": "process.exit(failed ? 1 : 0);",
-      "replace": "process.exit(0);",
+      "find": "process.exitCode = failed ? 1 : 0;",
+      "replace": "process.exitCode = 0;",
       "gate": "node-test:scripts/run-dom-oracle.test.mjs",
       "test": "a view that differs from its recording fails alone, naming the view",
       "expect_detail": "a view that differs from its recording fails alone, naming the view"
@@ -3685,10 +3685,91 @@
       "name": "shape-operations dies when an operation wrapper is an ordinary function",
       "why": "A function expression has a `prototype` and a [[Construct]]; Chrome's operations have neither, and `new atob()` constructing is a fingerprint.",
       "source": "pkg/runtime/js/internal/native_shape.js",
-      "find": "    var fn = {\n      op() {\n",
-      "replace": "    var fn = {\n      op: function () {\n",
+      "find": "    } else if (length === 1) {\n      fn = {\n        op(_a) {\n",
+      "replace": "    } else if (length === 1) {\n      fn = {\n        op: function (_a) {\n",
       "gate": "make:test-web",
       "expect_detail": "FAIL shape-operations"
+    },
+    {
+      "name": "shape-url dies when a length-0 operation wrapper is an ordinary function",
+      "why": "wrapOperation makes each operation from the literal of its WebIDL length; the length-0 arm (toJSON, toString) is a separate function body, and an ordinary function there has a `prototype` and a [[Construct]] Chrome's operations lack.",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "    if (length === 0) {\n      fn = {\n        op() {\n",
+      "replace": "    if (length === 0) {\n      fn = {\n        op: function () {\n",
+      "gate": "make:test-web",
+      "expect_detail": "FAIL shape-url"
+    },
+    {
+      "name": "shape-url dies when a length-2+ operation wrapper is an ordinary function",
+      "why": "The arm for every other WebIDL length (URLSearchParams.append, set) is its own function body too; an ordinary function there is constructible where Chrome's operation is not.",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "      natural = 0;\n      fn = {\n        op() {\n",
+      "replace": "      natural = 0;\n      fn = {\n        op: function () {\n",
+      "gate": "make:test-web",
+      "expect_detail": "FAIL shape-url"
+    },
+    {
+      "name": "shape-url dies when an attribute getter wrapper is an ordinary function",
+      "why": "Getters are method shorthands now, not read back off a `get` literal: a plain function expression would give `get href` a `prototype` and a [[Construct]], which Chrome's getters lack.",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "    var fn = {\n      attr() {\n",
+      "replace": "    var fn = {\n      attr: function () {\n",
+      "gate": "make:test-web",
+      "expect_detail": "FAIL shape-url"
+    },
+    {
+      "name": "shape-url dies when an attribute setter wrapper is an ordinary function",
+      "why": "The setter twin of the getter entry: `set href` must be neither a constructor nor carry a `prototype`.",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "      attr(value) {\n",
+      "replace": "      attr: function (value) {\n",
+      "gate": "make:test-web",
+      "expect_detail": "FAIL shape-url"
+    },
+    {
+      "name": "shape-domexception dies when a member outside the in-place run is not taken off",
+      "why": "layMembers keeps only the leading run already in Blink's order; a member after it must be deleted before it is defined again, or it keeps its old place (a class's `constructor` stays first).",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "      if (!keep && ObjectHasOwn(target, key)) delete target[key];\n",
+      "replace": "      if (false) delete target[key];\n",
+      "gate": "make:test-web",
+      "expect_detail": "FAIL shape-domexception"
+    },
+    {
+      "name": "shape-domexception dies when the in-place run survives a key not found ahead of it",
+      "why": "The run is found by walking the own keys forward from its last member; a key not found ahead (out of order, or absent) must end it, or every later member stays where the class put it.",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "        stringRun = j < count;\n",
+      "replace": "        stringRun = true;\n",
+      "gate": "make:test-web",
+      "expect_detail": "FAIL shape-domexception"
+    },
+    {
+      "name": "shape-url dies when an entry's WebIDL length is not parsed",
+      "why": "parseEntry reads `name:N` by its trailing digits; dropping the length leaves the implementation's own arity, which differs from Blink's for an operation with optional arguments.",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "      entryLength = +StringPrototypeSlice(entry, at + 1, entry.length);\n",
+      "replace": "",
+      "gate": "make:test-web",
+      "expect_detail": "FAIL shape-url"
+    },
+    {
+      "name": "shape-domexception dies when a reused descriptor keeps the previous member's enumerability",
+      "why": "One descriptor object is refilled for every member; each branch must set every field, or `constructor` inherits the enumerable `true` of the operation laid before it.",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "        desc.value = ctor;\n        desc.writable = true;\n        desc.enumerable = false;\n",
+      "replace": "        desc.value = ctor;\n        desc.writable = true;\n",
+      "gate": "make:test-web",
+      "expect_detail": "FAIL shape-domexception"
+    },
+    {
+      "name": "location-basic dies when the page URL is parsed as a failure",
+      "why": "location and cookie parse the page's own URL through parseStringOrNull, which must answer the constructor's URL for a valid one; null makes every page about:blank.",
+      "source": "pkg/runtime/js/internal/url.js",
+      "find": "    if (record === FAILURE) return null;\n    var url = ObjectCreate(URL.prototype);\n",
+      "replace": "    return null;\n",
+      "gate": "make:test-web",
+      "expect_detail": "FAIL location-basic"
     },
     {
       "name": "shape-stacks dies when an error leaving an entry point keeps our frames",
@@ -3742,7 +3823,7 @@
       "find": "  ObjectDefineProperty(FunctionProto, 'toString', { __proto__: null, value: maskedToString });\n",
       "replace": "",
       "gate": "odin:cmd/lava:main.native_shape_mask_is_per_page",
-      "expect_detail": "atob: got op() {"
+      "expect_detail": "atob: got op(_a) {"
     },
     {
       "name": "encoding-webidl dies when encodeInto() accepts any view as dest",
@@ -4164,6 +4245,15 @@
       "expect_detail": "FAIL storage-errors"
     },
     {
+      "name": "tests/dom xpath-result.page dies when an XPath name test matches HTML elements case-sensitively",
+      "why": "Chrome matches an unprefixed name test against an HTML element ignoring ASCII case, so `//P` and `//Div` find `<p>` and `<div>`; a case-sensitive compare finds nothing and every locator written in upper case silently misses.",
+      "source": "pkg/runtime/js/internal/xpath.js",
+      "find": "if (ns === NS_HTML) return nLocalName(el) === s.lower;",
+      "replace": "if (ns === NS_HTML) return nLocalName(el) === s.local;",
+      "gate": "make:test-dom",
+      "expect_detail": "xpath-result.page"
+    },
+    {
       "name": "tests/dom dom-window-events.page dies when a node's path stops at the document",
       "why": "Without the window on the path a window listener sees nothing of a node's event and composedPath() lacks it (the 4a known gap).",
       "source": "pkg/runtime/js/internal/event_target.js",
@@ -4347,10 +4437,19 @@
       "name": "dom-script-defer.page dies when the deferred scripts are not run before DOMContentLoaded",
       "why": "Chrome runs defer scripts after the interactive readystatechange and before DOMContentLoaded; skipping them drops their effects and their load events.",
       "source": "pkg/runtime/page_html.odin",
-      "find": "\tscripts_run_deferred(page)\n",
+      "find": "\t\tif !scripts_run_deferred(page) {\n\t\t\treturn page_dom_live(page)\n\t\t}\n",
       "replace": "",
       "gate": "make:test-dom",
       "expect_detail": "FAIL dom-script-defer.page"
+    },
+    {
+      "name": "page_network_scripts_run_in_document_order dies when a network src is not fetched",
+      "why": "Without the fetch every http(s) script on a page with a URL fails with `error`, so `lava serve` renders real sites without their external scripts.",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "\t\t\tscript_fetch_start(dom, &job, absolute)\n",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.page_network_scripts_run_in_document_order",
+      "expect_detail": "the page saw"
     },
     {
       "name": "dom-script-write.page dies when document.write does not parse its text before returning",
@@ -4405,6 +4504,33 @@
       "replace": "if (rec === undefined || rec.iface !== iface) {\n        throw illegalInvocation();",
       "gate": "make:test-web",
       "expect_detail": "FAIL navigator-apis"
+    },
+    {
+      "name": "serve_waits_for_network_idle dies when fetch does not count its request as in flight",
+      "why": "A network-idle wait that never sees the page's requests ends after its quiet window while an SPA's fetch is still in flight, and the capture lacks what the fetch renders.",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "\tpage_net_begin(state)\n",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.serve_waits_for_network_idle",
+      "expect_detail": "the fetch and XHR renders are missing"
+    },
+    {
+      "name": "serve_network_idle_waits_for_script_fetches dies when a script fetch does not count as in flight",
+      "why": "A network-idle wait blind to `<script src>` fetches closes its quiet window while a script inserted at load is still in flight, and the capture lacks what that script renders.",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "\tpage_net_begin(page.state)\n",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.serve_network_idle_waits_for_script_fetches",
+      "expect_detail": "captured before the script inserted at load ran"
+    },
+    {
+      "name": "serve_network_idle_waits_for_script_fetches dies when an async script in flight does not delay load",
+      "why": "Chrome delays `load` for an async script still being fetched; firing it at DOMContentLoaded under a network-idle wait runs the script after `load`, against a `complete` document.",
+      "source": "pkg/runtime/page_crawl.odin",
+      "find": " || scripts_fetching(page)) {",
+      "replace": ") {",
+      "gate": "odin:cmd/lava:main.serve_network_idle_waits_for_script_fetches",
+      "expect_detail": "the async script did not delay load"
     },
     {
       "name": "serve_runs_the_custom_script dies when a throw in the script does not reject the job",
@@ -4759,6 +4885,51 @@
       "replace": "state = meets(",
       "gate": "odin:cmd/lava:main.window_layout_observers_drive_an_infinite_feed",
       "expect_detail": "feed:"
+    },
+    {
+      "name": "module_graph_evaluates_once_with_live_bindings_and_dynamic_import dies when the module map is bypassed",
+      "why": "A module imported from two places must be fetched and evaluated once (HTML's module map keyed by URL); re-instantiating it on every import runs its side effects twice and splits its bindings between copies.",
+      "source": "pkg/runtime/js/internal/module_loader.js",
+      "find": "    var rec = registry[url];\n    if (rec !== undefined) {",
+      "replace": "    var rec = registry[url];\n    if (false) {",
+      "gate": "odin:cmd/lava:main.module_graph_evaluates_once_with_live_bindings_and_dynamic_import",
+      "expect_detail": "module graph"
+    },
+    {
+      "name": "page_network_module_scripts_fetch_their_graph dies when module_fetch stops reading the network module map",
+      "why": "An http(s) module the page fetched over the network must answer the loader's synchronous walk from the module map; without that branch every network import fails as a fetch error and no module of the graph runs.",
+      "source": "pkg/runtime/page_module.odin",
+      "find": "\tif module_is_network(url) {\n\t\tcached, fetched := module_source(s, url)",
+      "replace": "\tif false && module_is_network(url) {\n\t\tcached, fetched := module_source(s, url)",
+      "gate": "odin:cmd/lava:main.page_network_module_scripts_fetch_their_graph",
+      "expect_detail": "data-log=\"classic,dcl\""
+    },
+    {
+      "name": "page_network_module_scripts_fetch_their_graph dies when an inline module waits for every module fetch, not its own graph",
+      "why": "A module job must wait only for the modules reachable from it; waiting for the page's whole module traffic lets an unrelated import() fetch hold a deferred module script past DOMContentLoaded's order.",
+      "source": "pkg/runtime/page_module.odin",
+      "find": "\treturn len(job.imports) > 0 && module_graph_pending(s, job.imports)",
+      "replace": "\treturn s.module_fetches > 0",
+      "gate": "odin:cmd/lava:main.page_network_module_scripts_fetch_their_graph",
+      "expect_detail": "dyn:dyn,inline:dep"
+    },
+    {
+      "name": "serve_sessions_share_cookies_across_requests dies when the page keeps its own jar",
+      "why": "Without the session's jar on the crawl job, the page's fetch, XHR and document.cookie use a jar of their own: a cookie the page sets is lost to the session's next request, and seed and navigation cookies are invisible to document.cookie.",
+      "source": "pkg/adapters/serve.odin",
+      "find": "\t\tcookie_jar    = &c.session.jar,\n",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.serve_sessions_share_cookies_across_requests",
+      "expect_detail": "captured cookies"
+    },
+    {
+      "name": "serve_routes_through_a_proxy dies when a page's <script src> fetch ignores the request's proxy",
+      "why": "Without the page's proxy on the script request, an external script goes direct to the target (port 1, nothing listening) and fails: the session's proxy would cover the document and fetch()/XHR but leak every <script src> past it.",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "\t\tproxy          = page.state.proxy,\n",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.serve_routes_through_a_proxy",
+      "expect_detail": "proxied script"
     }
   ]
 }

@@ -490,6 +490,11 @@
     // %GeneratorPrototype%.next, for a builtin that steps its own generator: a page can
     // reach and replace the prototype's `next` through any generator of its own.
     GeneratorPrototypeNext: Object.getPrototypeOf(function* () {}).prototype.next,
+    // The same for an async generator (internal/module_loader steps a module body with
+    // top-level await as one), and Promise.prototype.then, which a page can replace.
+    AsyncGeneratorPrototypeNext: Object.getPrototypeOf(async function* () {}).prototype.next,
+    PromisePrototypeThen: Promise.prototype.then,
+    SyntaxError: SyntaxError,
     JSONStringify: JSON.stringify,
     JSONParse: JSON.parse,
     MathTrunc: Math.trunc,
@@ -566,6 +571,10 @@
     StringPrototypeNormalize: caller1(StringProto.normalize),
     StringPrototypeSubstr: caller2(StringProto.substr),
     StringPrototypePadStart: caller2(StringProto.padStart),
+
+    // internal/xpath's number-to-string: Blink formats an XPath number to 6 significant
+    // digits (WTF::String::Number), which is ToPrecision(6).
+    NumberPrototypeToPrecision: caller1(Number.prototype.toPrecision),
 
     Uint8ArrayPrototypeSet: caller2(Uint8Array.prototype.set),
     // %TypedArray%.prototype.subarray — shared by every view type, so reading it
