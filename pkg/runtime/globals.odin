@@ -419,7 +419,8 @@ report_uncaught :: proc(ctx: jsc.JSContextRef, exception: jsc.JSValueRef) -> (ha
 	if state := get_state_from_ctx(ctx); state != nil && state.error_reporter != nil {
 		args := [1]jsc.JSValueRef{exception}
 		thrown: jsc.JSValueRef
-		result := jsc.JSObjectCallAsFunction(ctx, cast(jsc.JSObjectRef)state.error_reporter, nil, 1, raw_data(args[:]), &thrown)
+		reporter := cast(jsc.JSObjectRef)state.error_reporter
+		result := jsc.JSObjectCallAsFunction(ctx, reporter, nil, 1, raw_data(args[:]), &thrown)
 
 		// A throw out of the reporter itself (a limit's termination) leaves the error
 		// unhandled: it is printed below.
@@ -474,7 +475,8 @@ unhandled_rejection_cb :: proc "c" (
 	// canceled is the page's to have handled: not printed, not a failure.
 	if state := get_state_from_ctx(ctx); state != nil && state.rejection_reporter != nil && argument_count >= 2 {
 		thrown: jsc.JSValueRef
-		result := jsc.JSObjectCallAsFunction(ctx, cast(jsc.JSObjectRef)state.rejection_reporter, nil, 2, arguments, &thrown)
+		reporter := cast(jsc.JSObjectRef)state.rejection_reporter
+		result := jsc.JSObjectCallAsFunction(ctx, reporter, nil, 2, arguments, &thrown)
 
 		if thrown == nil && result != nil && jsc.JSValueToBoolean(ctx, result) {
 			return jsc.JSValueMakeUndefined(ctx)

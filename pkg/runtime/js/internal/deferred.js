@@ -12,9 +12,12 @@
 // is that page's uncaught error, a page that has closed runs nothing, and a cleanup's
 // stack holds nothing of this file (cmd/lava/testdata/deferred-chrome pins it).
 //
-// Installed before user code (an eager module, loader.js). The shim is
-// the only function here, and it runs at thread level only: it touches no property a
-// page can hook.
+// It also holds reportException, the one JS entry to HTML's "report an exception"
+// (internal/error_event dispatches the window's `error`; printUncaught prints what no
+// handler canceled).
+//
+// Installed before user code (an eager module, loader.js). The shim runs at thread level
+// only: it touches no property a page can hook.
 (function (require, module, exports, native) {
   'use strict';
 

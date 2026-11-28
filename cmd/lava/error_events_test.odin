@@ -56,7 +56,15 @@ error_events_decide_the_exit_code :: proc(t: ^testing.T) {
 		// eval consumes (destroys) the loop on every path.
 		result := lava.eval(source, "<error-events-test>", &loop, false)
 		defer lava.result_destroy(&result)
-		testing.expectf(t, result.exit_code == want, "%s: exit code %d, want %d (%q)", what, result.exit_code, want, result.message)
+		testing.expectf(
+			t,
+			result.exit_code == want,
+			"%s: exit code %d, want %d (%q)",
+			what,
+			result.exit_code,
+			want,
+			result.message,
+		)
 	}
 
 	run(t, REJECTION_CANCELED_SOURCE, 0, "first canceled rejection")
