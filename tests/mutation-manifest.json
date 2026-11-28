@@ -4804,6 +4804,24 @@
       "replace": "    var rec = registry[url];\n    if (false) {",
       "gate": "odin:cmd/lava:main.module_graph_evaluates_once_with_live_bindings_and_dynamic_import",
       "expect_detail": "module graph"
+    },
+    {
+      "name": "page_network_module_scripts_fetch_their_graph dies when module_fetch stops reading the network module map",
+      "why": "An http(s) module the page fetched over the network must answer the loader's synchronous walk from the module map; without that branch every network import fails as a fetch error and no module of the graph runs.",
+      "source": "pkg/runtime/page_module.odin",
+      "find": "\tif module_is_network(url) {\n\t\tcached, fetched := module_source(s, url)",
+      "replace": "\tif false && module_is_network(url) {\n\t\tcached, fetched := module_source(s, url)",
+      "gate": "odin:cmd/lava:main.page_network_module_scripts_fetch_their_graph",
+      "expect_detail": "data-log=\"classic,dcl\""
+    },
+    {
+      "name": "page_network_module_scripts_fetch_their_graph dies when an inline module waits for every module fetch, not its own graph",
+      "why": "A module job must wait only for the modules reachable from it; waiting for the page's whole module traffic lets an unrelated import() fetch hold a deferred module script past DOMContentLoaded's order.",
+      "source": "pkg/runtime/page_module.odin",
+      "find": "\treturn len(job.imports) > 0 && module_graph_pending(s, job.imports)",
+      "replace": "\treturn s.module_fetches > 0",
+      "gate": "odin:cmd/lava:main.page_network_module_scripts_fetch_their_graph",
+      "expect_detail": "dyn:dyn,inline:dep"
     }
   ]
 }

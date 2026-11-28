@@ -48,7 +48,9 @@ import eventloop "lava:pkg/runtime/eventloop"
 // Module scripts (`type=module`, page_module.odin) are prepared here like a classic
 // external script with `defer`, inline or not: parser-inserted ones run in document order
 // with the `defer` scripts, an `async` or inserted one as a task of its own. They do not
-// set document.currentScript, and an inline one fires no `load`.
+// set document.currentScript, and an inline one fires no `load`. On a page with an http(s)
+// URL a module's graph is fetched over the network ahead of the run (module_request): a
+// module job is ready only once no module of its graph is in flight (module_job_pending).
 //
 // Deviations, each pinned by a tests/dom case or noted as unrecorded:
 //   - an external script is decoded as UTF-8 (a UTF-8 BOM is dropped); a `charset`
@@ -77,19 +79,23 @@ SCRIPT_PAGE_MAX_BYTES :: 128 * 1024 * 1024
 
 // Script_Job is one prepared script waiting to run, or its fetch's failure.
 Script_Job :: struct {
-	node:   html.Node,
+	node:    html.Node,
 	// The script's text, owned (Page_Scripts.allocator); "" once failed.
-	source: string,
-	// The name it runs under: the file it was read from, owned; "" for an inline
-	// script, which runs under the page's name.
-	name:   string,
+	source:  string,
+	// The name it runs under: the file it was read from (or, for a network module, its
+	// URL), owned; "" for an inline script, which runs under the page's name.
+	name:    string,
 	// The fetch failed: running the job fires `error` at the element.
-	failed: bool,
+	failed:  bool,
 	// A module script (page_module.odin).
-	module: bool,
+	module:  bool,
+	// An inline module's static imports, resolved, on a page with an http(s) URL: the
+	// graph it waits for (module_job_pending). Owned; nil otherwise.
+	imports: []string,
 	// A network fetch: the job is ready once it is no longer in flight, and takes its
-	// outcome from it then (script_job_settle). nil for a file or an inline script.
-	fetch:  ^Script_Fetch,
+	// outcome from it then (script_job_settle). nil for a file or an inline script, and
+	// for a module, whose source the module map holds (page_module.odin).
+	fetch:   ^Script_Fetch,
 }
 
 // Script_Fetch is one script's network fetch, allocated with the page's script
@@ -121,38 +127,44 @@ Parse_State :: enum {
 // with it. Bound to the page's allocator at creation (CLAUDE.md §4): it grows from
 // `proc "c"` natives.
 Page_Scripts :: struct {
-	allocator:     runtime.Allocator,
+	allocator:      runtime.Allocator,
 	// The document's file path, which a `src` naming a local file resolves against; ""
 	// for a page with no file. Owned.
-	document_path: string,
+	document_path:  string,
 	// The document's URL when it is an http(s) one, which any other `src` resolves
 	// against and is fetched from over the network; "" for none. Owned.
-	document_url:  string,
+	document_url:   string,
 	// How far the parse has come, and whether html_page_continue is running (a fetch
 	// completing under it leaves the work to it).
-	parse_state:   Parse_State,
-	continuing:    bool,
+	parse_state:    Parse_State,
+	continuing:     bool,
 	// Bytes of network script fetched so far (SCRIPT_PAGE_MAX_BYTES).
-	script_bytes:  int,
+	script_bytes:   int,
 	// The page's own name, under which its inline scripts run. Owned.
-	source_name:   string,
+	source_name:    string,
 	// HTML's "already started" flag: a script element in here never runs again.
-	started:       map[html.Node]struct{},
+	started:        map[html.Node]struct{},
 	// The element whose script is running (document.currentScript); nil between them.
-	current:       html.Node,
+	current:        html.Node,
 	// HTML's script nesting level: parser-inserted scripts running right now. While it
 	// is above 0 the insertion point is defined and document.write parses there.
-	nesting:       int,
+	nesting:        int,
 	// A parser-blocking script a document.write produced, run once the script that
 	// wrote it returns (HTML's "pending parsing-blocking script").
-	pending:       Script_Job,
-	has_pending:   bool,
+	pending:        Script_Job,
+	has_pending:    bool,
 	// `defer` scripts, in document order, run when the parse is done.
-	deferred:      [dynamic]Script_Job,
+	deferred:       [dynamic]Script_Job,
 	// Async and inserted external scripts, oldest first, one per loop task.
-	ready:         [dynamic]Script_Job,
+	ready:          [dynamic]Script_Job,
 	// A loop task to run `ready`'s head is queued.
-	scheduled:     bool,
+	scheduled:      bool,
+	// The page's network module map (page_module.odin): each http(s) module URL a
+	// module script, a static import or an `import()` asked for, fetched once. Keys and
+	// sources owned.
+	modules:        map[string]Module_Entry,
+	// Module fetches in flight (none: no module graph can be pending).
+	module_fetches: int,
 }
 
 // Script_Action is what preparing a script element asks of its caller.
@@ -181,6 +193,7 @@ scripts_init :: proc(s: ^Page_Scripts, allocator: runtime.Allocator) {
 	s.started = make(map[html.Node]struct{}, allocator)
 	s.deferred = make([dynamic]Script_Job, 0, 0, allocator)
 	s.ready = make([dynamic]Script_Job, 0, 0, allocator)
+	s.modules = make(map[string]Module_Entry, allocator)
 }
 
 // scripts_destroy frees what a page's script state holds: the jobs that never ran (the
@@ -199,6 +212,7 @@ scripts_destroy :: proc(s: ^Page_Scripts) {
 		s.has_pending = false
 	}
 
+	modules_destroy(s)
 	delete(s.deferred)
 	delete(s.ready)
 	delete(s.started)
@@ -244,7 +258,7 @@ scripts_parser_reached :: proc(page: ^Page, node: html.Node) {
 	case .Inline:
 		script_execute(page, &job, parser = true)
 	case .Blocking:
-		if s.nesting > 0 || !script_job_ready(&job) {
+		if s.nesting > 0 || !script_job_ready(s, &job) {
 			s.pending = job
 			s.has_pending = true
 		} else {
@@ -260,7 +274,7 @@ scripts_run_pending :: proc(page: ^Page) {
 		s := &page.state.dom.scripts
 
 		// Still in flight: the parser stays paused until script_fetch_done.
-		if !script_job_ready(&s.pending) {
+		if !script_job_ready(s, &s.pending) {
 			return
 		}
 
@@ -290,7 +304,7 @@ scripts_run_deferred :: proc(page: ^Page) -> bool {
 			return true
 		}
 
-		if !script_job_ready(&s.deferred[0]) {
+		if !script_job_ready(s, &s.deferred[0]) {
 			return false
 		}
 
@@ -308,16 +322,27 @@ scripts_run_ready :: proc(page: ^Page) {
 }
 
 // scripts_fetching reports whether an async or inserted external script queued on the
-// page is still being fetched: HTML's "delay the load event" for it, which a caller
-// firing `load` before its loop idles (page_crawl.odin's network-idle wait) must honour.
-// One that has arrived is not counted — html_page_fire_load runs it.
+// page is still being fetched, or any module of the page is: HTML's "delay the load
+// event" for it, which a caller firing `load` before its loop idles (page_crawl.odin's
+// network-idle wait) must honour. One that has arrived is not counted —
+// html_page_fire_load runs it.
+//
+// Deviates:
+//   A module fetch an `import()` started counts too, where Chrome's does not delay
+//   `load`. Unrecorded; a page that loads before its imports settle is not modelled.
 scripts_fetching :: proc(page: ^Page) -> bool {
 	if !page_dom_live(page) {
 		return false
 	}
 
-	for &job in page.state.dom.scripts.ready {
-		if !script_job_ready(&job) {
+	s := &page.state.dom.scripts
+
+	if s.module_fetches > 0 {
+		return true
+	}
+
+	for &job in s.ready {
+		if !script_job_ready(s, &job) {
 			return true
 		}
 	}
@@ -579,9 +604,15 @@ script_prepare_module :: proc(dom: ^Dom_Page, node: html.Node, src: string, has_
 	empty := false
 
 	if has_src {
-		job, empty = script_fetch(dom, node, src)
+		job, empty = module_src_fetch(dom, node, src)
 	} else {
 		job = Script_Job{node = node, source = html.text(node, s.allocator)}
+
+		// Its imports start fetching now, as HTML's "fetch the descendants" does at
+		// preparation; on a page with no URL to fetch from they are read at the run.
+		if s.document_url != "" {
+			job.imports = module_scan(dom.page, job.source, s.document_url)
+		}
 	}
 
 	job.module = true
@@ -676,7 +707,25 @@ script_execute :: proc(page: ^Page, job: ^Script_Job, parser: bool) {
 @(private = "file")
 script_execute_module :: proc(page: ^Page, job: ^Script_Job, source: string) {
 	dom := page.state.dom
-	url := job.name == "" ? "" : module_file_url(job.name, context.temp_allocator)
+	url := ""
+	source := source
+
+	// A network module's text is the module map's (job.name is its URL); a file one's
+	// is the job's own (job.name is its path).
+	if module_is_network(job.name) {
+		url = job.name
+		cached, fetched := module_source(&dom.scripts, url)
+
+		if !fetched {
+			script_fire(page, job.node, "error")
+			return
+		}
+
+		source = cached
+	} else if job.name != "" {
+		url = module_file_url(job.name, context.temp_allocator)
+	}
+
 	name := url if url != "" else dom.scripts.source_name
 	ok, ended := page_run_module_script(page, source, url, name)
 
@@ -724,7 +773,7 @@ scripts_schedule :: proc(dom: ^Dom_Page) {
 	}
 
 	// The head is still in flight: script_fetch_done schedules once it is not.
-	if !script_job_ready(&dom.scripts.ready[0]) {
+	if !script_job_ready(&dom.scripts, &dom.scripts.ready[0]) {
 		return
 	}
 
@@ -762,7 +811,7 @@ scripts_run_one :: proc(page: ^Page) -> bool {
 
 	s := &page.state.dom.scripts
 
-	if len(s.ready) == 0 || !script_job_ready(&s.ready[0]) {
+	if len(s.ready) == 0 || !script_job_ready(s, &s.ready[0]) {
 		return false
 	}
 
@@ -776,7 +825,7 @@ scripts_run_one :: proc(page: ^Page) -> bool {
 // document's path and read from disk; anything else, on a page with an http(s) URL, is
 // resolved against that URL and its network fetch started (the job comes back not ready).
 // `empty` is a src that is empty after stripping whitespace, which fails without a fetch.
-@(private = "file")
+@(private)
 script_fetch :: proc(dom: ^Dom_Page, node: html.Node, src: string) -> (job: Script_Job, empty: bool) {
 	s := &dom.scripts
 	job.node = node
@@ -914,20 +963,10 @@ url_scheme_end :: proc(url: string) -> int {
 script_fetch_start :: proc(dom: ^Dom_Page, job: ^Script_Job, url: string) {
 	page := dom.page
 	s := &dom.scripts
-	budget := SCRIPT_PAGE_MAX_BYTES - s.script_bytes
+	req, ok := script_request(dom, url, "no-cors")
 
-	if page == nil || page.loop == nil || page.state == nil || budget <= 0 {
+	if !ok {
 		return
-	}
-
-	from := http.subresource_context(s.document_url, url)
-	headers := make([dynamic]http.Header, 0, 4, context.temp_allocator)
-	append(&headers, http.Header{"Sec-Fetch-Site", from.site})
-	append(&headers, http.Header{"Sec-Fetch-Mode", "no-cors"})
-	append(&headers, http.Header{"Sec-Fetch-Dest", "script"})
-
-	if from.referer != "" {
-		append(&headers, http.Header{"Referer", from.referer})
 	}
 
 	f := new(Script_Fetch, s.allocator)
@@ -937,12 +976,6 @@ script_fetch_start :: proc(dom: ^Dom_Page, job: ^Script_Job, url: string) {
 		allocator = s.allocator,
 		in_flight = true,
 		url       = strings.clone(url, s.allocator),
-	}
-	req := http.Request {
-		url            = url,
-		headers        = headers[:],
-		max_body_bytes = min(SCRIPT_MAX_BYTES, budget),
-		cookie_jar     = page.state.cookie_jar,
 	}
 
 	// The heap, not the page's allocator: pkg/http may decode a body on a pool worker
@@ -958,6 +991,40 @@ script_fetch_start :: proc(dom: ^Dom_Page, job: ^Script_Job, url: string) {
 	page_net_begin(page.state)
 	job.fetch = f
 	job.failed = false
+}
+
+// script_request is the GET a script element's network fetch makes of `url`: the page's
+// cookie jar, the Sec-Fetch-* headers of a script request in `mode` (`no-cors` for a
+// classic script without `crossorigin`, `cors` for a module) and the Referer, under what
+// is left of the page's script byte budget. Headers in the temp arena. ok false when the
+// page has no loop or the budget is spent.
+@(private)
+script_request :: proc(dom: ^Dom_Page, url, mode: string) -> (req: http.Request, ok: bool) {
+	page := dom.page
+	s := &dom.scripts
+	budget := SCRIPT_PAGE_MAX_BYTES - s.script_bytes
+
+	if page == nil || page.loop == nil || page.state == nil || budget <= 0 {
+		return {}, false
+	}
+
+	from := http.subresource_context(s.document_url, url)
+	headers := make([dynamic]http.Header, 0, 4, context.temp_allocator)
+	append(&headers, http.Header{"Sec-Fetch-Site", from.site})
+	append(&headers, http.Header{"Sec-Fetch-Mode", mode})
+	append(&headers, http.Header{"Sec-Fetch-Dest", "script"})
+
+	if from.referer != "" {
+		append(&headers, http.Header{"Referer", from.referer})
+	}
+
+	req = http.Request {
+		url            = url,
+		headers        = headers[:],
+		max_body_bytes = min(SCRIPT_MAX_BYTES, budget),
+		cookie_jar     = page.state.cookie_jar,
+	}
+	return req, true
 }
 
 // script_fetch_done is a script fetch's completion, on the page's loop thread: a 2xx
@@ -1003,7 +1070,7 @@ script_fetch_done :: proc(response: http.Response, user_data: rawptr) {
 // is, unless a UTF-16 BOM or a non-UTF-8 Content-Type charset names another encoding,
 // which pkg/html's decoders then undo (html.decode_document with the charset as the
 // transport label; only its BOM or transport answer is taken, never its <meta> prescan).
-@(private = "file")
+@(private)
 script_decode :: proc(resp: ^http.Response, allocator: runtime.Allocator) -> (source: string, ok: bool) {
 	body := resp.body[:]
 	label := http.charset(resp)
@@ -1026,7 +1093,7 @@ script_decode :: proc(resp: ^http.Response, allocator: runtime.Allocator) -> (so
 
 // scripts_fetched goes on with whatever a completed fetch let through: the parse or the
 // defer scripts, then the head of the async queue.
-@(private = "file")
+@(private)
 scripts_fetched :: proc(page: ^Page) {
 	dom := page.state.dom
 
@@ -1039,9 +1106,14 @@ scripts_fetched :: proc(page: ^Page) {
 	}
 }
 
-// script_job_ready reports whether a job can run: it has no fetch in flight.
+// script_job_ready reports whether a job can run: it has no fetch in flight, and for a
+// module, no module of its graph is in flight.
 @(private = "file")
-script_job_ready :: proc(job: ^Script_Job) -> bool {
+script_job_ready :: proc(s: ^Page_Scripts, job: ^Script_Job) -> bool {
+	if job.module && module_job_pending(s, job) {
+		return false
+	}
+
 	return job.fetch == nil || !job.fetch.in_flight
 }
 
@@ -1076,6 +1148,7 @@ script_job_free :: proc(s: ^Page_Scripts, job: ^Script_Job) {
 
 	delete(job.source, s.allocator)
 	delete(job.name, s.allocator)
+	module_urls_free(s, job.imports)
 	job^ = {}
 }
 

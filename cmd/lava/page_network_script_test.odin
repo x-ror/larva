@@ -34,6 +34,10 @@ SCRIPTS := [?]struct {
 	{"/d.js", `log.push('d:' + (document.readyState));`},
 	{"/a.js", `window.asyncRan = (window.asyncRan || 0) + 1;`},
 	{"/latin1.js", "log.push('caf\xe9');"},
+	// Module scripts: /m.js imports /dep.js statically and /dyn.js dynamically.
+	{"/m.js", "import { v } from './dep.js';\nlog.push('m:' + v);\nimport('/dyn.js').then(function (ns) { log.push('dyn:' + ns.d); });\n"},
+	{"/dep.js", "log.push('dep');\nexport const v = 'dep';\n"},
+	{"/dyn.js", "export const d = 'dyn';\n"},
 }
 
 @(private = "file")
@@ -121,6 +125,12 @@ script_origin_serve :: proc(o: ^Script_Origin) {
 			}
 		case "/latin1.js":
 			content_type = "text/javascript; charset=iso-8859-1"
+		case "/dep.js":
+			// A module request is a cors one; a classic script's no-cors would not do.
+			if !strings.contains(head, "\r\nSec-Fetch-Mode: cors\r\n") ||
+			   !strings.contains(head, "\r\nSec-Fetch-Dest: script\r\n") {
+				status, body = "403 Forbidden", "log.push('dep:headers');"
+			}
 		}
 
 		out: [512]byte
@@ -185,6 +195,38 @@ addEventListener('load', function () {{
 		output,
 	)
 	testing.expectf(t, strings.contains(output, `data-async="1"`), "the async script did not run: %s", output)
+}
+
+// Module scripts over the network (pkg/runtime/page_module.odin module_request): an
+// external module's `src`, its static import, an inline module's import of the same
+// module (`../dep.js` against the page's /dir/ URL: fetched and evaluated once) and a
+// dynamic `import()`, all from the page's origin, as `cors` script requests. Modules are
+// deferred: they run after the classic script below them, in document order, before
+// DOMContentLoaded; the dynamic import settles after it, and `load` waits for it. Each
+// module job waits for its own graph only, so the inline one does not wait for /dyn.js.
+@(test)
+page_network_module_scripts_fetch_their_graph :: proc(t: ^testing.T) {
+	o, ok := script_origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer script_origin_stop(o)
+	markup := `<body><script>var log = [];
+document.addEventListener('DOMContentLoaded', function () { log.push('dcl'); });
+addEventListener('load', function () { document.body.setAttribute('data-log', log.join(',')); });
+</script><script type="module" src="/m.js"></script>
+<script type="module">import { v } from '../dep.js'; log.push('inline:' + v);</script>
+<script>log.push('classic');</script></body>`
+	output := run_network_page(o.port, markup)
+	defer delete(output)
+	testing.expectf(
+		t,
+		strings.contains(output, `data-log="classic,dep,m:dep,inline:dep,dcl,dyn:dyn"`),
+		"the page saw: %s",
+		output,
+	)
 }
 
 // A script the origin answers 404 for fires `error` at its element, never runs, and the

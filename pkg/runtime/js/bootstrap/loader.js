@@ -148,5 +148,14 @@
     runModule: function (source, url, base, name) {
       return req('internal/module_loader').run(source, url, base, name);
     },
+    // The static imports of a module the page fetched over the network, resolved: what
+    // page_module.odin requests next. Only after a module script prepared the loader.
+    moduleRequests: function (source, base) {
+      return req('internal/module_loader').requests(source, base);
+    },
+    // A module fetch of the page completed: the import()s whose graph arrived go on.
+    moduleFetched: function () {
+      req('internal/module_loader').fetched();
+    },
   });
 });

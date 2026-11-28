@@ -40,9 +40,10 @@
  *     (an anonymous default function is renamed to `default`).
  *   - Import maps and import attributes (`with {type: 'json'}`) are not implemented:
  *     a bare specifier fails to resolve, an attribute is ignored.
- *   - `import()` settles in the importing script's microtask checkpoint: the fetch is
- *     a synchronous file read, where Chrome fetches and settles in a later task
- *     (pinned by cmd/lava/module_script_test.odin).
+ *   - `import()` of a `file:` module settles in the importing script's microtask
+ *     checkpoint: the fetch is a synchronous file read, where Chrome fetches and settles
+ *     in a later task (pinned by cmd/lava/module_script_test.odin). An http(s) one
+ *     waits for its graph's network fetches (`prefetch`/`fetched`), as Chrome's does.
  *   - `import()` in a classic script is not rewritten: it rejects with JSC's own
  *     "Could not import the module" (no host hook on this JSC build).
  *   - The transform's tokenizer decides regex-versus-division from the token before a
@@ -88,9 +89,12 @@
 
   // The natives (pkg/runtime/page_module.odin): fetch(url) is the module's source text,
   // or undefined when it cannot be fetched; compile(source, name) evaluates a classic
-  // script and returns its completion value, throwing what it throws.
+  // script and returns its completion value, throwing what it throws; prefetch(url)
+  // starts a network module's graph fetch and answers whether a module of that graph is
+  // still in flight; `fetched()` is called after each fetch completes.
   var nFetch = native.fetch;
   var nCompile = native.compile;
+  var nPrefetch = native.prefetch;
 
   // Token types.
   var T_NAME = 1;
@@ -132,6 +136,9 @@
   // The errors a failed fetch made, which `run` turns into the element's `error` event
   // rather than a report.
   var fetchErrors = new P.WeakMap();
+
+  // The import()s waiting for their graph's network fetches: {url, resolve}.
+  var waiters = [];
 
   // Record states.
   var S_NEW = 0;
@@ -1210,6 +1217,8 @@
   }
 
   // import(): fetch, link and evaluate on a later microtask, resolving to the namespace.
+  // A module not in the map yet whose graph the page fetches over the network waits for
+  // those fetches first.
   function dynamicImport(specifier, base) {
     return ReflectApply(PromisePrototypeThen, PromiseResolve(undefined), [
       function () {
@@ -1221,27 +1230,78 @@
           // Chrome 158 words it shorter for import() than for a static import.
           throw pageError(new TypeErrorCtor("Failed to resolve module specifier '" + spec + "'"));
         }
-        var rec;
-        try {
-          rec = fetchRecord(url);
-        } catch (error) {
-          if (isFetchError(error)) {
-            throw pageError(
-              new TypeErrorCtor('Failed to fetch dynamically imported module: ' + url),
-            );
-          }
-          throw error;
+        if (registry[url] === undefined && nPrefetch(url)) {
+          var arrived = new PromiseCtor(function (resolve) {
+            waiters[waiters.length] = { __proto__: null, url: url, resolve: resolve };
+          });
+          return ReflectApply(PromisePrototypeThen, arrived, [
+            function () {
+              return importFetched(url);
+            },
+          ]);
         }
-        link(rec);
-        var pending = evaluate(rec);
-        if (pending === undefined) return namespace(rec);
-        return ReflectApply(PromisePrototypeThen, pending, [
-          function () {
-            return namespace(rec);
-          },
-        ]);
+        return importFetched(url);
       },
     ]);
+  }
+
+  // The rest of import() once `url`'s graph is fetchable: walk, link, evaluate.
+  function importFetched(url) {
+    var rec;
+    try {
+      rec = fetchRecord(url);
+    } catch (error) {
+      if (isFetchError(error)) {
+        throw pageError(new TypeErrorCtor('Failed to fetch dynamically imported module: ' + url));
+      }
+      throw error;
+    }
+    link(rec);
+    var pending = evaluate(rec);
+    if (pending === undefined) return namespace(rec);
+    return ReflectApply(PromisePrototypeThen, pending, [
+      function () {
+        return namespace(rec);
+      },
+    ]);
+  }
+
+  /**
+   * The static imports of a module's text, resolved against `base`: what the page
+   * fetches next (page_module.odin module_scan). A text that does not parse, or a
+   * specifier that does not resolve, lists nothing; the walk reports it.
+   * @param {string} source
+   * @param {string} base
+   * @returns {string[]}
+   */
+  function requests(source, base) {
+    var out = [];
+    var t;
+    try {
+      t = transform(source);
+    } catch (_) {
+      return out;
+    }
+    for (var i = 0; i < t.requests.length; i++) {
+      try {
+        out[out.length] = resolveSpecifier(t.requests[i], base);
+      } catch (_) {
+        // Reported by the walk.
+      }
+    }
+    return out;
+  }
+
+  // A module fetch of the page completed: every waiting import() whose graph has now
+  // arrived goes on; the rest wait for the next one.
+  function fetched() {
+    var waiting = waiters;
+    waiters = [];
+    for (var i = 0; i < waiting.length; i++) {
+      var w = waiting[i];
+      if (nPrefetch(w.url)) waiters[waiters.length] = w;
+      else w.resolve(undefined);
+    }
   }
 
   /**
@@ -1278,5 +1338,11 @@
     return true;
   }
 
-  module.exports = { __proto__: null, run: run, transform: transform };
+  module.exports = {
+    __proto__: null,
+    run: run,
+    transform: transform,
+    requests: requests,
+    fetched: fetched,
+  };
 });
