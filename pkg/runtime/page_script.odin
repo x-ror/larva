@@ -304,6 +304,24 @@ scripts_run_ready :: proc(page: ^Page) {
 	for scripts_run_one(page) {}
 }
 
+// scripts_fetching reports whether an async or inserted external script queued on the
+// page is still being fetched: HTML's "delay the load event" for it, which a caller
+// firing `load` before its loop idles (page_crawl.odin's network-idle wait) must honour.
+// One that has arrived is not counted — html_page_fire_load runs it.
+scripts_fetching :: proc(page: ^Page) -> bool {
+	if !page_dom_live(page) {
+		return false
+	}
+
+	for &job in page.state.dom.scripts.ready {
+		if !script_job_ready(&job) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // scripts_inserted runs HTML's insertion steps for the script elements a script put in
 // the tree: each inserted root's subtree, in tree order, is prepared — an inline script
 // runs before this returns — and `parent`'s children changed (a script that got its
@@ -878,8 +896,9 @@ script_fetch_start :: proc(dom: ^Dom_Page, job: ^Script_Job, url: string) {
 		return
 	}
 
-	// NETWORK-IDLE (feat/network-idle): page_net_begin(page.state) here, once per started
-	// fetch, paired with the page_net_end in script_fetch_done. Wired at merge.
+	// Counted for a network-idle wait (page_net.odin) from here, once per started fetch;
+	// script_fetch_done's page_net_end is its one end.
+	page_net_begin(page.state)
 	job.fetch = f
 	job.failed = false
 }
@@ -902,9 +921,10 @@ script_fetch_done :: proc(response: http.Response, user_data: rawptr) {
 		return
 	}
 
-	// NETWORK-IDLE (feat/network-idle): page_net_end(f.page.state) here — the one end for
-	// script_fetch_start's begin, on the loop thread, cancelled fetches included (the state
-	// is still alive during close_begin). A detached fetch (above) has no state left to count.
+	// The one end for script_fetch_start's begin, on the loop thread, a failed or cancelled
+	// fetch included (the state is still alive during close_begin). A detached fetch
+	// (above) is one whose page state is being destroyed, so it has no count left to keep.
+	page_net_end(f.page.state)
 	f.in_flight = false
 	f.failed = true
 

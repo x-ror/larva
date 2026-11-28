@@ -6,7 +6,9 @@
 //
 // Checks, against a node fixture origin on 127.0.0.1:
 //   1. a request renders (the inline script's DOM write is in the body), and so does a
-//      page whose only script is an external one fetched from the origin (`/ext`);
+//      page whose only script is an external one fetched from the origin (`/ext`); a
+//      `wait=networkidle` request has what an SPA fetched after load, and waits for a
+//      slow script inserted at load (`/late`);
 //   2. SIGTERM while a request is in flight: that request is still answered 200, and the
 //      process exits 0 once it has been;
 //   3. SIGINT on an idle server exits 0 as well.
@@ -27,23 +29,37 @@ const PAGES = {
   // `load` waits 400 ms for its timer: long enough to be in flight when the signal lands.
   '/slow':
     '<!doctype html><body><script>setTimeout(() => { document.body.id = "slow-done"; }, 400)</script></body>',
+  // An SPA under a perpetual timer: only a network-idle wait captures what its fetch got.
+  '/spa':
+    '<!doctype html><body><p id="out">empty</p><script>setInterval(() => {}, 20);' +
+    'addEventListener("load", () => fetch("/data").then((r) => r.text()).then((t) => {' +
+    'document.getElementById("out").textContent = t; }));</script></body>',
+  '/data': 'fetched',
+  // A script inserted at load, under a perpetual timer: only its fetch holds a
+  // network-idle wait, and /late.js answers after the quiet window would have closed.
+  '/late':
+    '<!doctype html><body><p id="out">empty</p><script>setInterval(() => {}, 20);' +
+    'addEventListener("load", () => { const s = document.createElement("script");' +
+    's.src = "/late.js"; document.body.appendChild(s); });</script></body>',
 };
 
 let served = 0;
 const SCRIPTS = {
   '/ext.js': 'document.getElementById("x").textContent = "external js ran";',
+  '/late.js': 'document.getElementById("out").textContent = "late js ran";',
 };
 
 const origin = createServer((req, res) => {
   if (SCRIPTS[req.url] !== undefined) {
     res.writeHead(200, { 'Content-Type': 'text/javascript' });
-    res.end(SCRIPTS[req.url]);
+    setTimeout(() => res.end(SCRIPTS[req.url]), req.url === '/late.js' ? 300 : 0);
     return;
   }
   const body = PAGES[req.url];
   served++;
   res.writeHead(body ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(body ?? '');
+  // /data answers late, so the SPA's request is in flight across several of its ticks.
+  setTimeout(() => res.end(body ?? ''), req.url === '/data' ? 100 : 0);
 });
 await new Promise((r) => origin.listen(0, '127.0.0.1', r));
 const originUrl = `http://127.0.0.1:${origin.address().port}`;
@@ -74,6 +90,18 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
       ext.status === 200 && ext.body.includes('<p id="x">external js ran</p>'),
       'a page whose script is fetched from the origin renders after it ran',
       `${ext.status} ${ext.headers['x-larva-error'] ?? ''} ${ext.body}`,
+    );
+    const spa = await render(lava.port, '/spa', '&wait=networkidle&idle_ms=200');
+    check(
+      spa.status === 200 && spa.body.includes('<p id="out">fetched</p>'),
+      'wait=networkidle captures what the page fetched after load, timers running',
+      `${spa.status} ${spa.headers['x-larva-error'] ?? ''} ${spa.body}`,
+    );
+    const late = await render(lava.port, '/late', '&wait=networkidle&idle_ms=100');
+    check(
+      late.status === 200 && late.body.includes('<p id="out">late js ran</p>'),
+      'wait=networkidle waits for a script fetch longer than its quiet window',
+      `${late.status} ${late.headers['x-larva-error'] ?? ''} ${late.body}`,
     );
     const before = served;
     const inflight = render(lava.port, '/slow');
@@ -125,10 +153,10 @@ function startLava() {
   });
 }
 
-function render(port, path) {
+function render(port, path, extra = '') {
   const url = encodeURIComponent(originUrl + path);
   return new Promise((resolve) => {
-    get(`http://127.0.0.1:${port}/render?url=${url}`, (res) => {
+    get(`http://127.0.0.1:${port}/render?url=${url}${extra}`, (res) => {
       const chunks = [];
       res.on('data', (d) => chunks.push(d));
       res.on('end', () =>
