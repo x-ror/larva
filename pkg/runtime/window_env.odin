@@ -2,6 +2,7 @@ package lava_runtime
 
 import "base:runtime"
 import "core:c"
+import "core:strings"
 import jsc "lava:pkg/jsc"
 import profile "lava:pkg/profile"
 
@@ -17,10 +18,15 @@ import profile "lava:pkg/profile"
 // the module would not do: JSC drains it when the loader's call returns, before the
 // page's script starts. Cold: one call per Location-object navigation, so the generic
 // host path.
+//
+// And `navigate(href)`: a navigation to another document (assign/replace/href/a
+// component setter/reload), recorded as Runtime_State.navigation for an embedder that
+// follows it. Cold too.
 make_location_bindings :: proc(ctx: jsc.JSContextRef, page_url: string) -> jsc.JSObjectRef {
 	bindings := jsc.JSObjectMake(ctx, nil, nil)
 	set_named(ctx, bindings, "url", js_string_value(ctx, page_url))
 	inject_native_function(ctx, bindings, "loading", location_loading_cb, arity = 0, constructible = false)
+	inject_native_function(ctx, bindings, "navigate", location_navigate_cb, arity = 1, constructible = false)
 	return bindings
 }
 
@@ -107,6 +113,44 @@ location_loading_cb :: proc "c" (
 	context = runtime.default_context()
 	state := get_state_from_ctx(ctx)
 	return jsc.JSValueMakeBoolean(ctx, b32(state != nil && state.top_script_running))
+}
+
+// location_navigate_cb records `href`, an absolute URL internal/location serialized, as
+// the page's pending navigation; a later one replaces it, as a later navigation cancels an
+// earlier one that has not committed in Chrome. Only http(s) is kept: a `javascript:` URL
+// would run script in this document and a data: or blob: one is not fetched over the
+// network, neither of which a navigation the embedder follows can do.
+@(private = "file")
+location_navigate_cb :: proc "c" (
+	ctx: jsc.JSContextRef,
+	function: jsc.JSObjectRef,
+	this_object: jsc.JSObjectRef,
+	argument_count: c.size_t,
+	arguments: [^]jsc.JSValueRef,
+	exception: ^jsc.JSValueRef,
+) -> jsc.JSValueRef {
+	context = runtime.default_context()
+	state := get_state_from_ctx(ctx)
+
+	if state == nil || argument_count < 1 || !jsc.JSValueIsString(ctx, arguments[0]) {
+		return jsc.JSValueMakeUndefined(ctx)
+	}
+
+	href, allocated := value_to_string(ctx, arguments[0])
+
+	if !allocated {
+		return jsc.JSValueMakeUndefined(ctx)
+	}
+
+	defer delete(href)
+
+	// A serialized URL's scheme is lowercase.
+	if strings.has_prefix(href, "http:") || strings.has_prefix(href, "https:") {
+		delete(state.navigation, state.allocator)
+		state.navigation = strings.clone(href, state.allocator)
+	}
+
+	return jsc.JSValueMakeUndefined(ctx)
 }
 
 @(private = "file")

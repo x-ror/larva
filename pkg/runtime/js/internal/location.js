@@ -13,8 +13,9 @@
  * replaceState, and traversal between the entries those made. Each updates the URL
  * every getter here reads and the session history behind `history`, and fires what
  * Chrome fires at the window for it: `popstate` (PopStateEvent) and `hashchange`
- * (HashChangeEvent), both defined here. A navigation to any other document is not
- * performed (see Location's @deviates).
+ * (HashChangeEvent), both defined here. A navigation to any other document is handed
+ * to the embedder (`native.navigate`), which may load it as a new page — `lava serve`
+ * does (#13) — and is otherwise not performed (see Location's @deviates).
  *
  * Instantiated eagerly (the loader names it), so every capture below is pristine.
  *
@@ -150,6 +151,8 @@
   // Chrome does for a fragment set by a page's top-level script. Larva fires no load
   // event; the native answers true while the top-level script runs (window_env.odin).
   var nativeLoading = native && typeof native.loading === 'function' ? native.loading : null;
+  // Records a navigation to another document for the embedder (window_env.odin).
+  var nativeNavigate = native && typeof native.navigate === 'function' ? native.navigate : null;
   function loading() {
     return nativeLoading !== null && nativeLoading() === true;
   }
@@ -171,9 +174,10 @@
     current = url;
   }
 
-  // HTML's "navigate", for the one case Larva performs: `url` differs from the
-  // document's URL at most in a non-null fragment ("navigate to a fragment"). Every
-  // other URL would load a new document; see Location's @deviates.
+  // HTML's "navigate". In this document only when `url` differs from the document's
+  // URL at most in a non-null fragment ("navigate to a fragment"). Every other URL loads
+  // a new document: it goes to the embedder, and this document carries on unchanged, as
+  // a document in Chrome does until the new one commits; see Location's @deviates.
   //
   // Then the events, as Chrome 158 fires them (tests/web/cases/history-events): popstate
   // at once, inside the navigating call, with the new entry's state (null) — even for a
@@ -182,13 +186,25 @@
   function navigate(url, replace) {
     var href = read(urlHref, url);
     var now = read(urlHref, current);
-    if (StringPrototypeIndexOf(href, '#', 0) === -1) return;
-    if (withoutFragment(href) !== withoutFragment(now)) return;
+    if (
+      StringPrototypeIndexOf(href, '#', 0) === -1 ||
+      withoutFragment(href) !== withoutFragment(now)
+    ) {
+      leave(href);
+      return;
+    }
     // The new entry's classic history state is null, in both forms.
     if (replace || href === now || loading()) replaceEntry(url, null);
     else addEntry(url, null);
     firePopState(null);
     queueHashChange(now, href);
+  }
+
+  // A navigation to another document: the embedder's to follow (Runtime_State
+  // navigation). Session history does not change: the entry would belong to the new
+  // document, which this one never sees.
+  function leave(href) {
+    if (nativeNavigate !== null) nativeNavigate(href);
   }
 
   // WebIDL's DOMString conversion under any context `prefix` (a setter's, too).
@@ -292,9 +308,11 @@
    *   location-errors.expected (Blink's texts).
    * @deviates A navigation to another document — assign/replace/href/a component
    *   setter whose URL differs from the document's in more than the fragment, and
-   *   reload() — is not performed: the page keeps its document and its URL, which is
-   *   what a page in Chrome also observes until the new document commits, except that
-   *   here it never does, and no event fires. An invalid URL's text in a SyntaxError is
+   *   reload() — is handed to the embedder: the page keeps its document and its URL,
+   *   which is what a page in Chrome also observes until the new document commits.
+   *   `lava serve` then loads the URL as a new page (#13; cmd/lava/serve_test.odin);
+   *   other embedders never commit it, and no event fires. Only http(s) URLs are
+   *   followed: `javascript:` is not run, data: and blob: are not loaded. An invalid URL's text in a SyntaxError is
    *   the input as given, where Blink prints its own partial parse (`http://[` reads
    *   `http://[/`). Pinned by cmd/lava/window_env_test.odin.
    */
@@ -395,7 +413,8 @@
       0,
       function () {
         if (!isLocation(this)) throw illegalInvocation();
-        // Not performed: see Location's @deviates.
+        // A new document from the same URL: see Location's @deviates.
+        leave(read(urlHref, current));
       },
     ],
     [

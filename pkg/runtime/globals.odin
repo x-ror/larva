@@ -129,6 +129,12 @@ Runtime_State :: struct {
 	// Touched only on the page's thread.
 	net_inflight:      int,
 	net_last_activity: time.Tick,
+	// The URL of the latest navigation to another document the page asked for through
+	// `location` (window_env.odin's navigate native, internal/location): owned through
+	// `allocator`, "" for none. Larva never replaces a page's document; an embedder that
+	// follows navigations (the crawl driver, page_crawl.odin) reads it and loads the URL
+	// as a new page, every other one ignores it.
+	navigation:        string,
 }
 
 // JS_Callback bridges a JS function into an event-loop Callback. The function
@@ -205,6 +211,7 @@ destroy_runtime_state :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) {
 	wasm_release_jobs(ctx, state)
 	state.cookie_jar = nil
 	cookie.jar_destroy(&state.own_cookie_jar)
+	delete(state.navigation, state.allocator)
 	// Clear the global's private slot BEFORE the free, so get_state_from_ctx can
 	// never hand out a dangling ^Runtime_State. The reachable path is the one the
 	// fail-closed dispatcher defines: host_dispatch_fail -> make_js_error ->
