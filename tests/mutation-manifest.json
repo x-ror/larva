@@ -4939,6 +4939,42 @@
       "replace": "",
       "gate": "odin:cmd/lava:main.serve_routes_through_a_proxy",
       "expect_detail": "proxied script"
+    },
+    {
+      "name": "test-dom dies when an event handler content attribute compiles without its scope chain",
+      "why": "HTML compiles `onclick=\"…\"` with the document, the form owner and the element on its scope chain; without the `with` scopes a handler reading `method` or `localName` throws a ReferenceError instead of logging.",
+      "source": "pkg/runtime/js/internal/event_handlers.js",
+      "find": "    for (var i = 0; i < scopes.length; i++) head += 'with (arguments[' + i + ']) ';\n",
+      "replace": "",
+      "gate": "make:test-dom",
+      "expect_detail": "FAIL dom-event-handlers.page.tree"
+    },
+    {
+      "name": "test-dom dies when an event handler loses its place in the listener list when its value changes",
+      "why": "A handler's listener keeps the position it took when first set; re-adding it on every set moves `onclick = h2` behind listeners added after `onclick = h1`, which Chrome does not.",
+      "source": "pkg/runtime/js/internal/event_handlers.js",
+      "find": "    if (rec.entry === null) rec.entry = attachListener(rec.target, rec.type, processorOf(rec));",
+      "replace": "    deactivate(rec);\n    rec.entry = attachListener(rec.target, rec.type, processorOf(rec));",
+      "gate": "make:test-dom",
+      "expect_detail": "FAIL dom-event-handlers.page.tree"
+    },
+    {
+      "name": "test-dom dies when an uncaught error is not dispatched as the window's error event",
+      "why": "HTML's report-an-exception fires `error` at the window (window.onerror's five-argument form); skipping the dispatch prints the error and leaves the page's handlers blind to it.",
+      "source": "pkg/runtime/js/internal/error_event.js",
+      "find": "    if (reporting) return false;\n",
+      "replace": "    if (reporting || true) return false;\n",
+      "gate": "make:test-dom",
+      "expect_detail": "FAIL dom-error-events.page.tree"
+    },
+    {
+      "name": "error_events_decide_the_exit_code dies when an unhandled rejection skips the unhandledrejection event",
+      "why": "unhandled_rejection_cb must fire the window's unhandledrejection before printing; without it a page that called preventDefault() still fails with exit code 1.",
+      "source": "pkg/runtime/globals.odin",
+      "find": "state.rejection_reporter != nil && argument_count >= 2 {",
+      "replace": "state.rejection_reporter == nil && argument_count >= 2 {",
+      "gate": "odin:cmd/lava:main.error_events_decide_the_exit_code",
+      "expect_detail": "first canceled rejection"
     }
   ]
 }
