@@ -34,7 +34,8 @@ fetch_tls_cleanup :: proc(req: ^Fetch_Request) {
 // (called once the TCP connect completes) and runs the first handshake step. On a
 // setup failure it settles the request with an error.
 fetch_tls_start_handshake :: proc(loop: ^eventloop.Loop, req: ^Fetch_Request) {
-	ssl := openssl.tls_new_client(req.fd, req.host)
+	// http1_only: this transport speaks HTTP/1.1 alone (see tls_new_client).
+	ssl := openssl.tls_new_client(req.fd, req.host, http1_only = true)
 
 	if ssl == nil {
 		fetch_settle_error(req, "fetch: TLS setup failed")

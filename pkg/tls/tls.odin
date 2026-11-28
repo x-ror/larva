@@ -106,6 +106,11 @@ foreign boringssl {
 	SSL_CTX_set_session_cache_mode :: proc(ctx: SSL_CTX, mode: c.int) -> c.int ---
 	SSL_CTX_sess_set_new_cb :: proc(ctx: SSL_CTX, cb: New_Session_Proc) ---
 	SSL_set_enable_ech_grease :: proc(ssl: SSL, enable: c.int) ---
+	// Returns 0 on success, as SSL_CTX_set_alpn_protos does.
+	SSL_set_alpn_protos :: proc(ssl: SSL, protos: [^]u8, protos_len: c.size_t) -> c.int ---
+	SSL_add_application_settings :: proc(ssl: SSL, proto: [^]u8, proto_len: c.size_t, settings: [^]u8, settings_len: c.size_t) -> c.int ---
+	SSL_set_alps_use_new_codepoint :: proc(ssl: SSL, use_new: c.int) ---
+	SSL_get0_alpn_selected :: proc(ssl: SSL, out_data: ^[^]u8, out_len: ^c.uint) ---
 	SSL_set_server_padding_request :: proc(ssl: SSL, num_bytes: u16) ---
 	CRYPTO_BUFFER_alloc :: proc(out_data: ^[^]u8, len: c.size_t) -> CRYPTO_BUFFER ---
 	CRYPTO_BUFFER_free :: proc(buf: CRYPTO_BUFFER) ---
@@ -138,6 +143,10 @@ foreign boringssl {
 	ERR_clear_error :: proc() ---
 	ERR_peek_error :: proc() -> u32 ---
 }
+
+// The ALPN list of a tls_new_client(http1_only = true) connection, in wire format.
+@(private = "file", rodata)
+ALPN_HTTP1 := [?]u8{8, 'h', 't', 't', 'p', '/', '1', '.', '1'}
 
 // g_tls_ctx is a process-wide client context, created lazily on the first https://
 // fetch. SSL_CTX is reference-counted and safe to share across the SSL_new of every
@@ -190,7 +199,14 @@ tls_client_ctx :: proc() -> SSL_CTX {
 // and certificate hostname verification set to `host`, and the profile's per-connection
 // ClientHello settings. Returns nil on any setup failure. The returned SSL must be
 // freed with SSL_free (see fetch_tls_cleanup).
-tls_new_client :: proc(fd: uintptr, host: string) -> SSL {
+//
+// `http1_only` narrows ALPN to http/1.1 and sends no ALPS, for a transport that speaks
+// nothing else: the runtime's JS fetch() (pkg/runtime/fetch_tls.odin), whose HTTP/1.1
+// stack would misread a server's HTTP/2 frames as a response.
+// Deviates: such a connection's JA4 reads `h1` and counts one extension fewer than
+// Chrome's (no ALPS) until fetch() moves onto pkg/http (stage 2). pkg/http offers the
+// profile's list and speaks HTTP/2 when the server picks it.
+tls_new_client :: proc(fd: uintptr, host: string, http1_only := false) -> SSL {
 	ctx := tls_client_ctx()
 
 	if ctx == nil {
@@ -238,8 +254,21 @@ tls_new_client :: proc(fd: uintptr, host: string) -> SSL {
 		tls_resume_session(ssl, host)
 	}
 
-	tls_configure_ssl(ssl, &profile.default_profile().tls)
+	if !tls_configure_ssl(ssl, &profile.default_profile().tls, http1_only) {
+		SSL_free(ssl)
+		return nil
+	}
+
 	return ssl
+}
+
+// tls_alpn_selected returns the protocol the server picked by ALPN, "" when it picked
+// none (the connection is then HTTP/1.1). A view into the SSL, valid while it lives.
+tls_alpn_selected :: proc(ssl: SSL) -> string {
+	data: [^]u8
+	n: c.uint
+	SSL_get0_alpn_selected(ssl, &data, &n)
+	return string(data[:n]) if n > 0 else ""
 }
 
 // tls_host_is_ip reports whether host is an IPv4 or IPv6 literal (so it should be
@@ -265,9 +294,6 @@ tls_host_is_ip :: proc(host: string) -> bool {
 //   n/a — the oracle is Chrome 158's recorded ClientHello
 //   (tests/tls/chrome-158-linux.clienthello.hex); pkg/tls/fingerprint_test.odin
 //   compares Larva's against it field by field and by JA4.
-// Deviates:
-//   ALPN offers http/1.1 only and no ALPS is sent, until H2 (#7): JA4 reads `h1` for
-//   Chrome's `h2` and counts one extension fewer. Pinned by fingerprint_test.odin.
 tls_configure_ctx :: proc(ctx: SSL_CTX, p: ^profile.TLS_Profile) -> bool {
 	if SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1 {
 		return false
@@ -323,13 +349,37 @@ tls_configure_ctx :: proc(ctx: SSL_CTX, p: ^profile.TLS_Profile) -> bool {
 	return true
 }
 
-// tls_configure_ssl applies the settings BoringSSL takes only per connection.
-tls_configure_ssl :: proc(ssl: SSL, p: ^profile.TLS_Profile) {
+// tls_configure_ssl applies the settings BoringSSL takes only per connection: ALPS is
+// one (BoringSSL has no SSL_CTX form of it). false when BoringSSL rejects one, which
+// fails the connection closed for the reason tls_configure_ctx gives.
+tls_configure_ssl :: proc(ssl: SSL, p: ^profile.TLS_Profile, http1_only := false) -> bool {
 	SSL_set_enable_ech_grease(ssl, c.int(p.ech_grease))
 
 	if p.server_padding_request >= 0 {
 		SSL_set_server_padding_request(ssl, u16(p.server_padding_request))
 	}
+
+	if http1_only {
+		return SSL_set_alpn_protos(ssl, raw_data(ALPN_HTTP1[:]), len(ALPN_HTTP1)) == 0
+	}
+
+	if p.alps_protocol != "" {
+		SSL_set_alps_use_new_codepoint(ssl, c.int(p.alps_new_codepoint))
+		proto := transmute([]u8)p.alps_protocol
+
+		if SSL_add_application_settings(
+			   ssl,
+			   raw_data(proto),
+			   len(proto),
+			   raw_data(p.alps_settings),
+			   len(p.alps_settings),
+		   ) !=
+		   1 {
+			return false
+		}
+	}
+
+	return true
 }
 
 @(private = "file")

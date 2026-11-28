@@ -8,9 +8,10 @@
 // A leaf package: it imports nothing, so pkg/http (no JS) and pkg/runtime can both
 // depend on it without either depending on the other.
 //
-// Only the desktop Linux Chrome 158 profile exists, and it is the default. Issue #8 adds
-// the rest (TLS ClientHello, H2 SETTINGS, header sets per destination, Client Hints,
-// macOS/Windows/Android profiles); this table is where those fields go.
+// Only the desktop Linux Chrome 158 profile exists, and it is the default. It carries the
+// TLS ClientHello (#6) and the HTTP/2 connection preface (#7); issue #8 adds the rest
+// (header sets per destination, Client Hints, macOS/Windows/Android profiles), and this
+// table is where those fields go.
 package larva_profile
 
 // The User-Agent is a constant as well as a field: pkg/http's default header table is
@@ -49,6 +50,7 @@ Client_Profile :: struct {
 	ua_data:              UA_Data,
 	connection:           Network_Information,
 	tls:                  TLS_Profile,
+	h2:                   H2_Profile,
 }
 
 // The TLS ClientHello (#6): what pkg/tls configures BoringSSL with so a JA3/JA4 capture
@@ -67,6 +69,12 @@ TLS_Profile :: struct {
 	sigalgs:                 []u16,
 	// ALPN protocol list, in wire format (each name length-prefixed).
 	alpn:                    []u8,
+	// ALPS (application_settings): the ALPN protocol it is offered for ("" sends no
+	// extension), the settings value sent if the server negotiates it, and whether the
+	// extension goes out under the new codepoint (17613) or the old one (17513).
+	alps_protocol:           string,
+	alps_settings:           []u8,
+	alps_new_codepoint:      bool,
 	// draft-ietf-tls-trust-anchor-ids: the TrustAnchorIDs Chrome requests, wire format
 	// without the outer length. Empty sends no extension.
 	trust_anchors:           []u8,
@@ -86,6 +94,44 @@ TLS_Profile :: struct {
 	signed_cert_timestamps:  bool,
 	// Resume with session tickets / TLS 1.3 PSK from a per-host cache.
 	session_resumption:      bool,
+}
+
+// The HTTP/2 connection preface (#7): what pkg/http's H2 client sends before and with
+// its first request, so an Akamai-style H2 fingerprint of Larva reads as this browser's
+// (`SETTINGS|WINDOW_UPDATE|PRIORITY frames|pseudo-header order`). Read off a recorded
+// Chrome preface (tests/h2/, recorded by scripts/record-h2-preface.mjs against a local
+// TLS listener), which pkg/http/h2_fingerprint_test.odin compares Larva's against.
+H2_Profile :: struct {
+	// The SETTINGS frame's entries, in the order they are sent.
+	settings:          []H2_Setting,
+	// The connection-level receive window. The WINDOW_UPDATE that follows SETTINGS
+	// raises the RFC 9113 default (65535) to it, so the frame carries the difference.
+	connection_window: u32,
+	// Order of the request pseudo-header fields.
+	pseudo_order:      [4]H2_Pseudo,
+	// The PRIORITY flag on a request's HEADERS (RFC 7540 §6.2); weight 0 sends none.
+	headers_priority:  H2_Priority,
+}
+
+// An RFC 9113 §6.5.2 setting: its identifier and value.
+H2_Setting :: struct {
+	id:    u16,
+	value: u32,
+}
+
+H2_Pseudo :: enum u8 {
+	Method,
+	Authority,
+	Scheme,
+	Path,
+}
+
+// RFC 7540 §5.3 priority as HEADERS carries it. weight is the effective weight, 1..256
+// (the wire byte is weight-1); 0 means no PRIORITY flag at all.
+H2_Priority :: struct {
+	weight:     int,
+	exclusive:  bool,
+	depends_on: u32,
 }
 
 // navigator.userAgentData (User-Agent Client Hints). The low-entropy values (brands,
@@ -203,12 +249,8 @@ CHROME_158_LINUX := Client_Profile {
 	},
 	connection = {effective_type = "4g", rtt = 50, downlink = 10, save_data = false},
 	// Chrome 158's ClientHello, from tests/tls/chrome-158-linux.clienthello.hex (Chrome for
-	// Testing 158.0.8127.36, headless, Linux, at a non-localhost name).
-	// ALPN offers http/1.1 only: Larva speaks HTTP/1.1 until H2 (#7), and offering h2 to a
-	// server that picks it would break the request. Chrome offers h2,http/1.1 and sends
-	// ALPS (17613) for h2; both are deviations in the JA4 (`h1` for `h2`, one extension
-	// fewer), and fingerprint_test.odin names them. ECH GREASE is off because the
-	// recording carries no encrypted_client_hello extension.
+	// Testing 158.0.8127.36, headless, Linux, at a non-localhost name). ECH GREASE is off
+	// because the recording carries no encrypted_client_hello extension.
 	tls = {
 		cipher_list = "ALL:!aPSK:!ECDSA+SHA1:!3DES",
 		// X25519MLKEM768, X25519, P-256, P-384.
@@ -226,7 +268,20 @@ CHROME_158_LINUX := Client_Profile {
 			0x0806, // rsa_pss_rsae_sha512
 			0x0601, // rsa_pkcs1_sha512
 		},
-		alpn = {8, 'h', 't', 't', 'p', '/', '1', '.', '1'},
+		alpn = {2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'},
+		// ALPS for h2 under the new codepoint, as recorded. The value is Chrome's own
+		// HTTP/2 SETTINGS as a bare payload (6 bytes per entry, no frame header),
+		// matching the h2 settings below; it never reaches the wire unless a server
+		// negotiates ALPS, so no recording here shows it (scripts/record-h2-preface.mjs's
+		// listener is OpenSSL, which has no ALPS).
+		alps_protocol = "h2",
+		alps_settings = {
+			0x00, 0x01, 0x00, 0x01, 0x00, 0x00, // HEADER_TABLE_SIZE 65536
+			0x00, 0x02, 0x00, 0x00, 0x00, 0x00, // ENABLE_PUSH 0
+			0x00, 0x04, 0x00, 0x60, 0x00, 0x00, // INITIAL_WINDOW_SIZE 6291456
+			0x00, 0x06, 0x00, 0x04, 0x00, 0x00, // MAX_HEADER_LIST_SIZE 262144
+		},
+		alps_new_codepoint = true,
 		// The Chrome Root Store's trust anchor IDs (relative OIDs), as recorded.
 		trust_anchors = {
 			0x05, 0x82, 0xdf, 0x13, 0x02, 0x01,
@@ -266,6 +321,22 @@ CHROME_158_LINUX := Client_Profile {
 		ocsp_stapling = true,
 		signed_cert_timestamps = true,
 		session_resumption = true,
+	},
+	// Chrome 158's HTTP/2 preface, from tests/h2/chrome-158-linux.preface.hex (the same
+	// Chrome for Testing build): Akamai fingerprint
+	// `1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p`, and HEADERS flagged
+	// END_STREAM|END_HEADERS|PRIORITY with an exclusive dependency on stream 0, weight 256.
+	h2 = {
+		settings = {
+			{id = 1, value = 65536}, // HEADER_TABLE_SIZE
+			{id = 2, value = 0}, // ENABLE_PUSH
+			{id = 4, value = 6291456}, // INITIAL_WINDOW_SIZE
+			{id = 6, value = 262144}, // MAX_HEADER_LIST_SIZE
+		},
+		// 15 MiB: the WINDOW_UPDATE reads 15663105.
+		connection_window = 15_728_640,
+		pseudo_order = {.Method, .Authority, .Scheme, .Path},
+		headers_priority = {weight = 256, exclusive = true, depends_on = 0},
 	},
 }
 
