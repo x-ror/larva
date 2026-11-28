@@ -9,9 +9,9 @@
 // depend on it without either depending on the other.
 //
 // Only the desktop Linux Chrome 158 profile exists, and it is the default. It carries the
-// TLS ClientHello (#6) and the HTTP/2 connection preface (#7); issue #8 adds the rest
-// (header sets per destination, Client Hints, macOS/Windows/Android profiles), and this
-// table is where those fields go.
+// TLS ClientHello (#6), the HTTP/2 connection preface (#7) and the request header set per
+// destination (#8); macOS/Windows/Android profiles are later work, and this table is where
+// their fields go.
 package larva_profile
 
 // The User-Agent is a constant as well as a field: pkg/http's default header table is
@@ -51,6 +51,58 @@ Client_Profile :: struct {
 	connection:           Network_Information,
 	tls:                  TLS_Profile,
 	h2:                   H2_Profile,
+	// The request header fields per destination, in wire order (#8).
+	headers:              [Destination]Request_Headers,
+}
+
+// What a request fetches, as the Fetch standard's destination: it picks the header set.
+// The zero value is a navigation, what `lava fetch` and `lava serve` make.
+Destination :: enum u8 {
+	Document, // a navigation: Sec-Fetch-Mode navigate
+	Script, // a `<script src>`, classic or module
+	Empty, // fetch() and XMLHttpRequest
+}
+
+// The header fields a client writes for one destination: their order on the wire and the
+// values that depend on the destination alone. Read off a recorded Chrome request
+// (tests/headers/, recorded by scripts/record-request-headers.mjs against a local TLS
+// server), which cmd/lava/request_headers_test.odin compares Larva's requests against.
+// HTTP/1.1 and HTTP/2 share the order: h1 opens with Host and Connection, h2 with the
+// pseudo-fields (H2_Profile.pseudo_order), and only h2 carries Priority.
+Request_Headers :: struct {
+	order:    []Header_Field,
+	accept:   string,
+	// The RFC 9218 Priority field, sent over HTTP/2 only.
+	priority: string,
+}
+
+// One slot in a Request_Headers order. A field the caller set goes in the slot of its
+// name (its value replacing the client's), so a page's `Cookie` or `Accept` keeps
+// Chrome's position; Caller holds the caller's fields no slot names, in the caller's
+// order. The Caller_* slots are where Chrome puts a field a page set itself, which is
+// not where its own value of that field goes: a page's Accept follows User-Agent, the
+// default one follows Sec-CH-UA-Mobile.
+Header_Field :: enum u8 {
+	Content_Length,
+	Caller,
+	Sec_CH_UA,
+	Sec_CH_UA_Mobile,
+	Sec_CH_UA_Platform,
+	Upgrade_Insecure_Requests,
+	User_Agent,
+	Caller_Accept,
+	Caller_Content_Type,
+	Accept,
+	Origin,
+	Sec_Fetch_Site,
+	Sec_Fetch_Mode,
+	Sec_Fetch_User,
+	Sec_Fetch_Dest,
+	Referer,
+	Accept_Encoding,
+	Accept_Language,
+	Cookie,
+	Priority,
 }
 
 // The TLS ClientHello (#6): what pkg/tls configures BoringSSL with so a JA3/JA4 capture
@@ -332,6 +384,82 @@ CHROME_158_LINUX := Client_Profile {
 		connection_window = 15_728_640,
 		pseudo_order = {.Method, .Authority, .Scheme, .Path},
 		headers_priority = {weight = 256, exclusive = true, depends_on = 0},
+	},
+	// Chrome 158's request fields, from tests/headers/chrome-158-linux.{h2,h1}.json (the
+	// same Chrome for Testing build, https at a non-localhost name). Where a slot sits
+	// that no recorded request exercised — Content-Length and Caller for a navigation or a
+	// script, Cookie for a navigation — it follows the fetch() order.
+	headers = {
+		.Document = {
+			order = {
+				.Content_Length,
+				.Caller,
+				.Sec_CH_UA,
+				.Sec_CH_UA_Mobile,
+				.Sec_CH_UA_Platform,
+				.Upgrade_Insecure_Requests,
+				.User_Agent,
+				.Accept,
+				.Origin,
+				.Sec_Fetch_Site,
+				.Sec_Fetch_Mode,
+				.Sec_Fetch_User,
+				.Sec_Fetch_Dest,
+				.Referer,
+				.Accept_Encoding,
+				.Accept_Language,
+				.Cookie,
+				.Priority,
+			},
+			accept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+			priority = "u=0, i",
+		},
+		.Script = {
+			order = {
+				.Content_Length,
+				.Caller,
+				.Sec_CH_UA_Platform,
+				.User_Agent,
+				.Sec_CH_UA,
+				.Sec_CH_UA_Mobile,
+				.Accept,
+				.Origin,
+				.Sec_Fetch_Site,
+				.Sec_Fetch_Mode,
+				.Sec_Fetch_Dest,
+				.Referer,
+				.Accept_Encoding,
+				.Accept_Language,
+				.Cookie,
+				.Priority,
+			},
+			accept = "*/*",
+			priority = "u=1",
+		},
+		.Empty = {
+			order = {
+				.Content_Length,
+				.Caller,
+				.Sec_CH_UA_Platform,
+				.User_Agent,
+				.Caller_Accept,
+				.Sec_CH_UA,
+				.Caller_Content_Type,
+				.Sec_CH_UA_Mobile,
+				.Accept,
+				.Origin,
+				.Sec_Fetch_Site,
+				.Sec_Fetch_Mode,
+				.Sec_Fetch_Dest,
+				.Referer,
+				.Accept_Encoding,
+				.Accept_Language,
+				.Cookie,
+				.Priority,
+			},
+			accept = "*/*",
+			priority = "u=1, i",
+		},
 	},
 }
 

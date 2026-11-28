@@ -204,7 +204,7 @@ ja4 :: proc(h: Hello) -> string {
 
 // larva_hello captures the ClientHello tls_new_client sends for `host`.
 @(private = "file")
-larva_hello :: proc(t: ^testing.T, host: string, http1_only := false) -> (rec: []u8, ok: bool) {
+larva_hello :: proc(t: ^testing.T, host: string) -> (rec: []u8, ok: bool) {
 	fds: [2]posix.FD
 
 	if !testing.expect(t, posix.socketpair(.UNIX, .STREAM, posix.Protocol(0), &fds) == .OK) {
@@ -215,7 +215,7 @@ larva_hello :: proc(t: ^testing.T, host: string, http1_only := false) -> (rec: [
 	defer posix.close(fds[1])
 	// Non-blocking, so SSL_connect writes the ClientHello and returns WANT_READ.
 	posix.fcntl(fds[0], .SETFL, posix.O_NONBLOCK)
-	ssl := tls_new_client(uintptr(fds[0]), host, http1_only)
+	ssl := tls_new_client(uintptr(fds[0]), host)
 
 	if !testing.expect(t, ssl != nil, "tls_new_client failed") {
 		return
@@ -296,27 +296,4 @@ clienthello_matches_chrome_158 :: proc(t: ^testing.T) {
 		larva2, _ := parse_hello(rec2)
 		testing.expect(t, !slice.equal(no_grease(larva.exts[:]), no_grease(larva2.exts[:])), "extension order is not permuted")
 	}
-}
-
-// The JS fetch() transport's connection (tls_new_client http1_only): ALPN narrowed to
-// http/1.1 and no ALPS, because that transport cannot speak HTTP/2 — the one place
-// Larva's ClientHello is not Chrome's, named in tls_new_client's Deviates.
-@(test)
-http1_only_offers_http11_without_alps :: proc(t: ^testing.T) {
-	defer free_all(context.temp_allocator)
-	rec, rec_ok := larva_hello(t, "echo.larva.test", http1_only = true)
-
-	if !rec_ok {
-		return
-	}
-
-	h, ok := parse_hello(rec)
-
-	if !testing.expect(t, ok, "ClientHello does not parse") {
-		return
-	}
-
-	testing.expect_value(t, strings.join(h.alpn[:], ",", context.temp_allocator), "http/1.1")
-	testing.expect(t, !slice.contains(h.exts[:], EXT_ALPS), "ALPS sent on an http/1.1-only connection")
-	testing.expect_value(t, ja4(h)[:10], "t13d1516h1")
 }

@@ -484,8 +484,9 @@ srv_read_reply :: proc "c" (
 
 // A redirect, the cookie it sets, and the request as the server saw it on the wire: the
 // pseudo-fields in the profile's order, :authority from the URL, the Cookie the jar now
-// holds, lowercase names, and none of HTTP/1.1's connection-specific fields — the
-// default `Connection: close` and a caller's Connection alike.
+// holds, lowercase names, the profile's navigation fields in Chrome's order with the
+// caller's own first (request_fields), and none of HTTP/1.1's connection-specific fields —
+// the `Connection: keep-alive` an HTTP/1.1 request opens with and a caller's alike.
 @(test)
 h2_fetch_follows_a_redirect_with_its_cookie :: proc(t: ^testing.T) {
 	s, ok := h2_server_start(t)
@@ -511,7 +512,12 @@ h2_fetch_follows_a_redirect_with_its_cookie :: proc(t: ^testing.T) {
 	testing.expect_value(t, resp.redirects, 1)
 	testing.expect_value(t, resp.url, fmt.tprintf("https://127.0.0.1:%d/headers", s.port))
 	want := fmt.tprintf(
-		":method: GET\n:authority: 127.0.0.1:%d\n:scheme: https\n:path: /headers\nuser-agent: %s\naccept: */*\naccept-encoding: gzip, deflate, br, zstd\ncookie: r=1\nx-test: 1\n",
+		":method: GET\n:authority: 127.0.0.1:%d\n:scheme: https\n:path: /headers\nx-test: 1\n" +
+		"sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"\n" +
+		"sec-ch-ua-mobile: ?0\nsec-ch-ua-platform: \"Linux\"\nupgrade-insecure-requests: 1\nuser-agent: %s\n" +
+		"accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7\n" +
+		"sec-fetch-site: none\nsec-fetch-mode: navigate\nsec-fetch-user: ?1\nsec-fetch-dest: document\n" +
+		"accept-encoding: gzip, deflate, br, zstd\naccept-language: en-US,en;q=0.9\ncookie: r=1\npriority: u=0, i\n",
 		s.port,
 		DEFAULT_USER_AGENT,
 	)

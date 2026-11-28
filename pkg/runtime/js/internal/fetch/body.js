@@ -259,8 +259,8 @@
   // the transport's sink uses: enqueue(bytes) returns whether to keep reading
   // (desiredSize > 0), close() / error(err) settle the stream. enqueue/close are
   // no-ops once the consumer cancelled, so a late chunk is harmless. A chunk's buffer
-  // is transferred into the stream, which is sound because fetch_deliver_chunk
-  // allocates a fresh one per chunk.
+  // is transferred into the stream, which is sound because the native transport
+  // (fetch.odin's fetch_deliver) hands over a buffer it keeps no reference to.
   function makeTransportStream(hooks) {
     return streamInternal.createTransportByteStream(hooks, BODY_HWM);
   }

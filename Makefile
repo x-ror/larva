@@ -25,7 +25,7 @@ endif
 SOURCE ?= console.log('hello from Lava')
 FILE ?=
 
-.PHONY: gates test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build-sqlite-windows build run eval check check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin test-sqlite-odin test-odin-green bench bench-gate fmt clean test-fetch-html-smoke test-serve test-bench-pages-smoke bench-pages bench-html
+.PHONY: gates test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build-sqlite-windows build run eval check check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin test-sqlite-odin test-odin-green bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve test-bench-pages-smoke bench-pages bench-html
 
 help:
 	@printf '%s\n' 'Lava commands'
@@ -80,6 +80,7 @@ help:
 	@printf '%s\n' ''
 	@printf '%s\n' 'Smokes (bind local ports)'
 	@printf '%s\n' '  make test-fetch-html-smoke  lava fetch (redirect, coding, charset) vs tests/dom recordings'
+	@printf '%s\n' '  make test-page-fetch-h2-smoke  a page'"'"'s fetch()/XHR over h2, fields vs tests/headers'
 	@printf '%s\n' '  make test-serve         lava serve: its Odin tests over loopback, then the SIGTERM smoke'
 	@printf '%s\n' '  make test-bench-pages-smoke  bench/pages builds, runs, and fails on a refused page'
 	@printf '%s\n' ''
@@ -351,6 +352,11 @@ endif
 # `#serialize` view. Binds a 127.0.0.1 port, so not in `make test`; needs no Chrome.
 test-fetch-html-smoke: build
 	LAVA_BIN="$(LAVA)" node scripts/run-fetch-html-smoke.mjs
+
+# A page's fetch() and XMLHttpRequest (#8): over HTTP/2 to an h2-only TLS origin, every
+# request's fields in Chrome 158's order and values (tests/headers/).
+test-page-fetch-h2-smoke: build
+	LAVA_BIN="$(LAVA)" node scripts/run-page-fetch-h2-smoke.mjs
 
 # `lava serve` (#15): cmd/lava's serve_* tests — the server driven over loopback against a
 # fixture origin, CPU kills, timeouts, concurrency, allocator pairing and, on one runner
