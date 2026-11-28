@@ -987,7 +987,7 @@ page_heap_check :: proc(page: ^Page) -> bool {
 	// Charged like any entry: the reading's C-API exit drains the VM's microtask queue,
 	// which is empty between steps, but whatever ran would run under the page's limits.
 	vm_cpu_enter(vm)
-	raw, ok := jsc.heap_size_bytes(ctx)
+	raw, live, ok := jsc.heap_stats(ctx)
 	// The schedule below runs on ONE reading's cost. A check that also collects and reads
 	// again costs more, but the collection is the page's own garbage, not the price of
 	// reading, and counted in it stretched the floor: one run went from 7.7 MB just after
@@ -996,10 +996,12 @@ page_heap_check :: proc(page: ^Page) -> bool {
 	vm_cpu_checkpoint(vm)
 	cost := max(vm.cpu_used_ns - start, 0)
 	bytes := raw
+	// Whether a collection ran since the last check, judged before this check runs its own.
+	collected_since := live != vm.heap_last_live
 
 	if ok && raw > vm.heap_limit {
 		jsc.collect_garbage_now(ctx)
-		bytes, ok = jsc.heap_size_bytes(ctx)
+		bytes, live, ok = jsc.heap_stats(ctx)
 	}
 
 	vm_cpu_exit(vm)
@@ -1025,6 +1027,28 @@ page_heap_check :: proc(page: ^Page) -> bool {
 		rate = f64(grown) / f64(since)
 	}
 
+	// A collection between the two readings makes their difference a floor, not a
+	// measurement: it handed the page back the cells of the garbage the last reading
+	// held, and what the page kept since went into those before the capacity grew. A
+	// page keeping objects steadily can then read flat, or lower, and was given the 16x
+	// interval, unchecked for its whole length — 15-22 MB of a 4 MB limit, or never
+	// killed, in runner_kills_a_page_over_its_heap_limit_alone under CPU load: JSC's own
+	// allocation-triggered collection reclaimed the install's garbage between its first
+	// two checks, which read 2.88 then 2.87 MB in one run, 2.83 then 2.76 in another
+	// (traced; the test failed in 1-3 of every 64 parallel runs with 6 busy loops on
+	// 4 cores; never seen unloaded, where that collection fell elsewhere). Such an
+	// interval has no growth to go on, like the first, so it assumes the first's rate. A
+	// false alarm (heapSize also moves by extra memory reported between collections) only
+	// checks sooner. The price is paid by pages that allocate: heapSize moved at all but
+	// one or two of the 9 checks of a page building 35k objects (three traced runs of
+	// heap_limit_sees_growth_a_collection_hid_from_the_reading), so such a page gets the
+	// eta interval at HEAP_CHECK_FIRST_RATE rather than the 16x one wherever the eta is
+	// shorter — still never under one reading's cost. Pinned by
+	// heap_limit_sees_growth_a_collection_hid_from_the_reading.
+	if vm.heap_last_bytes != 0 && collected_since {
+		rate = max(rate, HEAP_CHECK_FIRST_RATE)
+	}
+
 	if rate > 0 && bytes < vm.heap_limit {
 		// Half the time to the limit at that rate: a page that speeds up (measured: 0.22
 		// MB per ms over its first ticks, 0.6 after) would otherwise cross it before the
@@ -1036,6 +1060,8 @@ page_heap_check :: proc(page: ^Page) -> bool {
 	vm.heap_next_ns = vm.cpu_used_ns + max(interval, HEAP_CHECK_MIN_NS)
 	vm.heap_last_bytes = bytes
 	vm.heap_last_ns = vm.cpu_used_ns
+	// After this check's own collection, if it ran one: that one is not news to the next.
+	vm.heap_last_live = live
 
 	if bytes > vm.heap_limit {
 		vm_heap_kill(vm)

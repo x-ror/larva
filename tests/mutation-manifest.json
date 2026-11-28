@@ -364,10 +364,28 @@
       "expect_detail": "kill=Heap_Limit"
     },
     {
+      "name": "heap_limit_sees_growth_a_collection_hid_from_the_reading dies when a collection between checks no longer floors the growth rate",
+      "why": "A collection hands the page back its garbage's cells, so a page keeping objects reads flat; read as no growth, it gets the 16x interval and runs unchecked far past its limit (the runner_kills_a_page_over_its_heap_limit_alone flake under load).",
+      "source": "pkg/runtime/page.odin",
+      "find": "\t\trate = max(rate, HEAP_CHECK_FIRST_RATE)\n",
+      "replace": "",
+      "gate": "odin:cmd/lava:main.heap_limit_sees_growth_a_collection_hid_from_the_reading",
+      "expect_detail": "after a check that read no growth across a collection, the next came after step"
+    },
+    {
+      "name": "heap_limit_sees_growth_a_collection_hid_from_the_reading dies when the check stops noticing a collection since the last one",
+      "why": "The floor applies only when heapSize moved; a check that never sees it move is the old schedule again.",
+      "source": "pkg/runtime/page.odin",
+      "find": "\tcollected_since := live != vm.heap_last_live\n",
+      "replace": "\tcollected_since := false\n",
+      "gate": "odin:cmd/lava:main.heap_limit_sees_growth_a_collection_hid_from_the_reading",
+      "expect_detail": "after a check that read no growth across a collection, the next came after step"
+    },
+    {
       "name": "runner_heap_limit_spares_a_page_that_only_churns_garbage dies when the check stops collecting before its verdict",
       "why": "The reading is the heap's capacity, garbage included; without the collection a page that keeps nothing is killed as if it kept it.",
       "source": "pkg/runtime/page.odin",
-      "find": "\t\tjsc.collect_garbage_now(ctx)\n\t\tbytes, ok = jsc.heap_size_bytes(ctx)\n",
+      "find": "\t\tjsc.collect_garbage_now(ctx)\n\t\tbytes, live, ok = jsc.heap_stats(ctx)\n",
       "replace": "",
       "gate": "odin:cmd/lava:main.runner_heap_limit_spares_a_page_that_only_churns_garbage",
       "expect_detail": "kill=Heap_Limit"

@@ -101,10 +101,13 @@ VM :: struct {
 	// The heap check's schedule, all on the holder's own CPU clock (cpu_used_ns): the
 	// next check is due once cpu_used_ns reaches heap_next_ns; heap_last_bytes and
 	// heap_last_ns are the previous check's reading and when it ended, from which the
-	// next interval estimates the heap's growth. Per holder; vm_acquire clears them.
+	// next interval estimates the heap's growth. heap_last_live is the heap's `heapSize`
+	// as that check left it (jsc.heap_stats), which tells the next check whether a
+	// collection ran in between. Per holder; vm_acquire clears them.
 	heap_next_ns:    i64,
 	heap_last_bytes: i64,
 	heap_last_ns:    i64,
+	heap_last_live:  i64,
 	// The embedded runtime sources as JSScripts of this VM, by source name, made on a
 	// source's first evaluation here and evaluated again by every later page
 	// (vm_script). Survives vm_release; released with the VM, before its group
@@ -301,6 +304,7 @@ vm_acquire :: proc(pool: ^VM_Pool) -> (^VM, VM_Pool_Error) {
 			vm.heap_next_ns = 0
 			vm.heap_last_bytes = 0
 			vm.heap_last_ns = 0
+			vm.heap_last_live = 0
 			vm.pages_hosted += 1
 			return vm, .None
 		}

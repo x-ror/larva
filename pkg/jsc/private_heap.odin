@@ -39,6 +39,27 @@ package jsc
 // The answer is the VM's, not the context's: one page holds a VM at a time, so it is
 // the page's heap plus whatever earlier pages on the VM left that no collection has
 // reclaimed yet.
+heap_size_bytes :: proc "contextless" (ctx: JSContextRef) -> (bytes: i64, ok: bool) {
+	bytes, _, ok = heap_stats(ctx)
+	return
+}
+
+// heap_stats is heap_size_bytes' reading plus, off the same statistics object, the
+// heap's `heapSize`: the bytes the VM's last collection marked live (JSC::Heap::size()).
+//
+// Returns:
+//   capacity  heap_size_bytes' answer.
+//   live      heapSize; 0 before the VM's first collection, -1 when the object carries
+//             no number under that name. Stale by everything allocated since the last
+//             collection, so it is not a size to compare with a limit. What it does
+//             tell is WHETHER a collection ran between two readings: marking recounts
+//             it, and between collections it moves only by extra memory reported to
+//             the heap. The heap-limit check needs exactly that (page_heap_check,
+//             pkg/runtime/page.odin, says why).
+//   ok        As heap_size_bytes'; live means nothing unless ok.
+//
+// One more property read on the object the capacity already paid a heap walk to
+// build, not a second walk.
 when ODIN_OS == .Linux {
 	foreign import libdl_heap "system:dl"
 
@@ -64,9 +85,9 @@ when ODIN_OS == .Linux {
 	@(private = "file", thread_local)
 	g_heap_stats: Memory_Stats_Proc
 
-	heap_size_bytes :: proc "contextless" (ctx: JSContextRef) -> (bytes: i64, ok: bool) {
+	heap_stats :: proc "contextless" (ctx: JSContextRef) -> (capacity: i64, live: i64, ok: bool) {
 		if ctx == nil {
-			return 0, false
+			return 0, -1, false
 		}
 
 		if !g_heap_checked {
@@ -75,25 +96,25 @@ when ODIN_OS == .Linux {
 
 				if p == nil {
 					g_heap_checked = true // definitive: this JSC does not export it
-					return 0, false
+					return 0, -1, false
 				}
 
 				g_heap_stats = transmute(Memory_Stats_Proc)p
 			}
 		} else if !g_heap_ok {
-			return 0, false
+			return 0, -1, false
 		}
 
 		stats := g_heap_stats(ctx)
 
 		if stats == nil {
-			return 0, false
+			return 0, -1, false
 		}
 
 		name := JSStringCreateWithUTF8CString("heapCapacity")
 
 		if name == nil {
-			return 0, false
+			return 0, -1, false
 		}
 
 		v := JSObjectGetProperty(ctx, stats, name, nil)
@@ -102,7 +123,7 @@ when ODIN_OS == .Linux {
 		// No answer at all says nothing about the library's shape: not latched, like a
 		// nil `stats` (CLAUDE.md §4 probe rule). Only an answer of the wrong shape is.
 		if v == nil {
-			return 0, false
+			return 0, -1, false
 		}
 
 		n: f64 = 0
@@ -120,14 +141,41 @@ when ODIN_OS == .Linux {
 		}
 
 		if !g_heap_ok || !(n > 0) {
-			return 0, false
+			return 0, -1, false
 		}
 
-		return i64(n), true
+		return i64(n), heap_stat_number(ctx, stats, "heapSize"), true
+	}
+
+	// heap_stat_number reads `name` off a statistics object: -1 when it is not a
+	// non-negative number. Not latched: heap_stats' latch already judged the object.
+	@(private = "file")
+	heap_stat_number :: proc "contextless" (ctx: JSContextRef, stats: JSObjectRef, name: cstring) -> i64 {
+		key := JSStringCreateWithUTF8CString(name)
+
+		if key == nil {
+			return -1
+		}
+
+		v := JSObjectGetProperty(ctx, stats, key, nil)
+		JSStringRelease(key)
+
+		if v == nil || !JSValueIsNumber(ctx, v) {
+			return -1
+		}
+
+		n := JSValueToNumber(ctx, v, nil)
+
+		// `!(n >= 0)` also catches NaN.
+		if !(n >= 0) || n >= 1e18 {
+			return -1
+		}
+
+		return i64(n)
 	}
 } else {
 	// Honest stub: no private symbol is resolved off Linux, so nothing is sampled.
-	heap_size_bytes :: proc "contextless" (_: JSContextRef) -> (bytes: i64, ok: bool) {
-		return 0, false
+	heap_stats :: proc "contextless" (_: JSContextRef) -> (capacity: i64, live: i64, ok: bool) {
+		return 0, -1, false
 	}
 }

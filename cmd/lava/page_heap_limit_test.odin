@@ -6,7 +6,9 @@ package main
 import "core:log"
 import "core:mem"
 import "core:testing"
+import jsc "lava:pkg/jsc"
 import lava "lava:pkg/runtime"
+import eventloop "lava:pkg/runtime/eventloop"
 
 // The per-page heap limit (Page_Limits.heap_bytes, docs/LARVA.md decision 2): a page
 // whose heap, after a full collection, is over its limit is killed alone with
@@ -217,4 +219,122 @@ runner_heap_limit_spares_a_page_that_only_churns_garbage :: proc(t: ^testing.T) 
 	)
 	lava.page_runner_run(&runner)
 	testing.expectf(t, out.done && out.status == .Ok && out.kill == .None && out.exit == 0, "%s", describe_outcome(out))
+}
+
+// A collection between two heap checks must not read as a page that stopped growing.
+// The check reads capacity, and a collection the schedule did not run (JSC's own,
+// allocation-triggered, at a point no page step controls) hands the page back the
+// cells of its garbage: the objects it keeps next fill those, so the following reading
+// can come in at or under the last one while the kept heap grew. Read as no growth, the
+// check waited its 16x interval, and a page that kept allocating ran on unchecked —
+// runner_kills_a_page_over_its_heap_limit_alone, under CPU load, killed at 15-22 MB of
+// a 4 MB limit or not at all (its install's garbage was what got collected). Here the
+// collection is the test's, so it lands where it must: after a check that read the
+// garbage, before the steps that keep. A 12 MB limit on ~7 MB kept and ~3 MB of
+// garbage: the next check of the schedule's own came after step 9-11 of ~0.29 MB each
+// with the floor (page_heap_check), after step 81-118 without it (ten runs each).
+@(test)
+heap_limit_sees_growth_a_collection_hid_from_the_reading :: proc(t: ^testing.T) {
+	limit := 3 * HEAP_LIMIT
+	loop := eventloop.init(real_time = true)
+	page: lava.Page
+
+	if !lava.page_create(&page, "<hidden-growth>", &loop, limits = {cpu_budget = 30, heap_bytes = limit}) {
+		result, _ := lava.page_close(&page)
+		lava.result_destroy(&result)
+		testing.fail_now(t, "page_create refused the page")
+	}
+
+	lava.page_run_script(
+		&page,
+		`globalThis.keep = Array.from({ length: 40000 }, (_, i) => ({ i, s: 'k' + i })); 0`,
+		"<hidden-growth>",
+	)
+	vm := page.vm
+	ctx := cast(jsc.JSContextRef)page.ctx
+	ok := !page.finished && vm != nil
+	// The two checks around the collection are made due by hand (heap_next_ns = 0),
+	// because where they fall is the whole case and the schedule would otherwise place
+	// them by CPU time: one right after the garbage, so its reading holds it (and, having
+	// seen the heap grow, it would have come soon anyway), and one right after the first
+	// keeping step, while what was kept still fits in the cells the collection freed —
+	// the reading that came in under the last one in the flake. Every check after that
+	// is the schedule's own.
+	//
+	// The garbage is built on a global and dropped by a second script rather than made
+	// and dropped in one hot local: under load, a script's just-dropped values were seen
+	// to survive a full collection while a concurrent JIT compilation was in flight — gone
+	// with JSC_useConcurrentJIT=0 or JSC_useDFGJIT=0 (64 runs each under 6 busy loops), so
+	// the compiler's hold, though which reference holds them was not pinned down. A global
+	// is no compiler's local, and one such run here read 10.4 MB "collected".
+	vm.heap_next_ns = 0
+	lava.page_eval(&page, `globalThis.g = []; for (let i = 0; i < 35000; i++) g.push({ i, s: 'g' + i });`)
+	_, ok = lava.page_eval(&page, `globalThis.g = null;`)
+	with_garbage := vm.heap_last_bytes
+	ok = ok && !page.finished
+
+	jsc.collect_garbage_now(ctx)
+	collected, _ := jsc.heap_size_bytes(ctx)
+	vm.heap_next_ns = 0
+	steps := 0
+	// The step after which the schedule ran its first check of its own, 0 for none.
+	next_check := 0
+	hidden_at: i64
+
+	for ok && steps < 200 {
+		before := vm.heap_last_ns
+		_, ok = lava.page_eval(&page, `for (let i = 0; i < 2500; i++) keep.push({ i, s: 'x' + i });`)
+		steps += 1
+
+		if steps == 1 {
+			hidden_at = vm.heap_last_bytes
+		} else if next_check == 0 && vm.heap_last_ns != before {
+			next_check = steps
+		}
+	}
+
+	result, busy := lava.page_close(&page)
+	defer lava.result_destroy(&result)
+
+	if busy != nil {
+		eventloop.close_finish(busy)
+	}
+
+	log.infof(
+		"hidden growth: %d KB with garbage, %d KB collected, %d KB at the next check, the schedule's own after step %d, killed at %d KB after %d steps (limit %d KB)",
+		with_garbage / 1024,
+		collected / 1024,
+		hidden_at / 1024,
+		next_check,
+		result.heap_bytes / 1024,
+		steps,
+		limit / 1024,
+	)
+	// The case's own preconditions: there was garbage for the collection to hand back,
+	// and the check after it read under the one before — the no-growth reading.
+	testing.expectf(
+		t,
+		with_garbage > collected + 1024 * 1024 && hidden_at > 0 && hidden_at < with_garbage,
+		"no hidden growth to see: %d before the collection, %d after it, %d at the next check",
+		with_garbage,
+		collected,
+		hidden_at,
+	)
+	// What is pinned: the page is checked again soon. 30 steps are ~8.7 MB kept; the
+	// floor's interval (a reading's cost) takes a few, the 16x one 60-140 (mutation in
+	// tests/mutation-manifest.json).
+	testing.expectf(
+		t,
+		next_check > 1 && next_check <= 30,
+		"after a check that read no growth across a collection, the next came after step %d (0: never)",
+		next_check,
+	)
+	testing.expectf(
+		t,
+		result.kill == .Heap_Limit,
+		"%d steps keeping ~0.29 MB each after the collection, and the page was not killed (%v %q)",
+		steps,
+		result.kill,
+		result.message,
+	)
 }
