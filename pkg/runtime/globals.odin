@@ -118,9 +118,9 @@ Runtime_State :: struct {
 	// decision 3), which the jar's mutex lets other threads share.
 	cookie_jar:        ^cookie.Jar,
 	own_cookie_jar:    cookie.Jar,
-	// The proxy the page's fetch() and XMLHttpRequest go through (fetch.odin); the zero
-	// value goes direct. Borrowed: a crawl job's (page_crawl.odin), whose strings outlive
-	// the page.
+	// The proxy the page's fetch(), XMLHttpRequest (fetch.odin) and `<script src>`
+	// (page_script.odin) go through; the zero value goes direct. Borrowed: a crawl job's
+	// (page_crawl.odin), whose strings outlive the page.
 	proxy:             proxy.Proxy,
 	// The page's network activity (page_net.odin): requests begun and not yet ended, and
 	// when one last began or ended — what a network-idle wait (page_crawl.odin) reads.
