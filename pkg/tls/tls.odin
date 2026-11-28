@@ -8,8 +8,8 @@ import "core:strings"
 import "core:sync"
 import profile "lava:pkg/profile"
 
-// BoringSSL client bindings for the HTTPS transports on Linux and Windows: pkg/http's
-// (lava fetch, page navigation) and the runtime's JS fetch (pkg/runtime/fetch_tls.odin).
+// BoringSSL client bindings for pkg/http's HTTPS transport, which carries every request a
+// page makes: its navigation, its scripts, and its fetch() and XMLHttpRequest.
 // We bind only the client-side symbols the non-blocking handshake/read/write needs, plus
 // the ClientHello knobs a client profile sets (#6, #8).
 //
@@ -107,7 +107,6 @@ foreign boringssl {
 	SSL_CTX_sess_set_new_cb :: proc(ctx: SSL_CTX, cb: New_Session_Proc) ---
 	SSL_set_enable_ech_grease :: proc(ssl: SSL, enable: c.int) ---
 	// Returns 0 on success, as SSL_CTX_set_alpn_protos does.
-	SSL_set_alpn_protos :: proc(ssl: SSL, protos: [^]u8, protos_len: c.size_t) -> c.int ---
 	SSL_add_application_settings :: proc(ssl: SSL, proto: [^]u8, proto_len: c.size_t, settings: [^]u8, settings_len: c.size_t) -> c.int ---
 	SSL_set_alps_use_new_codepoint :: proc(ssl: SSL, use_new: c.int) ---
 	SSL_get0_alpn_selected :: proc(ssl: SSL, out_data: ^[^]u8, out_len: ^c.uint) ---
@@ -143,10 +142,6 @@ foreign boringssl {
 	ERR_clear_error :: proc() ---
 	ERR_peek_error :: proc() -> u32 ---
 }
-
-// The ALPN list of a tls_new_client(http1_only = true) connection, in wire format.
-@(private = "file", rodata)
-ALPN_HTTP1 := [?]u8{8, 'h', 't', 't', 'p', '/', '1', '.', '1'}
 
 // g_tls_ctx is a process-wide client context, created lazily on the first https://
 // fetch. SSL_CTX is reference-counted and safe to share across the SSL_new of every
@@ -198,15 +193,9 @@ tls_client_ctx :: proc() -> SSL_CTX {
 // tls_new_client builds a per-request SSL bound to the connected socket `fd`, with SNI
 // and certificate hostname verification set to `host`, and the profile's per-connection
 // ClientHello settings. Returns nil on any setup failure. The returned SSL must be
-// freed with SSL_free (see fetch_tls_cleanup).
-//
-// `http1_only` narrows ALPN to http/1.1 and sends no ALPS, for a transport that speaks
-// nothing else: the runtime's JS fetch() (pkg/runtime/fetch_tls.odin), whose HTTP/1.1
-// stack would misread a server's HTTP/2 frames as a response.
-// Deviates: such a connection's JA4 reads `h1` and counts one extension fewer than
-// Chrome's (no ALPS) until fetch() moves onto pkg/http (stage 2). pkg/http offers the
-// profile's list and speaks HTTP/2 when the server picks it.
-tls_new_client :: proc(fd: uintptr, host: string, http1_only := false) -> SSL {
+// freed with SSL_free. Every connection offers the profile's ALPN list and ALPS, so its
+// JA4 is Chrome's; pkg/http speaks HTTP/2 when the server picks h2.
+tls_new_client :: proc(fd: uintptr, host: string) -> SSL {
 	ctx := tls_client_ctx()
 
 	if ctx == nil {
@@ -254,7 +243,7 @@ tls_new_client :: proc(fd: uintptr, host: string, http1_only := false) -> SSL {
 		tls_resume_session(ssl, host)
 	}
 
-	if !tls_configure_ssl(ssl, &profile.default_profile().tls, http1_only) {
+	if !tls_configure_ssl(ssl, &profile.default_profile().tls) {
 		SSL_free(ssl)
 		return nil
 	}
@@ -352,15 +341,11 @@ tls_configure_ctx :: proc(ctx: SSL_CTX, p: ^profile.TLS_Profile) -> bool {
 // tls_configure_ssl applies the settings BoringSSL takes only per connection: ALPS is
 // one (BoringSSL has no SSL_CTX form of it). false when BoringSSL rejects one, which
 // fails the connection closed for the reason tls_configure_ctx gives.
-tls_configure_ssl :: proc(ssl: SSL, p: ^profile.TLS_Profile, http1_only := false) -> bool {
+tls_configure_ssl :: proc(ssl: SSL, p: ^profile.TLS_Profile) -> bool {
 	SSL_set_enable_ech_grease(ssl, c.int(p.ech_grease))
 
 	if p.server_padding_request >= 0 {
 		SSL_set_server_padding_request(ssl, u16(p.server_padding_request))
-	}
-
-	if http1_only {
-		return SSL_set_alpn_protos(ssl, raw_data(ALPN_HTTP1[:]), len(ALPN_HTTP1)) == 0
 	}
 
 	if p.alps_protocol != "" {

@@ -221,7 +221,9 @@ larva_preface :: proc(t: ^testing.T, url_text: string) -> (out: [dynamic]byte, o
 
 	defer h2_close(&conn)
 
-	if !testing.expect(t, h2_submit(&conn, p, "GET", url, nil, nil, ""), "h2_submit") {
+	rc: Request_Context
+
+	if !testing.expect(t, h2_submit(&conn, p, "GET", url, nil, nil, "", &rc), "h2_submit") {
 		return
 	}
 

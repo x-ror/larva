@@ -79,14 +79,17 @@ function makeCert(dir) {
   const cert = join(dir, 'cert.pem');
   const r = spawnSync(
     'openssl',
-    ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '1'].concat([
-      '-subj',
-      '/CN=a.larva.test',
-      '-keyout',
-      key,
-      '-out',
-      cert,
-    ]),
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'ec',
+      '-pkeyopt',
+      'ec_paramgen_curve:P-256',
+      '-nodes',
+      '-days',
+      '1',
+    ].concat(['-subj', '/CN=a.larva.test', '-keyout', key, '-out', cert]),
     { stdio: 'ignore' },
   );
   if (r.status !== 0) throw new Error('openssl req failed');
@@ -204,7 +207,9 @@ export function format(out) {
   names.forEach((name, i) => {
     lines.push(`    ${JSON.stringify(name)}: [`);
     const fields = out.requests[name];
-    fields.forEach((f, j) => lines.push(`      ${JSON.stringify(f)}${j + 1 < fields.length ? ',' : ''}`));
+    fields.forEach((f, j) =>
+      lines.push(`      ${JSON.stringify(f)}${j + 1 < fields.length ? ',' : ''}`),
+    );
     lines.push(`    ]${i + 1 < names.length ? ',' : ''}`);
   });
   lines.push('  }', '}');

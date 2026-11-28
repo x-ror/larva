@@ -302,16 +302,19 @@ names is reachable: tests/web/cases/globals-window.js pins the set against Chrom
 `cmd/lava/global_surface_test.odin` the internal `__lava*` hooks. A source named
 `*.mjs` is refused (exit 2): module scripts are not supported yet.
 
-### 3.5 I/O transports (`fetch_*`, `pkg/tls`)
+### 3.5 I/O transports (`pkg/http`, `pkg/tls`)
 
-`fetch_transport.odin` is a platform-agnostic connect→[TLS]→write→read state
-machine; each platform supplies only narrow socket primitives, and TLS is a
-swappable backend (BoringSSL, or a rejecting stub). The BoringSSL bindings live in
-their own package, `pkg/tls`, with no runtime or JSC dependency, so a JS-free client
-can share them. DNS — `fetch`'s (`fetch_dns.odin`; `node:dns` is gone with the Node
-profile) — resolves off-loop on the loop's own 4-worker pool (`threadpool.odin`). Streaming request _and_ response bodies are real
-incremental `ReadableStream`s with backpressure. This is the second-strongest
-subsystem after the loop, and it validates the `post_async` design end to end.
+Every request a page makes goes through `pkg/http`'s transfer: its navigation, its
+`<script src>` and module imports, and its `fetch()` and `XMLHttpRequest`
+(`fetch.odin`'s `native.request` runs one exchange on it; `fetch.js` follows the
+redirects and keeps the cookies per credentials mode). So one ClientHello
+(`pkg/tls`, BoringSSL with the profile's settings), one HTTP/2 preface and one header
+set per destination (`pkg/profile`, recorded from Chrome in `tests/headers/`) is what
+a server sees of any of them. The transfer is Linux-only; elsewhere `http.fetch`
+reports `.No_Transport` and a page's fetch() rejects. DNS resolves off-loop on the
+loop's own worker pool (`threadpool.odin`). The transfer buffers a response whole
+(up to its body cap) before the page sees its head, and a request body stream is
+collected before the request starts: `fetch.odin`'s contract names the trade.
 
 ### 3.6 HTML parser (`pkg/html`)
 
@@ -439,25 +442,25 @@ mismatches if the caller uses a custom allocator (an embedder, or the test runne
 tracking allocator). The fix is _localized_ — each request/job captures the owning
 `Runtime_State.allocator` at creation and clones **and** frees through it, so the
 alloc/free pair stays matched no matter which context is active at either end. This is
-applied to `module_cache` keys, `fetch` (`Fetch_Request` method/url/host/path +
-`request_bytes` + the struct), timer bindings (`JS_Callback` + its
+applied to `module_cache` keys, `fetch` (the `Fetch_Request` struct, made in a
+`proc "c"` native and freed from the transfer's `on_done` or the cancel handle), timer bindings (`JS_Callback` + its
 forwarded `args`, freed under eval's context on fire/teardown but under the heap when
 `clearTimeout`/`clearImmediate` dispose synchronously), and the host-native registry's cached
 names (`host_natives.odin`; note that registry's two tables are thread-lived, so their
 _backing_ is bound to a process-lifetime allocator rather than to a state's). The
-payloads a pool worker writes into — `Dns_Lookup_Request` (+ `hostname`) and fetch's
-`DNS_Job` (+ `host`) — capture the **heap** instead of the state's allocator: a worker
+payloads a pool worker writes into — `Dns_Lookup_Request` (+ `hostname`) and
+`pkg/http`'s `DNS_Job` and decode job — capture the **heap** instead of the state's allocator: a worker
 blocked in a lookup can outlive its page and the allocator an embedder handed in (an
 orphan of the page runner's shared pool is disposed by its worker whenever the lookup
 returns — `threadpool.odin`, `page_runner.odin`), so they must not live there
 (pinned by `eval_dns_workers_own_their_requests_on_the_heap`). It is
 deliberately _not_ context-based:
-those structs free under _multiple_ contexts (e.g. `fetch_reclaim_pending` during normal
-operation vs `fetch_destroy_pending` at teardown; a pool job disposed by a worker thread rather than
+those structs free under _multiple_ contexts (e.g. a fetch request freed from the loop's
+`on_done` vs from the cancel handle's `proc "c"` call; a pool job disposed by a worker thread rather than
 the loop thread), which a "rebind `context.allocator` at the callback entry" approach
-cannot cover. Dynamic-array fields (`response`/`carry`/`body_out`, `results`) carry their
+cannot cover. Dynamic-array fields (`results`) carry their
 own bound allocator, so `delete()` already frees them correctly. Guarded by
-`module_cache_alloc_test`, `fetch_dns_alloc_test` and `timer_binding_frees_through_its_own_allocator`
+`module_cache_alloc_test`, `fetch_alloc_test` and `timer_binding_frees_through_its_own_allocator`
 (eval under a tracking allocator asserts no bad frees; the timer test also asserts the
 bindings were routed through it and none leaked).
 
@@ -476,8 +479,8 @@ design ([LARVA.md](LARVA.md) decision 2) and is not built yet: no page object
 exists, and loop handles carry no per-page owner. Package-level state is audited
 for page isolation in [GLOBAL-STATE.md](GLOBAL-STATE.md).
 
-The generic per-loop worker pool (`threadpool.odin`) backs fetch's resolver
-(`fetch_dns.odin`) — and backed `fs.readFile`/`writeFile` and `node:dns` until they were
+The generic per-loop worker pool (`threadpool.odin`) backs `pkg/http`'s resolver and
+body decoding — and backed `fs.readFile`/`writeFile` and `node:dns` until they were
 deleted with the Node profile; the old
 process-global `g_fetch_dns_pool` was folded into it. A worker touches only its own
 request; all JS-value work stays on the loop thread.

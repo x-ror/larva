@@ -1205,15 +1205,6 @@
       "expect_detail": "bytes of the pool were never freed"
     },
     {
-      "name": "eval_fetch_dns_jobs_live_on_the_heap dies when fetch's DNS_Job is allocated from the request allocator",
-      "why": "req.allocator is the runtime's; a lookup's worker re-reads job.host per family and may outlive that allocator (CLAUDE.md §4, #34) — larva#49's page-runner-gated entry, pinned in Lava by where the allocation comes from.",
-      "source": "pkg/runtime/fetch_dns.odin",
-      "find": "\tjob := new(DNS_Job, runtime.heap_allocator())\n\tjob.allocator = runtime.heap_allocator()\n",
-      "replace": "\tjob := new(DNS_Job, req.allocator)\n\tjob.allocator = req.allocator\n",
-      "gate": "odin:cmd/lava:main.eval_fetch_dns_jobs_live_on_the_heap",
-      "expect_detail": "came from eval's allocator, not the heap"
-    },
-    {
       "name": "function_call_lock dies when the loader stops locking Function.prototype.call/apply/bind",
       "why": "Without the lock a replaced Function.prototype.call reaches every callerN primordial, so URLSearchParams.get, util.format, Buffer.from, new URL and TextDecoder break or answer wrongly where node is fine (#450).",
       "source": "pkg/runtime/js/bootstrap/loader.js",
@@ -1872,8 +1863,8 @@
       "name": "request_offers_what_it_decodes dies when build_request stops offering what it decodes",
       "why": "Without an Accept-Encoding a server sends identity, and every page arrives uncompressed.",
       "source": "pkg/http/request.odin",
-      "find": "\tif !has_header(headers, \"Accept-Encoding\") {\n\t\twrite_header(",
-      "replace": "\tif false {\n\t\twrite_header(",
+      "find": "\t\t\tvalue = accept_encoding(url)\n",
+      "replace": "\t\t\tvalue = \"\"\n",
       "gate": "make:test-http-odin",
       "expect_detail": "larva_http.request_offers_what_it_decodes"
     },
@@ -2028,13 +2019,16 @@
       "find": "\tif err != .None {\n\t\treset_response(t)",
       "replace": "\tif err != .None {\n",
       "gate": "make:test-http-odin",
-      "expect_detail": ["failed, yet status", "a failed fetch kept a response"]
+      "expect_detail": [
+        "failed, yet status",
+        "a failed fetch kept a response"
+      ]
     },
     {
       "name": "fetch_decodes_the_response_body dies when a redirect is taken for the final response",
       "why": "A 302 with a Location is followed: the decoded body must be the final response's, its coding the final one's.",
       "source": "pkg/http/transfer_linux.odin",
-      "find": "\tif !folded && is_redirect(status) {",
+      "find": "\tif !folded && t.follow && is_redirect(status) {",
       "replace": "\tif false {",
       "gate": "make:test-http-odin",
       "expect_detail": "fetch br/br: want 1 redirect, got 0"
@@ -2338,7 +2332,7 @@
       "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when a settled fetch keeps its on_error root",
       "why": "A fetch's settle path is where its callbacks are unprotected; missing one leaks a root per fetch, settled or cut short by the page's end.",
       "source": "pkg/runtime/fetch.odin",
-      "find": "\tjs_root_clear(req.ctx, &req.on_error)\n",
+      "find": "\tjs_root_clear(f.ctx, &f.on_error)\n",
       "replace": "",
       "gate": "odin:cmd/lava:main.runner_pages_leave_the_vm_protect_count_where_they_found_it",
       "expect_detail": "fetch page left the VM's protect count"
@@ -4975,6 +4969,60 @@
       "replace": "\t\tif false {\n",
       "gate": "make:test-fetch-html-smoke",
       "expect_detail": "FAIL h2"
+    },
+    {
+      "name": "request_headers_match_chrome_158 dies when fetch()'s field order is not Chrome's",
+      "why": "A server that fingerprints header order reads User-Agent before Sec-CH-UA-Platform as a non-Chrome client on every fetch() and XHR.",
+      "source": "pkg/profile/profile.odin",
+      "find": "\t\t\t\t.Sec_CH_UA_Platform,\n\t\t\t\t.User_Agent,\n\t\t\t\t.Caller_Accept,\n",
+      "replace": "\t\t\t\t.User_Agent,\n\t\t\t\t.Sec_CH_UA_Platform,\n\t\t\t\t.Caller_Accept,\n",
+      "gate": "odin:pkg/http:larva_http.request_headers_match_chrome_158",
+      "expect_detail": "h2 fetch-same-origin field 4: want sec-ch-ua-platform"
+    },
+    {
+      "name": "request_headers_match_chrome_158 dies when Sec-Fetch-Site never answers same-site",
+      "why": "A request to a sibling subdomain would claim cross-site, which Chrome never sends for one; the mismatch is visible to the server and changes SameSite cookie decisions it makes.",
+      "source": "pkg/http/request.odin",
+      "find": "\treturn .Same_Site if cookie_pkg.same_site(from.https, from.host, to.https, to.host) else .Cross_Site\n",
+      "replace": "\treturn .Cross_Site\n",
+      "gate": "odin:pkg/http:larva_http.request_headers_match_chrome_158",
+      "expect_detail": "fetch-same-site field 10: want sec-fetch-site: same-site, got sec-fetch-site: cross-site"
+    },
+    {
+      "name": "test-page-fetch-h2-smoke dies when a page's fetch() takes the navigation's header set",
+      "why": "A fetch() that sends Sec-Fetch-Mode navigate and the document Accept is a request no Chrome page makes.",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "\t\tdestination = .Empty,\n",
+      "replace": "\t\tdestination = .Document,\n",
+      "gate": "make:test-page-fetch-h2-smoke",
+      "expect_detail": "FAIL fetch-same-origin"
+    },
+    {
+      "name": "test-page-fetch-h2-smoke dies when a page's fetch() cannot speak HTTP/2",
+      "why": "The h1-only fetch() transport this replaced: against an h2-only origin a page's own requests fail while its document loads, and elsewhere they present a different protocol than the document.",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "\t\tif openssl.tls_alpn_selected(t.ssl) == \"h2\" {\n",
+      "replace": "\t\tif false {\n",
+      "gate": "make:test-page-fetch-h2-smoke",
+      "expect_detail": "no h2 stream reached the server"
+    },
+    {
+      "name": "test-page-fetch-h2-smoke dies when XMLHttpRequest appends its own Accept",
+      "why": "The page-set slot puts that Accept right after User-Agent, where Chrome's XHR never has one.",
+      "source": "pkg/runtime/js/internal/xhr.js",
+      "find": "      // Appended here, it would go out in the second place (tests/headers \"xhr\").\n",
+      "replace": "      if (getRawHeader(x.headers, 'accept') === null) appendRawHeader(x.headers, 'accept', '*/*');\n",
+      "gate": "make:test-page-fetch-h2-smoke",
+      "expect_detail": "FAIL xhr"
+    },
+    {
+      "name": "eval_fetch_requests_free_through_the_runtime_allocator dies when a request is freed through the ambient allocator",
+      "why": "An aborted fetch is freed inside the cancel handle's proc \"c\" call, whose ambient allocator is the heap: the request leaks out of the embedder's allocator.",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "\tfree(f, f.allocator)\n}\n",
+      "replace": "\tfree(f)\n}\n",
+      "gate": "odin:cmd/lava:main.eval_fetch_requests_free_through_the_runtime_allocator",
+      "expect_detail": "never went back to the runtime allocator"
     }
   ]
 }

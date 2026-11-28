@@ -282,8 +282,8 @@ h2_close :: proc(conn: ^H2_Conn) {
 }
 
 // h2_submit queues the request's HEADERS (and DATA, for a body) on a new stream: the
-// pseudo-header fields in the profile's order, then the regular fields h2_request_headers
-// lists. `body` is borrowed until the transfer ends. false when nghttp2 refuses it.
+// pseudo-header fields in the profile's order, then the regular fields request_fields
+// lists for `rc`. `body` is borrowed until the transfer ends. false when nghttp2 refuses it.
 @(private)
 h2_submit :: proc(
 	conn: ^H2_Conn,
@@ -293,6 +293,7 @@ h2_submit :: proc(
 	headers: []Header,
 	body: []byte,
 	cookie: string,
+	rc: ^Request_Context,
 ) -> bool {
 	authority_sb := strings.builder_make(context.temp_allocator)
 	authority := ""
@@ -305,7 +306,7 @@ h2_submit :: proc(
 		authority = strings.to_string(authority_sb)
 	}
 
-	fields := make([dynamic]Header, 0, 4 + len(headers) + 6, context.temp_allocator)
+	fields := make([dynamic]Header, 0, 4 + len(headers) + 24, context.temp_allocator)
 	for pseudo in p.pseudo_order {
 		switch pseudo {
 		case .Method:
@@ -319,7 +320,7 @@ h2_submit :: proc(
 		}
 	}
 
-	h2_request_headers(&fields, method, url, headers, body, cookie)
+	request_fields(&fields, method, url, headers, body, cookie, rc, true)
 	nva := make([]nghttp2_nv, len(fields), context.temp_allocator)
 	for &f, i in fields {
 		// RFC 9113 §8.2: field names are lowercase on the wire.

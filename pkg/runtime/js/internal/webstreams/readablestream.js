@@ -2852,8 +2852,8 @@
   // reports whether to keep reading (desiredSize > 0 against `highWaterMark` bytes),
   // and is a no-op answering false once the stream is closed, cancelled or errored. A
   // chunk is enqueued as is and NOT transferred (byteControllerEnqueueOwned), so the
-  // transport must hand over a buffer nothing else holds: fetch_deliver_chunk
-  // allocates one per chunk and keeps no reference.
+  // transport must hand over a buffer nothing else holds: fetch.odin's fetch_deliver
+  // gives up the response body's buffer and keeps no reference.
   function createTransportByteStream(hooks, highWaterMark) {
     var stream = newReadableStreamObject();
     var c = newByteController();

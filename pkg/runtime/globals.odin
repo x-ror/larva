@@ -88,12 +88,8 @@ Runtime_State :: struct {
 	// for a page whose loop blocks on its own; the loop holds a pointer to it while it is
 	// watched, which deferred_unwatch_loop ends in page_close.
 	deferred_watch:    eventloop.IO_Watcher,
-	// Settled fetch requests awaiting free. Their teardown is deferred to here
-	// because the io_uring watcher may reference a request once more after it is
-	// stopped; freeing only at destroy keeps that memory valid (see fetch.odin).
-	pending_free:      [dynamic]^Fetch_Request,
-	// Fetches currently owned by this runtime context. Used during abnormal eval
-	// teardown to stop requests and join any DNS worker before the loop/context die.
+	// The page's fetch() and XMLHttpRequest exchanges in flight (fetch.odin), which
+	// teardown cancels before the loop and the context die.
 	active_fetches:    [dynamic]^Fetch_Request,
 	// The page's origin as the embedder gave it (`lava run --origin=`), "" for an opaque
 	// one: an origin or a whole URL, which is then also the page's URL (`location`).
@@ -164,7 +160,7 @@ new_runtime_state :: proc(loop: ^eventloop.Loop) -> ^Runtime_State {
 	// Capture the owning allocator (see the field comment).
 	state.allocator = context.allocator
 	state.error_intrinsics = make(map[string]jsc.JSValueRef)
-	state.active_fetches = make([dynamic]^Fetch_Request)
+	state.active_fetches = make([dynamic]^Fetch_Request, state.allocator)
 	state.wasm_jobs = make([dynamic]Wasm_Job, state.allocator)
 	state.deferred_cleanups = make([dynamic]Deferred_Cleanup, state.allocator)
 	cookie.jar_init(&state.own_cookie_jar, state.allocator)
@@ -178,7 +174,7 @@ destroy_runtime_state :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) {
 	}
 
 	fetch_shutdown_active(state)
-	fetch_destroy_pending(state)
+	delete(state.active_fetches)
 	// Wrappers first (private slot cleared, then unprotected), the document after them.
 	dom_release(ctx, state)
 	// The thread-local host-call registry's entries are keyed by the context POINTER,

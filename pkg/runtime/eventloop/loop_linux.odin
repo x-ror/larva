@@ -328,9 +328,9 @@ platform_unwatch_fd :: proc(loop: ^Loop, watcher: ^IO_Watcher) -> bool {
 		//      carries a stale token and is dropped in drain_uring_completions WITHOUT
 		//      touching the watcher. As far as io_uring is concerned the watcher (and
 		//      its owning request) may be freed the instant unwatch_fd returns — this
-		//      backend needs no deferred reclaim. (The pointer-based backends still hold
-		//      a settled request a couple of loop ticks for their in-flight poll batch,
-		//      which dispatches via the raw watcher pointer; see fetch_reclaim_pending.)
+		//      backend needs no deferred reclaim. (A pointer-based backend's in-flight
+		//      poll batch dispatches via the raw watcher pointer, so an owner freed
+		//      mid-batch is that backend's caller's concern.)
 		// Returns true unconditionally: the logical `watched` flag in the loop wrapper,
 		// not the kernel result, drives active_io_count, and a best-effort cancel that
 		// could not get an SQE is still covered by the generation check.

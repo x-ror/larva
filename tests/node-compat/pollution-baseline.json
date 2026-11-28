@@ -41,6 +41,12 @@
     "accessor": 0,
     "global": 0
   },
+  "internal/cookie.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
   "internal/crypto/random.js": {
     "method": 0,
     "invoke": 0,
@@ -54,6 +60,12 @@
     "global": 0
   },
   "internal/dom.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
+  "internal/dom_reflect.js": {
     "method": 0,
     "invoke": 0,
     "accessor": 0,
@@ -78,10 +90,10 @@
     "global": 0
   },
   "internal/fetch.js": {
-    "method": 8,
+    "method": 6,
     "invoke": 0,
     "accessor": 0,
-    "global": 21
+    "global": 16
   },
   "internal/fetch/body.js": {
     "method": 0,
@@ -125,7 +137,55 @@
     "accessor": 0,
     "global": 0
   },
+  "internal/layout.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
+  "internal/location.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
+  "internal/media.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
+  "internal/module_loader.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
+  "internal/mutation_observer.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
   "internal/native_shape.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
+  "internal/navigator.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
+  "internal/navigator_apis.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
+  "internal/observers.js": {
     "method": 0,
     "invoke": 0,
     "accessor": 0,
@@ -148,6 +208,12 @@
     "invoke": 0,
     "accessor": 0,
     "global": 3
+  },
+  "internal/storage.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
   },
   "internal/structured_clone.js": {
     "method": 4,
@@ -204,6 +270,12 @@
     "global": 15
   },
   "internal/xhr.js": {
+    "method": 0,
+    "invoke": 0,
+    "accessor": 0,
+    "global": 0
+  },
+  "internal/xpath.js": {
     "method": 0,
     "invoke": 0,
     "accessor": 0,

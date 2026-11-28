@@ -1,6 +1,6 @@
-// An HTTP proxy both stacks route through: pkg/http's transfers and the runtime's fetch()
-// (pkg/runtime/fetch_transport.odin), so a `lava serve` request with a proxy sends its
-// navigation and its page's own requests the same way (#9, #15). A package of its own,
+// An HTTP proxy pkg/http's transfers route through — a page's navigation, scripts and
+// its own fetch()/XHR alike — so a `lava serve` request with a proxy sends all of them
+// the same way (#9, #15). A package of its own,
 // like pkg/http/cookie, so the runtime takes the type without linking pkg/http's codecs.
 //
 // An http:// target goes to the proxy in absolute-form (`GET http://host/path`, RFC 9112

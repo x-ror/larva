@@ -20,9 +20,9 @@ import openssl "lava:pkg/tls"
 // stream and then the connection is closed. Connection reuse and multiplexing come with
 // stage 2 (docs/LARVA.md decision 3).
 //
-// The runtime's fetch() (pkg/runtime/fetch*.odin) has its own transport and chunked
-// decoder, bound to JS callbacks through Fetch_Request; this one is not, and is the one
-// meant to stay. Moving fetch() onto it is stage-2 work.
+// Every request a page makes goes through here: its document, its `<script src>` and
+// module imports, and its fetch() and XMLHttpRequest (pkg/runtime/fetch.odin), so they
+// all present the profile's ClientHello, HTTP/2 preface and header set (#8).
 
 // Bytes read from the socket per call.
 @(private = "file")
@@ -134,6 +134,15 @@ Transfer :: struct {
 	start_id:    eventloop.Timer_ID, // the immediate that runs begin; 0 once it has
 	head_total:  int, // head bytes of this response, interim 1xx ones included
 	h2:          H2_Conn, // the HTTP/2 session while state == .H2; session nil otherwise
+	follow:      bool, // Redirect_Mode.Follow
+	destination: Destination,
+	req_mode:    Mode,
+	// Hop_Inputs' fields; the initiator and its parse are owned.
+	initiator:   string,
+	init_url:    Url,
+	has_init:    bool,
+	site_floor:  Site,
+	tainted:     bool,
 }
 
 // transfer_start takes ownership of `url`. The work starts on the next loop turn, so
@@ -146,6 +155,7 @@ transfer_start :: proc(
 	on_done: Done_Proc,
 	user_data: rawptr,
 	allocator: runtime.Allocator,
+	handle: ^Handle,
 ) -> Error {
 	context.allocator = allocator
 	t := new(Transfer)
@@ -165,7 +175,17 @@ transfer_start :: proc(
 		out = make([dynamic]byte),
 		head = make([dynamic]byte),
 		resp = {allocator = allocator, headers = make([dynamic]Header), body = make([dynamic]byte)},
+		destination = req.destination,
+		req_mode = req.mode,
+		follow = req.redirect == .Follow,
 	}
+
+	if req.initiator != "" {
+		if init, err := parse_url(req.initiator); err == .None {
+			t.initiator, t.init_url, t.has_init = strings.clone(req.initiator), init, true
+		}
+	}
+
 	t.headers = make([dynamic]Header, 0, len(req.headers))
 	for &h in req.headers {
 		append(&t.headers, Header{strings.clone(h.name), strings.clone(h.value)})
@@ -190,7 +210,40 @@ transfer_start :: proc(
 	// Timers run before immediates in a tick, so finish cancels this if the timeout
 	// comes first.
 	t.start_id = eventloop.set_immediate(loop, on_start, t)
+
+	if handle != nil {
+		handle^ = Handle(t)
+	}
+
 	return .None
+}
+
+// transfer_cancel finishes the transfer with .Cancelled, wherever it is.
+@(private)
+transfer_cancel :: proc(h: Handle) {
+	t := cast(^Transfer)h
+
+	if t != nil {
+		finish(t, .Cancelled)
+	}
+}
+
+// request_context answers Request_Context for the transfer's current hop.
+@(private = "file")
+request_context :: proc(t: ^Transfer) -> Request_Context {
+	return hop_context(
+		{
+			destination = t.destination,
+			mode = t.req_mode,
+			method = t.method,
+			initiator = t.initiator,
+			init_url = t.init_url,
+			has_init = t.has_init,
+			site_floor = t.site_floor,
+			tainted = t.tainted,
+		},
+		t.url,
+	)
 }
 
 @(private = "file")
@@ -493,6 +546,7 @@ start_write :: proc(t: ^Transfer) {
 		strings.to_string(cookies),
 		absolute,
 		t.proxy.authorization,
+		request_context(t),
 	)
 	strings.builder_destroy(&cookies)
 	t.out_off = 0
@@ -519,7 +573,8 @@ start_h2 :: proc(t: ^Transfer) {
 
 	// nghttp2 copies the fields on submit, so the Cookie value is released right away.
 	cookies := request_cookies(t)
-	submitted := h2_submit(&t.h2, p, t.method, t.url, t.headers[:], t.body, strings.to_string(cookies))
+	rc := request_context(t)
+	submitted := h2_submit(&t.h2, p, t.method, t.url, t.headers[:], t.body, strings.to_string(cookies), &rc)
 	strings.builder_destroy(&cookies)
 
 	if !submitted {
@@ -635,7 +690,7 @@ h2_settle :: proc(t: ^Transfer, ok: bool) -> bool {
 		t.resp.status = c.status
 		store_cookies(t, t.resp.headers[:])
 
-		if is_redirect(c.status) {
+		if t.follow && is_redirect(c.status) {
 			if location, found := header(&t.resp, "Location"); found {
 				redirect(t, c.status, location)
 				return false
@@ -897,7 +952,7 @@ on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []pico.Heade
 		store_cookies(t, headers)
 	}
 
-	if !folded && is_redirect(status) {
+	if !folded && t.follow && is_redirect(status) {
 		if location, ok := find_header(headers, "Location"); ok {
 			redirect(t, status, location)
 			return false
@@ -917,7 +972,7 @@ on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []pico.Heade
 		store_cookies(t, t.resp.headers[:])
 	}
 
-	if folded && is_redirect(status) {
+	if folded && t.follow && is_redirect(status) {
 		if location, ok := header(&t.resp, "Location"); ok {
 			redirect(t, status, location)
 			return false
@@ -1170,6 +1225,12 @@ redirect :: proc(t: ^Transfer, status: int, location: string) {
 		drop_headers(&t.headers, credential_headers())
 	}
 
+	// What request_context reads of the hops behind it.
+	if t.has_init {
+		t.site_floor = max(t.site_floor, request_site(t.init_url, t.url))
+		t.tainted ||= !same_origin(t.url, url) && !same_origin(t.init_url, t.url)
+	}
+
 	close_conn(t)
 	reset_response(t)
 	t.resp.redirects += 1
@@ -1354,6 +1415,12 @@ transfer_free :: proc(t: ^Transfer) {
 	delete(t.body)
 	proxy.destroy(&t.proxy)
 	url_destroy(&t.url)
+
+	if t.has_init {
+		delete(t.initiator)
+		url_destroy(&t.init_url)
+	}
+
 	delete(t.out)
 	delete(t.head)
 	free(t)
