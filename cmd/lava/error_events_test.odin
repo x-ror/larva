@@ -12,7 +12,8 @@ import eventloop "lava:pkg/runtime/eventloop"
 // can observe it before `load` (tests/dom/cases/dom-error-events.page says so); and the
 // exit code is Lava's own signal, which no oracle reads. The pages alternate canceling
 // and not on one pooled VM, so a reporter one page's context left behind would show as a
-// wrong exit code on the next.
+// wrong exit code on the next. What the pages throw is not an Error, so no "Uncaught"
+// line on stderr carries "Error:", the text the mutation gate reads the [ERROR] line by.
 
 // The rejection is canceled; the handler checks what it was given and throws (an
 // uncanceled error, exit 1) if anything is off — a handler that never ran leaves the
@@ -20,32 +21,32 @@ import eventloop "lava:pkg/runtime/eventloop"
 REJECTION_CANCELED_SOURCE :: `
 onunhandledrejection = function (e) {
   var got = e.type + ' ' + (e instanceof PromiseRejectionEvent) + ' ' + e.isTrusted + ' ' + e.cancelable + ' ' +
-    (e.reason && e.reason.message) + ' ' + (e.promise instanceof Promise) + ' ' + (this === globalThis);
+    e.reason + ' ' + (e.promise instanceof Promise) + ' ' + (this === globalThis);
   if (got !== 'unhandledrejection true true true r true true') throw new Error('unhandledrejection saw ' + got);
   e.preventDefault();
 };
-Promise.reject(new Error('r'));
+Promise.reject('r');
 `
 
 // The same rejection, seen and not canceled: the page's failure.
 REJECTION_UNCANCELED_SOURCE :: `
 var seen = 0;
 addEventListener('unhandledrejection', function () { seen++; });
-Promise.reject(new Error('r'));
+Promise.reject('r');
 `
 
 // A timer's throw, canceled by window.onerror's `true` (its special five-argument form).
 ERROR_CANCELED_SOURCE :: `
 onerror = function (message, source, lineno, colno, error) {
-  return arguments.length === 5 && message === 'Uncaught Error: t' && error instanceof Error;
+  return arguments.length === 5 && message === 'Uncaught t' && error === 't';
 };
-setTimeout(function () { throw new Error('t'); });
+setTimeout(function () { throw 't'; });
 `
 
 // The same throw with a handler that does not cancel.
 ERROR_UNCANCELED_SOURCE :: `
 onerror = function () { return false; };
-setTimeout(function () { throw new Error('t'); });
+setTimeout(function () { throw 't'; });
 `
 
 @(test)
