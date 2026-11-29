@@ -7102,6 +7102,16 @@
       "replace": "\t\tcookie_jar     = &page.state.own_cookie_jar,\n",
       "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_send_cookies_with_script_requests",
       "expect_detail": "the script request carried \"sub:\", not the session's cookies"
+    },
+    {
+      "name": "global_surface_has_no_lava_internals dies when a native lands on globalThis as __lava_*",
+      "why": "The microtask shim's uncaught-error native, set on the global instead of passed to the factory, would hand page code the runtime's report hook — the leak the test exists to catch, and no recorded mutation proved it could.",
+      "class": "security",
+      "source": "pkg/runtime/globals.odin",
+      "find": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n",
+      "replace": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n\tset_named(ctx, global, \"__lava_report_uncaught\", cast(jsc.JSValueRef)report)\n",
+      "gate": "odin:pkg/runtime:lava_runtime.global_surface_has_no_lava_internals",
+      "expect_detail": "sync: own:__lava_report_uncaught"
     }
   ]
 }
