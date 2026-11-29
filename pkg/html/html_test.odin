@@ -5,9 +5,10 @@ import "base:runtime"
 import "core:strings"
 import "core:testing"
 
-// What no oracle can see (CLAUDE.md §6): which allocator a callback grows through, and
-// what a refused allocation leaves behind. The attribute cases are here too until a
-// recorded Chrome oracle exists for the DOM (#2).
+// What no oracle can see (CLAUDE.md §6): which allocator a callback grows through, what a
+// refused allocation leaves behind, what a read asked of the wrong kind of node answers,
+// and how a fragment parse ends. How documents parse and serialize is Chrome's: tests/dom
+// and the html5lib corpus.
 
 // Capped is an allocator that refuses any single request above `limit` bytes.
 @(private)
@@ -15,11 +16,6 @@ Capped :: struct {
 	backing: runtime.Allocator,
 	limit:   int,
 	refused: int, // requests over `limit` so far
-}
-
-@(private = "file")
-Nested :: struct {
-	seen: int,
 }
 
 // `<script src>` has a src attribute: a browser treats the script as external (and
@@ -48,54 +44,6 @@ attr_without_a_value_is_present :: proc(t: ^testing.T) {
 
 	v, ok = attr_view(first(t, &s, &p, "#c"), "title")
 	testing.expectf(t, ok && v == "", "empty-string title: got (%q, %v)", v, ok)
-}
-
-// A Node is any node — document(p) hands out the Document — and only an element has an
-// attribute list. Reading one off anything else is a wild read: attr on the Document
-// segfaulted before the shim checked the node type.
-@(test)
-attr_on_a_non_element_is_absent :: proc(t: ^testing.T) {
-	p: Parser
-	defer destroy(&p)
-	parse(t, &p, `<p id=c>text</p>`)
-
-	_, ok := attr_view(document(&p), "id")
-	testing.expect(t, !ok, "the Document node answered an attribute lookup")
-	_, ok = attr_view(nil, "id")
-	testing.expect(t, !ok, "a nil node answered an attribute lookup")
-	testing.expect(t, text(nil) == "", "text(nil) is not empty")
-	_, ok = outer_html(nil)
-	testing.expect(t, !ok, "outer_html(nil) succeeded")
-}
-
-// The second script arrives through write, so its own writes land in the middle of
-// what the first one wrote — before `<b>4</b>`, which was written earlier.
-@(test)
-write_from_a_written_script_goes_before_the_rest :: proc(t: ^testing.T) {
-	on_script :: proc(p: ^Parser, script: Node, user: rawptr) {
-		n := cast(^Nested)user
-		n.seen += 1
-		switch n.seen {
-		case 1:
-			write(p, "<b>1</b><script>inner</script>")
-			write(p, "<b>4</b>")
-		case 2:
-			write(p, "<b>2</b>")
-			write(p, "<b>3</b>")
-		}
-	}
-
-	p: Parser
-	defer destroy(&p)
-	n: Nested
-	parse(t, &p, `<body><script>outer</script><p>tail</p>`, on_script, &n)
-	markup, ok := serialize(&p)
-	defer delete(markup)
-	want :=
-		`<html><head></head><body><script>outer</script>` +
-		`<b>1</b><script>inner</script><b>2</b><b>3</b><b>4</b>` +
-		`<p>tail</p></body></html>`
-	testing.expectf(t, ok && markup == want, "write order: got %s", markup)
 }
 
 // append stores as much as fits before reporting that it could not grow; write must not
@@ -207,9 +155,12 @@ outer_html_reports_a_refused_allocation :: proc(t: ^testing.T) {
 	)
 }
 
-// The tree read API answers its zero value for a node of the wrong kind instead of
-// reading it through the wrong lexbor struct: a text node has no attribute list, and
-// the Document no name. The oracle (tests/dom) only ever asks the right node.
+// The tree read API answers its zero value for a node of the wrong kind, and for nil,
+// instead of reading it through the wrong lexbor struct: only an element has a name and
+// an attribute list (attr on the Document segfaulted before the shim checked the node
+// type), and an element's first words after the node are name ids, which char_data
+// would read as a (pointer, length) pair. The oracle (tests/dom) only ever asks the right
+// node, so every kind is asked every element read here, and the right kinds still answer.
 @(test)
 tree_read_on_the_wrong_node_kind_is_empty :: proc(t: ^testing.T) {
 	p: Parser
@@ -221,78 +172,77 @@ tree_read_on_the_wrong_node_kind_is_empty :: proc(t: ^testing.T) {
 
 	para := first(t, &s, &p, "p")
 	txt := first_child(para)
+	doc := document(&p)
+	dt := first_child(doc)
 	testing.expectf(t, node_type(txt) == .Text, "first child of <p> is %v", node_type(txt))
-	testing.expect(t, first_attr(txt) == nil, "a text node answered an attribute list")
-	testing.expect(t, local_name(txt) == "", "a text node answered a name")
-	testing.expect(t, namespace_of(txt) == .None, "a text node answered a namespace")
-	_, _, _, is_doctype := doctype(txt)
-	testing.expect(t, !is_doctype, "a text node answered as a doctype")
+	testing.expectf(t, node_type(dt) == .Document_Type, "first child of the Document is %v", node_type(dt))
+
+	Kind :: struct {
+		name: string,
+		node: Node,
+	}
+	others := [?]Kind {
+		{"a text node", txt},
+		{"a comment", next_sibling(txt)},
+		{"a doctype", dt},
+		{"the Document", doc},
+		{"a nil node", nil},
+	}
+	for k in others {
+		testing.expectf(t, first_attr(k.node) == nil, "%s answered an attribute list", k.name)
+		_, has := attr_view(k.node, "a")
+		testing.expectf(t, !has, "%s answered an attribute lookup", k.name)
+		testing.expectf(
+			t,
+			local_name(k.node) == "" && qualified_name(k.node) == "" && element_prefix(k.node) == "",
+			"%s answered an element name",
+			k.name,
+		)
+		testing.expectf(t, namespace_of(k.node) == .None, "%s answered a namespace", k.name)
+		testing.expectf(t, pi_target(k.node) == "", "%s answered a target", k.name)
+	}
+
+	for k in ([?]Kind{{"an element", para}, {"a doctype", dt}, {"the Document", doc}, {"a nil node", nil}}) {
+		data, ok := char_data(k.node)
+		// The length only: a read through the wrong struct leaves `data` pointing nowhere.
+		testing.expectf(t, !ok && len(data) == 0, "%s answered character data (%d bytes, %v)", k.name, len(data), ok)
+	}
+
+	// The right kinds still answer, so the empty answers above are not a reader that
+	// answers nothing at all.
 	data, ok := char_data(txt)
 	testing.expectf(t, ok && data == "text", "text data: (%q, %v)", data, ok)
-
-	_, ok = char_data(para)
-	testing.expect(t, !ok, "an element answered character data")
+	v, has := attr_view(para, "a")
+	testing.expectf(t, has && v == "1", "<p a=1> reads (%q, %v)", v, has)
+	testing.expectf(t, qualified_name(para) == "p", "<p>'s qualified name is %q", qualified_name(para))
+	_, _, _, is_doctype := doctype(txt)
+	testing.expect(t, !is_doctype, "a text node answered as a doctype")
 	testing.expect(t, template_content(para) == nil, "<p> answered template content")
-	testing.expect(t, local_name(document(&p)) == "", "the Document answered a name")
-	testing.expect(t, first_attr(document(&p)) == nil, "the Document answered an attribute list")
 
 	testing.expect(t, node_type(nil) == .Undefined, "nil has a node type")
 	testing.expect(t, first_child(nil) == nil && next_sibling(nil) == nil, "nil has relatives")
+	testing.expect(t, parent(nil) == nil && prev_sibling(nil) == nil && last_child(nil) == nil, "nil has relatives")
+	testing.expect(t, parent(doc) == nil, "the Document has a parent")
+	testing.expect(t, last_child(txt) == nil, "a text node has a last child")
 	testing.expect(t, next_attr(nil) == nil && attr_value(nil) == "", "a nil attribute has a value")
 	testing.expect(t, attr_namespace(nil) == .None && attr_local_name(nil) == "", "a nil attribute has a name")
+	testing.expect(t, text(nil) == "", "text(nil) is not empty")
+	_, ok = outer_html(nil)
+	testing.expect(t, !ok, "outer_html(nil) succeeded")
 }
 
-// lexbor gives an attribute its element's namespace unless foreign content adjusted it;
-// DOM puts every unadjusted attribute in no namespace. Names keep the case the parser
-// adjusts in SVG (`viewBox`), which lexbor's own local name folds.
-@(test)
-attributes_are_in_no_namespace_unless_adjusted :: proc(t: ^testing.T) {
-	p: Parser
-	defer destroy(&p)
-	parse(t, &p, `<p data-x=1></p><svg viewbox=0 xlink:href=#a></svg>`)
-	s: Selectors
-	testing.expect(t, selectors_init(&s), "no selector engine")
-	defer selectors_destroy(&s)
-
-	a := first_attr(first(t, &s, &p, "p"))
-	testing.expectf(t, attr_namespace(a) == .None, "data-x on <p> is in %v", attr_namespace(a))
-	testing.expectf(t, attr_local_name(a) == "data-x" && attr_value(a) == "1", "data-x reads %q", attr_local_name(a))
-
-	svg := first(t, &s, &p, "svg")
-	testing.expectf(t, namespace_of(svg) == .SVG, "<svg> is in %v", namespace_of(svg))
-	a = first_attr(svg)
-	testing.expectf(t, attr_namespace(a) == .None, "viewBox on <svg> is in %v", attr_namespace(a))
-	testing.expectf(t, attr_local_name(a) == "viewBox", "viewbox adjusted to %q", attr_local_name(a))
-	a = next_attr(a)
-	testing.expectf(t, attr_namespace(a) == .XLink, "xlink:href is in %v", attr_namespace(a))
-	testing.expectf(t, attr_local_name(a) == "href", "xlink:href local name %q", attr_local_name(a))
-	testing.expect(t, next_attr(a) == nil, "a third attribute on <svg>")
-}
-
-// The context decides how a fragment parses: `<td>` is a cell under a `tr` and a parse
-// error dropped under a `div`. The parse is over when parse_fragment returns.
+// The parse is over when parse_fragment returns: write refuses and pump answers .Done.
+// How the context shapes the fragment (`<td>` a cell under a `tr`, dropped under a
+// `div`) is the html5lib corpus's, judged against Chrome by html5lib_corpus_matches_chrome.
 @(test)
 a_fragment_parses_in_its_context :: proc(t: ^testing.T) {
-	src := transmute([]byte)string("<td>a")
-
 	p: Parser
 	defer destroy(&p)
-	root, ok := parse_fragment(&p, "tr", src)
+	_, ok := parse_fragment(&p, "tr", transmute([]byte)string("<td>a"))
 	testing.expectf(t, ok, "fragment parse failed: %s", error_message(&p))
-	cell := first_child(root)
-	testing.expectf(t, local_name(cell) == "td", "under a tr: first child %q", local_name(cell))
-	inner, inner_ok := inner_html(root, context.temp_allocator)
-	testing.expectf(t, inner_ok && inner == "<td>a</td>", "under a tr: %q", inner)
 	testing.expect(t, !write(&p, "<b>"), "write accepted after a fragment parse")
 	_, status := pump(&p)
 	testing.expectf(t, status == .Done, "pump after a fragment parse: %v", status)
-
-	q: Parser
-	defer destroy(&q)
-	root, ok = parse_fragment(&q, "div", src)
-	testing.expect(t, ok, "fragment parse under a div failed")
-	inner, inner_ok = inner_html(root, context.temp_allocator)
-	testing.expectf(t, inner_ok && inner == "a", "under a div: %q", inner)
 }
 
 // A `svg <name>` / `math <name>` context is an element in that namespace, named as the

@@ -1981,14 +1981,14 @@
       "expect_detail": "refused write left 4 bytes behind"
     },
     {
-      "name": "write_from_a_written_script_goes_before_the_rest dies when pump leaves the insertion point at the end of the written text",
+      "name": "dom-script-write.page dies when pump leaves the insertion point at the end of the written text",
       "why": "The insertion point after a script is where that script ended, not the end of everything written so far; otherwise a script that arrived through document.write writes after its siblings instead of right after itself.",
       "class": "parity",
       "source": "pkg/html/parser.odin",
       "find": "\t\t\tp.ins = p.written.off\n",
       "replace": "\t\t\tp.ins = len(p.written.buf)\n",
-      "gate": "make:test-html-odin",
-      "expect_detail": "<script>inner</script><b>4</b><b>2</b><b>3</b>"
+      "gate": "dom:dom-script-write.page",
+      "expect_detail": "after ext</p><span id="
     },
     {
       "name": "query_all_grows_out_in_the_callers_allocator dies when query_all stops binding a zero-value out",
@@ -4087,24 +4087,24 @@
       "expect_detail": "got:  \"abc\""
     },
     {
-      "name": "attributes_are_in_no_namespace_unless_adjusted dies when attr_namespace reports lexbor's element namespace for an attribute",
+      "name": "html5lib_corpus_matches_chrome dies when attr_namespace reports lexbor's element namespace for an attribute",
       "why": "lexbor stores an unadjusted attribute under its element's namespace; passed through, every attribute of every element reads as namespaced and the dump refuses it.",
       "class": "lifetime",
       "source": "pkg/html/node.odin",
       "find": "\tcase NS_UNDEF, NS_HTML, NS_SVG, NS_MATH:\n\t\treturn .None",
       "replace": "\tcase NS_UNDEF:\n\t\treturn .None",
-      "gate": "odin:pkg/html:larva_html.attributes_are_in_no_namespace_unless_adjusted",
-      "expect_detail": "data-x on <p> is in HTML"
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-adoption01-010.tree: differs from Chrome"
     },
     {
-      "name": "attributes_are_in_no_namespace_unless_adjusted dies when attr_local_name folds an adjusted SVG name",
+      "name": "html5lib_corpus_matches_chrome dies when attr_local_name folds an adjusted SVG name",
       "why": "lexbor's attribute local name is lowercase; DOM's localName is the parser-adjusted `viewBox`.",
       "class": "parity",
       "source": "pkg/html/node.odin",
       "find": "\tif attr_namespace(attr) == .None {\n\t\treturn attr_qualified_name(attr)\n\t}\n\n\tn: c.size_t\n\ts := lxb_dom_attr_local_name(attr, &n)",
       "replace": "\tn: c.size_t\n\ts := lxb_dom_attr_local_name(attr, &n)",
-      "gate": "odin:pkg/html:larva_html.attributes_are_in_no_namespace_unless_adjusted",
-      "expect_detail": "viewbox adjusted to \"viewbox\""
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-tests11-001.tree: differs from Chrome"
     },
     {
       "name": "tree_read_on_the_wrong_node_kind_is_empty dies when first_attr reads a non-element as an element",
@@ -4114,10 +4114,17 @@
       "find": "\tif node_type(node) != .Element {\n\t\treturn nil\n\t}\n\n\treturn Attr((cast(^Lxb_Element)node).first_attr)",
       "replace": "\treturn Attr((cast(^Lxb_Element)node).first_attr)",
       "gate": "make:test-html-odin",
-      "expect_detail": [
-        "a text node answered an attribute list",
-        "tree_read_on_the_wrong_node_kind_is_empty"
-      ]
+      "expect_detail": "answered an attribute list"
+    },
+    {
+      "name": "tree_read_on_the_wrong_node_kind_is_empty dies when the shim's attribute lookup stops checking the node kind",
+      "why": "attr_view on the Document or a text node would read an attribute list out of a struct that has none: a wild read the page can reach through any attribute call on a non-element.",
+      "class": "security",
+      "source": "pkg/html/shim/larva_html.c",
+      "find": "*len = 0;\n\tif (node == NULL || node->type != LXB_DOM_NODE_TYPE_ELEMENT) {",
+      "replace": "*len = 0;\n\tif (node == NULL) {",
+      "gate": "odin:pkg/html:larva_html.tree_read_on_the_wrong_node_kind_is_empty",
+      "expect_detail": "Signal caught: Segmentation_Fault"
     },
     {
       "name": "a_fragment_parses_in_its_context dies when a parsed fragment still accepts writes",
@@ -4150,13 +4157,13 @@
       "expect_detail": "node.user: the mirror has it, the shim does not check it"
     },
     {
-      "name": "element_reads_on_other_kinds_are_empty dies when char_data reads an element as character data",
+      "name": "tree_read_on_the_wrong_node_kind_is_empty dies when char_data reads an element as character data",
       "why": "An element's words after the node are name ids; read as a (pointer, length) pair they are a wild string.",
       "class": "lifetime",
       "source": "pkg/html/node.odin",
       "find": "\tcase .Text, .Comment, .CDATA_Section, .Processing_Instruction:\n\t\treturn lxb_string(",
       "replace": "\tcase .Text, .Comment, .CDATA_Section, .Processing_Instruction, .Element:\n\t\treturn lxb_string(",
-      "gate": "odin:pkg/html:larva_html.element_reads_on_other_kinds_are_empty",
+      "gate": "odin:pkg/html:larva_html.tree_read_on_the_wrong_node_kind_is_empty",
       "expect_detail": "an element answered character data"
     },
     {
@@ -4210,14 +4217,14 @@
       "expect_detail": "got:  \"<!DOCTYPE html><html><head></head><body><area></area><base></base><br></br><embed></embed><hr></hr><img src=\\\"a.p"
     },
     {
-      "name": "inner_html_of_a_template_is_its_content dies when the serializer walks the template element instead of its content",
+      "name": "html5lib_corpus_matches_chrome dies when the serializer walks the template element instead of its content",
       "why": "A template's parsed children are in its content fragment; its own child list is empty, so innerHTML would be ''.",
       "class": "parity",
       "source": "pkg/html/serialize.odin",
       "find": "\tif is_html(root, TAG_TEMPLATE) {\n\t\tcontainer = template_content(root)\n\t}",
       "replace": "",
-      "gate": "odin:pkg/html:larva_html.inner_html_of_a_template_is_its_content",
-      "expect_detail": "template innerHTML"
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-template-109.frag-template.serialize: differs from Chrome"
     },
     {
       "name": "serialize_allocates_only_through_the_callers_allocator dies when a refused serialize keeps its buffer",
