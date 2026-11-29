@@ -4241,13 +4241,13 @@
     },
     {
       "name": "html5lib_corpus_matches_chrome dies when a foreign fragment context is taken for an HTML element",
-      "why": "`svg desc` is html5lib's notation for a context in another namespace; parsed as an HTML element named that, the output silently answers a different question than Chrome recorded.",
+      "why": "`svg desc` is html5lib's notation for a context in another namespace; parsed as an HTML element named that, the output silently answers a different question than Chrome recorded. Only 23 of the 126 foreign-context views tell the two apart (the rest are text or HTML-only markup), so the corpus kills it on those.",
       "class": "parity",
       "source": "pkg/html/parser.odin",
-      "find": "\tif strings.contains_rune(context_name, ' ') {",
-      "replace": "\tif false {",
+      "find": "\tif len(prefix) == len(context_name) {",
+      "replace": "\tif true {",
       "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
-      "expect_detail": "FAIL html5lib-foreign-fragment-001.frag-svg-path.tree: matches Chrome but is listed in known-gaps.txt"
+      "expect_detail": "FAIL html5lib-foreign-fragment-003.frag-svg-path.tree: differs from Chrome"
     },
     {
       "name": "the .dat reader fails when the input keeps the newline before #errors",
