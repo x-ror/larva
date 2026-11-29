@@ -145,10 +145,10 @@ test('pkg/http routes its own Odin tests and fetch smokes', () => {
   }
 });
 
-test('pkg/adapters and page_crawl route the serve smoke and test-bench-pages-smoke', () => {
+test('pkg/adapters and page_driver route the serve smoke and test-bench-pages-smoke', () => {
   for (const p of [
     'pkg/adapters/serve.odin',
-    'pkg/runtime/page_crawl.odin',
+    'pkg/runtime/page_driver.odin',
     'pkg/adapters/serve_lifecycle_test.odin',
     'scripts/run-serve-smoke.mjs',
   ]) {
@@ -156,7 +156,7 @@ test('pkg/adapters and page_crawl route the serve smoke and test-bench-pages-smo
     assert.ok(t.includes('make test-serve-smoke'), p);
     assert.ok(t.includes('make test-odin'), p);
   }
-  for (const p of ['pkg/runtime/page_crawl.odin', 'pkg/runtime/page.odin', 'bench/pages/main.odin']) {
+  for (const p of ['pkg/runtime/page_driver.odin', 'pkg/runtime/page.odin', 'bench/pages/main.odin']) {
     const pt = routePaths([p]).targets;
     assert.ok(pt.includes('make test-bench-pages-smoke'), p);
     assert.ok(pt.includes('make test-dom'), p);
@@ -219,7 +219,7 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
     'scripts/run-dom-oracle.mjs',
     'pkg/http/http.odin',
     'pkg/adapters/serve.odin',
-    'pkg/runtime/page_crawl.odin',
+    'pkg/runtime/page_driver.odin',
     'pkg/runtime/typed_array_test.odin',
     'pkg/profile/profile.odin',
     'README.md',

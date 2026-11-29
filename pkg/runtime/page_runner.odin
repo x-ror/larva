@@ -53,32 +53,6 @@ import jsc "lava:pkg/jsc"
 // without running.
 Page_Done_Proc :: proc(runner: ^Page_Runner, user_data: rawptr, result: Result)
 
-// Page_Driver runs a page that is not one top-level script — an HTML document a
-// crawl request loads, waits on and captures (page_crawl.odin) — beside the runner's
-// script pages, under the same limits, slicing and VM pool. The runner creates the page
-// (page_create: VM, context, Window globals) and then hands it to the driver.
-//
-// Both procs run on the runner's thread and may call page_tick, page_eval and the HTML
-// loader's steps on the page; neither may close it. `data` is the embedder's and must
-// outlive the page's on_done; so must `name` and `origin`, which page_create reads.
-Page_Driver :: struct {
-	// start runs once, right after page_create, in page_runner_open_driven. Returns
-	// whether the page goes on to be ticked; false ends it (its Result is page_close's:
-	// a kill or a failure page_fail recorded, else .Ok).
-	start:  proc(page: ^Page, data: rawptr) -> bool,
-	// tick stands in for page_tick on every round: page_tick's contract — alive false
-	// ends the page (page_close then decides the Result), did_work false lets the
-	// runner block on the page's loop descriptor, bounded by its nearest timer.
-	tick:   proc(page: ^Page, data: rawptr) -> (alive: bool, did_work: bool),
-	data:   rawptr,
-	// The page's source name (its inline scripts run under it) and origin (its
-	// `location`), as page_create takes them.
-	name:    string,
-	origin:  string,
-	// What page_create gives the page (Page_Network): borrowed until on_done.
-	network: Page_Network,
-}
-
 @(private = "file")
 Done_Page :: struct {
 	user_data: rawptr,

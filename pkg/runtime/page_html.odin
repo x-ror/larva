@@ -114,7 +114,7 @@ html_page_run :: proc(
 // html_page_begin is the HTML page's start, up to and including DOMContentLoaded: the
 // DOM installed, `data` parsed with its classic scripts run as the parser reaches each,
 // `interactive`, the defer scripts, then DOMContentLoaded (html_page_continue). Shared
-// by run_html_page and the crawl driver (page_crawl.odin), which tick the loop between
+// by run_html_page and the crawl driver (page_driver.odin), which tick the loop between
 // the steps themselves.
 //
 // A script fetched over the network pauses that sequence instead of blocking the

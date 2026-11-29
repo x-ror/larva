@@ -174,7 +174,7 @@ Dom_Page :: struct {
 	scripts:   Page_Scripts,
 	// The furthest readiness dom_advance has moved the document to, once it got as far as
 	// calling into internal/dom; nil before `interactive`. A crawl's network-idle wait
-	// (page_crawl.odin) fires `load` early only past DOMContentLoaded.
+	// (a Page_Driver) fires `load` early only past DOMContentLoaded.
 	reached:   Maybe(Dom_Readiness),
 }
 

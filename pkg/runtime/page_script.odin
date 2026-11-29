@@ -327,7 +327,7 @@ scripts_run_ready :: proc(page: ^Page) {
 
 // scripts_fetching reports whether an async or inserted external script queued on the
 // page is still being fetched, or any module of the page is: HTML's "delay the load
-// event" for it, which a caller firing `load` before its loop idles (page_crawl.odin's
+// event" for it, which a caller firing `load` before its loop idles (pkg/adapters'
 // network-idle wait) must honour. One that has arrived is not counted —
 // html_page_fire_load runs it.
 //
@@ -1018,7 +1018,7 @@ script_request :: proc(dom: ^Dom_Page, url: string, mode: http.Mode) -> (req: ht
 		url            = url,
 		max_body_bytes = min(SCRIPT_MAX_BYTES, budget),
 		session        = page.state.session,
-		// A `lava serve` request's proxy (page_crawl.odin) takes the page's scripts as it
+		// A `lava serve` request's proxy (Page_Network) takes the page's scripts as it
 		// takes its document and its fetch()/XHR; pkg/http clones it into the transfer.
 		proxy_override = page.state.proxy_override,
 		destination    = .Script,

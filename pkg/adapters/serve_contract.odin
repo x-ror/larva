@@ -31,7 +31,7 @@ import proxy "lava:pkg/http/proxy"
 //   idle_ms   the quiet window a network-idle wait needs, in ms (default
 //             DEFAULT_IDLE_MS); only with a network-idle `wait`.
 //   selector  a CSS selector list to wait for after `load`.
-//   script    a custom script, run after the selector wait (Crawl_Job.script).
+//   script    a custom script, run after the selector wait (Crawl_Config.script).
 //   result    `html` (the default: the serialized document) or `script` (the JSON
 //             value the script resolved with; needs `script`).
 //   timeout   the hard per-request kill timeout in ms, navigation included
@@ -80,7 +80,7 @@ import proxy "lava:pkg/http/proxy"
 //             action did is HEADER_ACTIONS. The first action that fails ends the list
 //             and the request: `action_failed`, or `unsupported` for a click that would
 //             navigate (a link off the page, a form's submit), which this stage cannot
-//             follow — the caller takes such a page to Chrome. See page_crawl_actions.odin
+//             follow — the caller takes such a page to Chrome. See crawl_actions.odin
 //             for what each action dispatches. A list that is not this shape is
 //             `actions_invalid` before any navigation; a `type` not listed (#15's Hover,
 //             NavigateTo, IfElementExists…) is `unsupported`.

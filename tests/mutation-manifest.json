@@ -4831,8 +4831,8 @@
     {
       "name": "serve_network_idle_waits_for_script_fetches dies when an async script in flight does not delay load",
       "why": "Chrome delays `load` for an async script still being fetched; firing it at DOMContentLoaded under a network-idle wait runs the script after `load`, against a `complete` document.",
-      "source": "pkg/runtime/page_crawl.odin",
-      "find": " || scripts_fetching(page)) {",
+      "source": "pkg/adapters/crawl.odin",
+      "find": " ||\n\t\t\t\t\t   lava.page_scripts_fetching(page)) {",
       "replace": ") {",
       "gate": "odin:pkg/adapters:larva_adapters.serve_network_idle_waits_for_script_fetches",
       "expect_detail": "the async script did not delay load"
@@ -4840,7 +4840,7 @@
     {
       "name": "serve_runs_the_custom_script dies when a throw in the script does not reject the job",
       "why": "An async function's throw is a rejected promise nobody holds unless the wrapper routes it to _reject; without that a throwing script never settles and the caller sees no error until the timeout.",
-      "source": "pkg/runtime/page_crawl.odin",
+      "source": "pkg/adapters/crawl.odin",
       "find": "      body(_resolve, _reject, _delay, _scrollBottom).catch(_reject);",
       "replace": "      body(_resolve, _reject, _delay, _scrollBottom);",
       "gate": "odin:pkg/adapters:larva_adapters.serve_runs_the_custom_script",
@@ -4852,7 +4852,7 @@
     {
       "name": "serve_waits_for_a_selector_after_load dies when the selector wait does not wait",
       "why": "A wait that captures without checking the selector returns the document before the element the caller asked for exists.",
-      "source": "pkg/runtime/page_crawl.odin",
+      "source": "pkg/adapters/crawl.odin",
       "find": "\t\t\t\tif !found {\n",
       "replace": "\t\t\t\tif false {\n",
       "gate": "odin:pkg/adapters:larva_adapters.serve_waits_for_a_selector_after_load",
@@ -4861,16 +4861,16 @@
     {
       "name": "serve_runs_actions_after_load dies when an action does not let the page settle",
       "why": "Starting the next action in the same round as the last one ran reads the page before the click's own timers and promises have, so a click-then-read flow sees the state from before the click.",
-      "source": "pkg/runtime/page_crawl.odin",
-      "find": "\t\t\t\tjob.phase = .Settle\n\t\t\t\tjob.idle_since = time.tick_now()\n\t\t\t\treturn true, true",
-      "replace": "\t\t\t\tjob.phase = .Actions\n\t\t\t\tcontinue",
+      "source": "pkg/adapters/crawl.odin",
+      "find": "\t\t\t\tjob.state.phase = .Settle\n\t\t\t\tjob.state.idle_since = time.tick_now()\n\t\t\t\treturn true, true",
+      "replace": "\t\t\t\tjob.state.phase = .Actions\n\t\t\t\tcontinue",
       "gate": "odin:pkg/adapters:larva_adapters.serve_runs_actions_after_load",
       "expect_detail": "{\"type\":\"eval\",\"ok\":true,\"value\":\"\"}"
     },
     {
       "name": "serve_runs_actions_after_load dies when a click dispatches only `click`",
       "why": "Pages that act on pointerdown/mousedown (menus, custom buttons, analytics-gated links) do nothing on a bare click event.",
-      "source": "pkg/runtime/page_crawl_actions.odin",
+      "source": "pkg/adapters/crawl_actions.odin",
       "find": "    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) fire(el, t, init);",
       "replace": "",
       "gate": "odin:pkg/adapters:larva_adapters.serve_runs_actions_after_load",
@@ -4879,7 +4879,7 @@
     {
       "name": "serve_reports_failed_actions dies when a click on a link off the page is not refused",
       "why": "Navigation is not followed: a link click that reports success returns the page before the click as if it were the page after it, instead of sending the caller to Chrome.",
-      "source": "pkg/runtime/page_crawl_actions.odin",
+      "source": "pkg/adapters/crawl_actions.odin",
       "find": "        throw new Unsupported('navigation is not supported: the click follows a link to ' + href);",
       "replace": "        return;",
       "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
@@ -4888,7 +4888,7 @@
     {
       "name": "serve_actions_wait_for_elements_and_network dies when waitFor does not wait",
       "why": "A waitFor that resolves at once captures before the element the flow needs exists.",
-      "source": "pkg/runtime/page_crawl_actions.odin",
+      "source": "pkg/adapters/crawl_actions.odin",
       "find": "        while (!find(a.selector)) {",
       "replace": "        while (false) {",
       "gate": "odin:pkg/adapters:larva_adapters.serve_actions_wait_for_elements_and_network",
@@ -6223,6 +6223,15 @@
       "replace": "if (oldest == nil",
       "gate": "odin:pkg/adapters:larva_adapters.serve_does_not_evict_a_session_in_use",
       "expect_detail": "a was evicted while in use"
+    },
+    {
+      "name": "a_polled_function_is_held_to_the_heap_limit dies when a poll skips the heap check",
+      "why": "A page that allocates only in the function a driver polls is checked at no other point until it ticks, and its growth goes unbounded.",
+      "source": "pkg/runtime/page_driver.odin",
+      "find": "\tpage_heap_check(page)\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.a_polled_function_is_held_to_the_heap_limit",
+      "expect_detail": "polls over its heap limit"
     }
   ]
 }

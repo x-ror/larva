@@ -286,7 +286,7 @@ const ROUTES = [
     targets: ['make test-odin', 'make test-serve-smoke'],
   },
   {
-    re: globToRe('{pkg/runtime/page_crawl.odin,scripts/run-serve-smoke.mjs}'),
+    re: globToRe('{pkg/runtime/page_driver.odin,scripts/run-serve-smoke.mjs}'),
     targets: ['make test-odin', 'make test-serve-smoke'],
   },
   {

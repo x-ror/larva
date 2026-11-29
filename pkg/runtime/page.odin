@@ -977,7 +977,7 @@ page_killed :: proc(kill: Kill_Reason) -> Result {
 // limit: its capacity crosses the limit again and again, and each crossing the schedule
 // sees costs it a full collection — a heap kept at the limit's size, which is what a
 // limit on a capacity reading means.
-@(private = "file")
+@(private)
 page_heap_check :: proc(page: ^Page) -> bool {
 	vm := page.vm
 

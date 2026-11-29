@@ -116,7 +116,7 @@ Runtime_State :: struct {
 	// proxy_override); the zero value for the session's. Borrowed, as the session is.
 	proxy_override:    proxy.Proxy,
 	// The page's network activity (page_net.odin): requests begun and not yet ended, and
-	// when one last began or ended — what a network-idle wait (page_crawl.odin) reads.
+	// when one last began or ended — what a network-idle wait (page_driver.odin) reads.
 	// Touched only on the page's thread.
 	net_inflight:      int,
 	net_last_activity: time.Tick,

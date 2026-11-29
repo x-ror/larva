@@ -28,7 +28,7 @@ import net_session "lava:pkg/session"
 //   2. fetches the target with pkg/http on its own loop — navigation runs no JS, so it
 //      stays on this thread, and the page's VM is only taken once there is a document;
 //   3. decodes the body to UTF-8 (html.decode_document, the charset of Content-Type);
-//   4. submits the document to the dispatcher as a crawl job (page_crawl.odin), whose
+//   4. submits the document to the dispatcher as a crawl job (crawl.odin), whose
 //      worker runs, waits on and captures the page under its CPU budget;
 //   5. takes the job back through eventloop.post_async from the worker's on_done, and
 //      writes the response.
@@ -151,7 +151,7 @@ Render_Job :: struct {
 	conn:     ^Conn,
 	loop:     ^eventloop.Loop,
 	document: []byte,
-	crawl:    lava.Crawl_Job,
+	crawl:    Crawl_Job,
 	kill:     lava.Kill_Reason,
 	status:   lava.Status,
 	message:  string,
@@ -616,7 +616,7 @@ on_navigated :: proc(resp: http.Response, user_data: rawptr) {
 	job.conn = c
 	job.loop = s.loop
 	job.document = text
-	job.crawl = {
+	job.crawl.config = {
 		document      = text,
 		url           = c.final_url,
 		actions       = c.req.actions,
@@ -638,7 +638,7 @@ on_navigated :: proc(resp: http.Response, user_data: rawptr) {
 	// Before the submit: a worker may post the completion before submit even returns.
 	eventloop.async_begin(s.loop)
 
-	if !lava.page_dispatcher_submit_crawl(&s.dispatcher, &job.crawl, limits, job) {
+	if !crawl_submit(&s.dispatcher, &job.crawl, limits, job) {
 		eventloop.async_cancel(s.loop)
 		c.job = nil
 		render_job_free(s, job)
@@ -656,7 +656,7 @@ on_render_done_worker :: proc(d: ^lava.Page_Dispatcher, user_data: rawptr, resul
 	job.kill = result.kill
 	job.status = result.status
 
-	if job.crawl.outcome == .None && result.message != "" {
+	if job.crawl.result.outcome == .None && result.message != "" {
 		job.message = strings.clone(result.message, job.crawl.allocator)
 	}
 
@@ -681,10 +681,10 @@ on_render_done :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 		return
 	}
 
-	crawl := &job.crawl
+	crawl := &job.crawl.result
 	switch crawl.outcome {
 	case .Ok:
-		content_type := crawl.script_result ? "application/json" : "text/html; charset=utf-8"
+		content_type := job.crawl.script_result ? "application/json" : "text/html; charset=utf-8"
 		conn_respond(c, .None, content_type, crawl.body, job.rendered, crawl.actions_result)
 	// A failed action's results go with the error: the last entry says what failed.
 	case .Action_Failed:
@@ -725,9 +725,9 @@ on_render_done :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 render_job_free :: proc(s: ^Server, job: ^Render_Job) {
 	context.allocator = s.allocator
 	delete(job.document)
-	delete(job.crawl.body)
-	delete(job.crawl.message)
-	delete(job.crawl.actions_result)
+	delete(job.crawl.result.body)
+	delete(job.crawl.result.message)
+	delete(job.crawl.result.actions_result)
 	delete(job.message)
 	free(job)
 }
@@ -761,7 +761,7 @@ conn_respond :: proc(c: ^Conn, code: Error_Code, content_type, body: string, ren
 		fmt.sbprintf(&b, "%s: %d\r\n", HEADER_STATUS, c.status)
 	}
 
-	// ASCII by construction (page_crawl_actions.odin escapes it), checked all the same:
+	// ASCII by construction (crawl_actions.odin escapes it), checked all the same:
 	// an eval's value is the page's to choose.
 	if actions != "" && header_safe(actions) {
 		fmt.sbprintf(&b, "%s: %s\r\n", HEADER_ACTIONS, actions)
