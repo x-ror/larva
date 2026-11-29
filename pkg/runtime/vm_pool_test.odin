@@ -7,6 +7,7 @@ package lava_runtime
 import "core:mem"
 import "core:strings"
 import "core:testing"
+import "core:time"
 import jsc "lava:pkg/jsc"
 
 @(private = "file")
@@ -56,7 +57,7 @@ vm_entry_limit_terminates_runaway_script :: proc(t: ^testing.T) {
 		return
 	}
 
-	vm_set_entry_limit(vm, 0.1)
+	vm_set_entry_limit(vm, 100 * time.Millisecond)
 
 	ctx := vm_create_context(vm, nil)
 	testing.expect(t, !eval_source(cast(jsc.JSContextRef)ctx, "while (true) {}"), "runaway script was not terminated")
@@ -228,7 +229,7 @@ vm_watchdog_cut_job_chain_does_not_outlive_the_next_api_exits :: proc(t: ^testin
 	}
 
 	defer vm_release(vm)
-	vm_set_entry_limit(vm, 0.05)
+	vm_set_entry_limit(vm, 50 * time.Millisecond)
 	ctx1 := vm_create_context(vm, nil)
 	defer jsc.JSGlobalContextRelease(ctx1)
 	eval_source(cast(jsc.JSContextRef)ctx1, "globalThis.n = 0; (function f() { n++; Promise.resolve().then(f); })();")

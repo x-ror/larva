@@ -63,7 +63,7 @@ jsc_memory_stats :: proc(ctx: jsc.JSContextRef) -> jsc.JSObjectRef {
 // the case waits for).
 @(private = "file")
 LIMITS :: Page_Limits {
-	cpu_budget = 30,
+	cpu_budget = 30 * time.Second,
 }
 
 // The churn: pages in all, long-lived pages opened first and holding their slots
@@ -212,7 +212,7 @@ runner_second_page_in_a_reused_vm_sees_nothing_of_a_finished_first :: proc(t: ^t
 			let n = 0;
 			(function tick() { if (++n < 20) setTimeout(tick, 1); })();`,
 			"<second>",
-			{cpu_budget = 1},
+			{cpu_budget = time.Second},
 			&second,
 		)
 		collecting: time.Duration
@@ -442,7 +442,7 @@ runner_pages_leave_the_vm_protect_count_where_they_found_it :: proc(t: ^testing.
 			`setInterval(() => {}, 1); fetch('http://127.0.0.1:1/').catch(() => {});
 			new Promise(() => {}).then(() => {});
 			setTimeout(() => { for (;;) {} }, 5);`,
-			{entry_limit = 0.05, cpu_budget = LIMITS.cpu_budget},
+			{entry_limit = 50 * time.Millisecond, cpu_budget = LIMITS.cpu_budget},
 			.Execution_Error,
 			.Entry_Limit,
 			1,
@@ -451,7 +451,7 @@ runner_pages_leave_the_vm_protect_count_where_they_found_it :: proc(t: ^testing.
 			"cpu-budget kill",
 			`setInterval(() => {}, 1); fetch('http://127.0.0.1:1/').catch(() => {});
 			(function spin() { const s = Date.now(); while (Date.now() - s < 2) {} setTimeout(spin, 0); })();`,
-			{cpu_budget = 0.05},
+			{cpu_budget = 50 * time.Millisecond},
 			.Execution_Error,
 			.Cpu_Budget,
 			1,
@@ -543,7 +543,7 @@ churn_open :: proc(runner: ^Page_Runner, churn: ^Churn, i: int) {
 	limits := LIMITS
 
 	if cp.fate == .Budget_Killed {
-		limits.cpu_budget = 0.02
+		limits.cpu_budget = 20 * time.Millisecond
 	}
 
 	page_runner_open(runner, cp.source, "<churn>", limits, cp)

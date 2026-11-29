@@ -18,7 +18,7 @@ import jsc "lava:pkg/jsc"
 // passing case spends, so reaching it is itself a failure (a kill, not exit 1).
 @(private = "file")
 LIMITS :: Page_Limits {
-	cpu_budget = 30,
+	cpu_budget = 30 * time.Second,
 }
 
 // A well-behaved page: 40 timer turns of ~2 ms work, then a throw (exit 1) to prove it ran
@@ -50,8 +50,8 @@ run_with_one_bad_page :: proc(
 
 	outcomes: [4]Page_Outcome
 	good := Page_Limits {
-		entry_limit = 1,
-		cpu_budget  = 5,
+		entry_limit = time.Second,
+		cpu_budget  = 5 * time.Second,
 	}
 	page_runner_open(&runner, STEADY_PAGE, "<good-0>", good, &outcomes[0])
 	page_runner_open(&runner, bad_source, "<bad>", bad_limits, &outcomes[1])
@@ -82,7 +82,7 @@ runner_entry_limit_kills_only_the_runaway_page :: proc(t: ^testing.T) {
 	run_with_one_bad_page(
 		t,
 		"setTimeout(() => { while (true) {} }, 20);",
-		{entry_limit = 0.1, cpu_budget = 30},
+		{entry_limit = 100 * time.Millisecond, cpu_budget = 30 * time.Second},
 		.Entry_Limit,
 	)
 }
@@ -99,7 +99,7 @@ runner_cpu_budget_kills_only_the_spinner :: proc(t: ^testing.T) {
 	}
 	setTimeout(spin, 0);
 	`
-	run_with_one_bad_page(t, spinner, {entry_limit = 1, cpu_budget = 0.2}, .Cpu_Budget)
+	run_with_one_bad_page(t, spinner, {entry_limit = time.Second, cpu_budget = 200 * time.Millisecond}, .Cpu_Budget)
 }
 
 // Pages on one runner wait concurrently: ten pages that each sleep 600 ms finish in
@@ -274,7 +274,7 @@ runner_second_page_in_a_reused_vm_sees_nothing_of_a_killed_first :: proc(t: ^tes
 		setInterval(() => { globalThis.leakRan = 1; }, 1);
 		setTimeout(() => { (function f() { Promise.resolve().then(f); })(); }, 5);`,
 		"<first>",
-		{entry_limit = 0.1, cpu_budget = LIMITS.cpu_budget},
+		{entry_limit = 100 * time.Millisecond, cpu_budget = LIMITS.cpu_budget},
 		&r,
 	)
 	page_runner_run(&runner)
@@ -324,10 +324,8 @@ runner_refuses_a_page_without_a_cpu_budget :: proc(t: ^testing.T) {
 	}
 
 	defer page_runner_destroy(&runner)
-	nan := 0.0
-	nan = nan / nan
-	bad := [4]Page_Limits{{}, {cpu_budget = -1}, {cpu_budget = nan}, {entry_limit = 0.1}}
-	outcomes: [4]Page_Outcome
+	bad := [3]Page_Limits{{}, {cpu_budget = -time.Second}, {entry_limit = 100 * time.Millisecond}}
+	outcomes: [3]Page_Outcome
 	for limits, i in bad {
 		page_runner_open(
 			&runner,
@@ -450,7 +448,7 @@ runner_samples_every_nth_page_per_vm :: proc(t: ^testing.T) {
 @(test)
 runner_does_not_sample_a_killed_page :: proc(t: ^testing.T) {
 	src := []string{"while (true) {}", "1"}
-	lim := []Page_Limits{{entry_limit = 0.05, cpu_budget = 30}, LIMITS}
+	lim := []Page_Limits{{entry_limit = 50 * time.Millisecond, cpu_budget = 30 * time.Second}, LIMITS}
 	out: [2]Heap_Outcome
 	run_one_by_one(t, 1, src, lim, out[:])
 	testing.expectf(t, out[0].kill == .Entry_Limit, "runaway page was not killed: %v", out[0])

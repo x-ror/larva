@@ -325,8 +325,7 @@ runner_page_admit :: proc(runner: ^Page_Runner, limits: Page_Limits, user_data: 
 		return nil, -1
 	}
 
-	// `!(x > 0)`, not `x <= 0`: NaN compares false both ways.
-	if !(limits.cpu_budget > 0) {
+	if limits.cpu_budget <= 0 {
 		append(
 			&runner.done,
 			Done_Page {

@@ -646,12 +646,12 @@
       "expect_detail": "did not wake the outer epoll"
     },
     {
-      "name": "runner_refuses_a_page_without_a_cpu_budget dies when a NaN budget slips past the refusal",
-      "why": "vm_set_cpu_budget reads NaN as no budget; a `<= 0` check lets it through and the page runs unbounded.",
+      "name": "runner_refuses_a_page_without_a_cpu_budget dies when a negative budget slips past the refusal",
+      "why": "vm_set_cpu_budget reads a negative budget as none; a `== 0` check lets it through and the page runs unbounded.",
       "class": "lifetime",
       "source": "pkg/runtime/page_runner.odin",
-      "find": "if !(limits.cpu_budget > 0) {",
-      "replace": "if limits.cpu_budget <= 0 {",
+      "find": "if limits.cpu_budget <= 0 {",
+      "replace": "if limits.cpu_budget == 0 {",
       "gate": "odin:pkg/runtime:lava_runtime.runner_refuses_a_page_without_a_cpu_budget",
       "expect_detail": "page_runner_live"
     },
@@ -660,7 +660,7 @@
       "why": "Without it, 'a page that spins is killed alone' holds only for callers who passed a budget.",
       "class": "lifetime",
       "source": "pkg/runtime/page_runner.odin",
-      "find": "\tif !(limits.cpu_budget > 0) {\n\t\tappend(",
+      "find": "\tif limits.cpu_budget <= 0 {\n\t\tappend(",
       "replace": "\tif false {\n\t\tappend(",
       "gate": "odin:pkg/runtime:lava_runtime.runner_refuses_a_page_without_a_cpu_budget",
       "expect_detail": "page_runner_live"
@@ -2863,10 +2863,20 @@
       "why": "Page JS can clearTimeout the deadline timer by id, so a run that only ends when that timer fires never ends on such a page.",
       "class": "lifetime",
       "source": "pkg/runtime/page.odin",
-      "find": "\t\tif deadline_ms > 0 && page_loop_now(loop) >= deadline_at {\n",
+      "find": "\t\tif bounded && page_loop_now(loop) >= deadline_at {\n",
       "replace": "\t\tif false {\n",
       "gate": "odin:pkg/runtime:lava_runtime.page_run_until_deadline_survives_page_js_clearing_it",
       "expect_detail": "want Deadline"
+    },
+    {
+      "name": "page_run_until_bounds_a_tiny_and_a_past_deadline dies when a past deadline is no bound",
+      "why": "A driver that computes what is left of its own deadline passes a negative one once it is late; read as no bound, the call waits for as long as the page keeps its loop busy.",
+      "class": "lifetime",
+      "source": "pkg/runtime/page.odin",
+      "find": "\tbounded := deadline != 0\n",
+      "replace": "\tbounded := deadline > 0\n",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_bounds_a_tiny_and_a_past_deadline",
+      "expect_detail": "stopped with Idle, want Deadline"
     },
     {
       "name": "page_run_until_deadline_survives_a_native_clear_of_its_wake dies when a cleared wake-up timer is not re-armed",
@@ -4641,7 +4651,7 @@
       "class": "isolation",
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "page_runner_open(&w.runner, job.source, job.source_name, job.limits, job)",
-      "replace": "page_runner_open(&w.runner, job.source, job.source_name, Page_Limits{cpu_budget = 30}, job)",
+      "replace": "page_runner_open(&w.runner, job.source, job.source_name, Page_Limits{cpu_budget = 30_000_000_000}, job)",
       "gate": "odin:pkg/runtime:lava_runtime.dispatcher_runaway_page_is_killed_alone",
       "expect_detail": "runaway not killed by its budget"
     },

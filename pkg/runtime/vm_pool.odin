@@ -2,6 +2,7 @@ package lava_runtime
 
 import "base:runtime"
 import "core:strings"
+import "core:time"
 import jsc "lava:pkg/jsc"
 
 // A per-thread pool of JavaScriptCore VMs (context groups). See docs/LARVA.md §2 and
@@ -46,8 +47,8 @@ VM :: struct {
 	// entry limit, never the reverse: it is the one the next entry cannot reset. A heap
 	// kill is heap_hit, below.
 	kill:            Kill_Reason,
-	// Seconds per VM entry; 0 = no limit. Kept so vm_release can clear it.
-	entry_limit:     f64,
+	// CPU per VM entry; 0 = no limit. Kept so vm_release can clear it.
+	entry_limit:     time.Duration,
 	// Cumulative CPU budget (vm_set_cpu_budget). The watchdog above only sees one
 	// entry at a time, so a page burning CPU in thousands of short callbacks never
 	// trips it; this sums the thread's CPU time across every entry instead. All of it
@@ -122,7 +123,7 @@ VM_Script :: struct {
 //
 // entry_limit  Seconds. One synchronous entry into the VM (a script, a callback).
 //              Enforced by JSC's watchdog, which measures CPU time since the entry.
-// cpu_budget   Seconds. Every entry summed over the page's life, measured on the
+// cpu_budget   Every entry summed over the page's life, measured on the
 //              thread's CPU clock (CLOCK_THREAD_CPUTIME_ID). Also clamps the watchdog
 //              to the remaining budget (re-armed once it shrinks by more than a tenth),
 //              so one long entry overruns it by at most about 10%. Enforced at JS
@@ -138,8 +139,8 @@ VM_Script :: struct {
 //              entry: a single script that allocates without returning is bounded by
 //              entry_limit and cpu_budget, not by this.
 Page_Limits :: struct {
-	entry_limit: f64,
-	cpu_budget:  f64,
+	entry_limit: time.Duration,
+	cpu_budget:  time.Duration,
 	heap_bytes:  i64,
 }
 
@@ -472,11 +473,11 @@ vm_create_context :: proc(vm: ^VM, global_class: jsc.JSClassRef) -> jsc.JSGlobal
 }
 
 // vm_set_entry_limit makes the watchdog terminate any single entry into this VM (one
-// script evaluation or one callback) that runs longer than `seconds` of CPU. It does
+// script evaluation or one callback) that runs longer than `limit` of CPU. It does
 // not accumulate across entries: a page burning CPU in many short callbacks is caught
 // by vm_set_cpu_budget instead. 0 clears it.
-vm_set_entry_limit :: proc(vm: ^VM, seconds: f64) {
-	vm.entry_limit = max(seconds, 0)
+vm_set_entry_limit :: proc(vm: ^VM, limit: time.Duration) {
+	vm.entry_limit = max(limit, 0)
 	vm_arm_watchdog(vm)
 }
 
@@ -502,11 +503,11 @@ vm_heap_kill :: proc(vm: ^VM) {
 	vm_arm_kill_floor(vm)
 }
 
-// vm_set_cpu_budget gives the VM's current holder `seconds` of CPU time in total,
+// vm_set_cpu_budget gives the VM's current holder `budget` of CPU time in total,
 // counted by vm_cpu_enter/vm_cpu_exit. 0 clears it. Time already spent is kept, so
 // lowering the budget below it makes the page over budget at once.
-vm_set_cpu_budget :: proc(vm: ^VM, seconds: f64) {
-	vm.cpu_budget_ns = seconds > 0 ? max(i64(seconds * 1e9), 1) : 0
+vm_set_cpu_budget :: proc(vm: ^VM, budget: time.Duration) {
+	vm.cpu_budget_ns = max(time.duration_nanoseconds(budget), 0)
 	vm_arm_watchdog(vm)
 }
 
@@ -619,7 +620,8 @@ vm_arm_watchdog :: proc(vm: ^VM) {
 		return
 	}
 
-	want := vm.entry_limit
+	// JSC counts in seconds.
+	want := time.duration_seconds(vm.entry_limit)
 	by_budget := false
 
 	if vm.cpu_budget_ns > 0 {

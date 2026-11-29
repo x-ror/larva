@@ -4,6 +4,7 @@
 package lava_runtime
 
 import "core:testing"
+import "core:time"
 import jsc "lava:pkg/jsc"
 
 // VM retirement (#3, docs/LARVA.md decision 2): a pooled VM is destroyed at vm_release,
@@ -16,7 +17,7 @@ import jsc "lava:pkg/jsc"
 
 @(private)
 RETIRE_LIMITS :: Page_Limits {
-	cpu_budget = 30,
+	cpu_budget = 30 * time.Second,
 }
 
 // A page that fails if anything an earlier page on the thread left is visible: a

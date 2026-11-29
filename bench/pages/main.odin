@@ -67,11 +67,11 @@ HEAVY :: "globalThis.keep = Array.from({ length: 50000 }, (_, i) => ({ i })); se
 WAITING :: "setTimeout(() => {}, 200);"
 
 // Since #26 page_runner_open refuses a page without a CPU budget (.Invalid_Input), so
-// every page here carries one. Seconds of thread CPU over the page's whole life
+// every page here carries one. Thread CPU over the page's whole life
 // (Page_Limits, vm_pool.odin) — 30, as in page_runner_alloc_test: far above what a
 // trivial page uses, so it bounds a runaway without ever ending a page under test.
 BENCH_LIMITS :: lava.Page_Limits {
-	cpu_budget = 30,
+	cpu_budget = 30 * time.Second,
 }
 
 rss_kb :: proc() -> int {
@@ -160,7 +160,10 @@ main :: proc() {
 	// Only the smoke passes a budget: 0 reproduces a caller that forgot one, which the
 	// runner refuses, and the smoke requires that to surface as failed pages and exit 1.
 	// An unparseable budget reads as 0 and is refused the same way, never run unbounded.
-	if len(os.args) > 3 do limits.cpu_budget, _ = strconv.parse_f64(os.args[3])
+	if len(os.args) > 3 {
+		seconds, _ := strconv.parse_f64(os.args[3])
+		limits.cpu_budget = time.Duration(seconds * f64(time.Second))
+	}
 
 	heap_every := 0
 

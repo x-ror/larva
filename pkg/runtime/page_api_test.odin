@@ -20,12 +20,12 @@ import jsc "lava:pkg/jsc"
 // failure the case reports as a kill, not a hang.
 @(private = "file")
 API_LIMITS :: Page_Limits {
-	cpu_budget = 30,
+	cpu_budget = 30 * time.Second,
 }
 
 @(private = "file")
 KILL_LIMITS :: Page_Limits {
-	cpu_budget = 0.05,
+	cpu_budget = 50 * time.Millisecond,
 }
 
 // page_create + page_run_script + page_close leaves the Result page_open does, on the
@@ -220,7 +220,7 @@ page_run_until_met_after_a_timer :: proc(t: ^testing.T) {
 	defer close_page(&page)
 
 	timers := len(page.loop.timer_index)
-	stop := page_run_until(&page, cond_global_done, nil, 10_000)
+	stop := page_run_until(&page, cond_global_done, nil, 10 * time.Second)
 	testing.expect_value(t, stop, Run_Stop.Met)
 	testing.expect(t, !page.finished, "Met finished the page")
 	testing.expectf(
@@ -249,7 +249,7 @@ page_run_until_met_before_any_tick :: proc(t: ^testing.T) {
 
 	ticks := eventloop.iteration_count(page.loop)
 	calls := 0
-	stop := page_run_until(&page, cond_count_true, &calls, 10_000)
+	stop := page_run_until(&page, cond_count_true, &calls, 10 * time.Second)
 	testing.expect_value(t, stop, Run_Stop.Met)
 	testing.expect_value(t, calls, 1)
 	testing.expectf(
@@ -273,7 +273,7 @@ page_run_until_idle_returns_before_the_deadline :: proc(t: ^testing.T) {
 
 	timers := len(page.loop.timer_index)
 	start := time.tick_now()
-	stop := page_run_until(&page, cond_never, nil, 3_000)
+	stop := page_run_until(&page, cond_never, nil, 3 * time.Second)
 	elapsed := time.duration_seconds(time.tick_since(start))
 	testing.expect_value(t, stop, Run_Stop.Idle)
 	testing.expectf(t, elapsed < 1.5, "Idle took %.2fs: the deadline timer kept the loop alive", elapsed)
@@ -309,7 +309,7 @@ page_run_until_returns_at_the_deadline :: proc(t: ^testing.T) {
 		}
 
 		start := time.tick_now()
-		stop := page_run_until(&page, cond_never, nil, 100)
+		stop := page_run_until(&page, cond_never, nil, 100 * time.Millisecond)
 		elapsed := time.duration_seconds(time.tick_since(start))
 		testing.expectf(t, stop == .Deadline, "%q: stopped with %v, want Deadline", source, stop)
 		testing.expectf(t, elapsed >= 0.09 && elapsed < 1.5, "%q: Deadline after %.3fs, want ~0.1s", source, elapsed)
@@ -319,6 +319,19 @@ page_run_until_returns_at_the_deadline :: proc(t: ^testing.T) {
 		if stop != .Deadline {
 			return
 		}
+	}
+}
+
+// A deadline under a millisecond, or one already past, is a deadline: 0 alone is no bound.
+// The far timer is what a run that took either for no bound would wait out, to Idle.
+@(test)
+page_run_until_bounds_a_tiny_and_a_past_deadline :: proc(t: ^testing.T) {
+	for deadline in ([]time.Duration{500 * time.Microsecond, -time.Second}) {
+		page: Page
+		open_web_page(t, &page, `setTimeout(() => {}, 2000);`)
+		stop := page_run_until(&page, cond_never, nil, deadline)
+		testing.expectf(t, stop == .Deadline, "deadline %v: stopped with %v, want Deadline", deadline, stop)
+		close_page(&page)
 	}
 }
 
@@ -352,10 +365,10 @@ page_run_until_deadline_survives_page_js_clearing_it :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		page: Page
-		open_web_page(t, &page, c.source, {cpu_budget = 2})
+		open_web_page(t, &page, c.source, {cpu_budget = 2 * time.Second})
 
 		start := time.tick_now()
-		stop := page_run_until(&page, cond_never, nil, 100)
+		stop := page_run_until(&page, cond_never, nil, 100 * time.Millisecond)
 		elapsed := time.duration_seconds(time.tick_since(start))
 		testing.expectf(t, stop == .Deadline, "%s: stopped with %v, want Deadline", c.name, stop)
 		testing.expectf(t, elapsed < 1.5, "%s: Deadline after %.3fs, want ~0.1s", c.name, elapsed)
@@ -413,7 +426,7 @@ page_run_until_deadline_survives_a_native_clear_of_its_wake :: proc(t: ^testing.
 
 		cleared := 0
 		start := time.tick_now()
-		stop := page_run_until(&page, cond_clear_unreffed_timers, &cleared, 100)
+		stop := page_run_until(&page, cond_clear_unreffed_timers, &cleared, 100 * time.Millisecond)
 		elapsed := time.duration_seconds(time.tick_since(start))
 		close_page(&page)
 
@@ -442,7 +455,7 @@ page_run_until_finished_by_a_kill :: proc(t: ^testing.T) {
 	page: Page
 	open_web_page(t, &page, `setTimeout(() => { for (;;) {} }, 5);`, KILL_LIMITS)
 
-	stop := page_run_until(&page, cond_never, nil, 10_000)
+	stop := page_run_until(&page, cond_never, nil, 10 * time.Second)
 	testing.expect_value(t, stop, Run_Stop.Finished)
 	testing.expect(t, page.finished, "Finished left the page running")
 
@@ -478,7 +491,7 @@ page_api_lifecycle_frees_everything_it_allocates :: proc(t: ^testing.T) {
 		page_eval(&page, `var k = 1; k`)
 		page_eval(&page, `throw new Error('k')`)
 		page_eval(&page, `({k})`)
-		testing.expect_value(t, page_run_until(&page, cond_global_done, nil, 10_000), Run_Stop.Met)
+		testing.expect_value(t, page_run_until(&page, cond_global_done, nil, 10 * time.Second), Run_Stop.Met)
 		result := page_close(&page)
 		testing.expect_value(t, result.status, Status.Ok)
 		result_destroy(&result)

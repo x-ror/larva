@@ -27,7 +27,7 @@ import jsc "lava:pkg/jsc"
 
 @(private = "file")
 DRIVE_LIMITS :: Page_Limits {
-	cpu_budget = 30,
+	cpu_budget = 30 * time.Second,
 }
 
 // runner_drive_until runs page_runner_step until no page is live or `seconds` pass,
@@ -265,7 +265,7 @@ runner_charges_a_cleanup_to_its_own_page :: proc(t: ^testing.T) {
 			let n = 0;
 			(function tick() { if (++n > 40) return; keep.register({}, n); setTimeout(tick, 10); })();`,
 			"<heavy-cleanups>",
-			{cpu_budget = 0.5},
+			{cpu_budget = 500 * time.Millisecond},
 			&a,
 		)
 		a_vm := runner.pool.vms[0]
@@ -273,7 +273,7 @@ runner_charges_a_cleanup_to_its_own_page :: proc(t: ^testing.T) {
 			&runner,
 			`let n = 0; (function tick() { if (++n < 100) setTimeout(tick, 10); })();`,
 			"<light-sibling>",
-			{cpu_budget = 0.5},
+			{cpu_budget = 500 * time.Millisecond},
 			&b,
 		)
 		deadline := time.tick_add(time.tick_now(), 20 * time.Second)
@@ -496,13 +496,13 @@ page_sees_finalization_cleanups_as_chrome_does :: proc(t: ^testing.T) {
 		}
 
 		page_run_script(&page, DEFERRED_CHROME_PRELUDE + DEFERRED_CHROME_CASE, "<deferred-chrome>")
-		stop := page_run_until(&page, cond_wants_gc_or_reported, nil, 5000)
+		stop := page_run_until(&page, cond_wants_gc_or_reported, nil, 5 * time.Second)
 		testing.expectf(t, stop == .Met, "the case never asked for its collection: %v", stop)
 
 		if stop == .Met {
 			vm_collect(t, page.vm)
 			page_eval(&page, `globalThis.wantGC = false; gcResume();`)
-			stop = page_run_until(&page, cond_reported, nil, 5000)
+			stop = page_run_until(&page, cond_reported, nil, 5 * time.Second)
 			testing.expectf(t, stop == .Met, "the case never reported: %v", stop)
 		}
 

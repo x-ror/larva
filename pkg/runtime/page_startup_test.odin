@@ -18,7 +18,7 @@ import jsc "lava:pkg/jsc"
 
 @(private = "file")
 LIMITS :: Page_Limits {
-	cpu_budget = 30,
+	cpu_budget = 30 * time.Second,
 }
 
 // What the first page does to objects the embedded scripts built, and the second page's

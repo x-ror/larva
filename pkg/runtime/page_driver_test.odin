@@ -4,6 +4,7 @@
 package lava_runtime
 
 import "core:testing"
+import "core:time"
 
 // What a driver's polling must not let a page do (page_driver.odin). The rest of the
 // driver's steps are pinned through `lava serve` (pkg/adapters).
@@ -25,7 +26,7 @@ a_polled_function_is_held_to_the_heap_limit :: proc(t: ^testing.T) {
 	defer vm_pool_destroy(&pool)
 	page: Page
 	limits := Page_Limits {
-		cpu_budget = 30,
+		cpu_budget = 30 * time.Second,
 		heap_bytes = 4 * 1024 * 1024,
 	}
 
