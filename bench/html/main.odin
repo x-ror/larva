@@ -9,8 +9,11 @@
 //   page    a synthetic 1.2 MB page — 12000 `<li>` and 6000 `<a href>` with text and
 //           attribute values that need escaping — the page the earlier serializer
 //           measurements in pkg/html were taken on.
-//   corpus  every document case of tests/dom (the hand cases and the html5lib corpus),
-//           each parsed once and serialized whole; time summed over the cases.
+//   corpus  every document (not fragment) case of the DOM oracle: the hand cases in
+//           tests/dom/cases and the html5lib corpus's, whose inputs are the records of
+//           tests/dom/html5lib/chrome.jsonl (the corpus has no case files since its move
+//           there), each parsed once and serialized whole; time summed over the cases.
+//           The set is the one the case files held: 1709 documents, 228092 bytes.
 //
 // Within a launch the two arms alternate round by round (lexbor, odin, lexbor, …), so
 // drift hits both alike; each arm reports the median of its rounds. run.sh takes the
@@ -24,6 +27,7 @@ package bench_html
 
 import "base:runtime"
 import "core:c"
+import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:slice"
@@ -193,6 +197,40 @@ corpus_input :: proc() -> Input {
 
 		in_.bytes += len(data)
 		append(&in_.docs, parse(data))
+	}
+
+	// The corpus's document cases: the records of chrome.jsonl with no fragment context,
+	// each holding the input Chrome was fed.
+	corpus_file := "tests/dom/html5lib/chrome.jsonl"
+	jsonl, jerr := os.read_entire_file(corpus_file, context.allocator)
+
+	if jerr != nil {
+		fmt.eprintfln("bench_html: cannot read %s: %v", corpus_file, jerr)
+		os.exit(1)
+	}
+
+	Record :: struct {
+		ctx:   string `json:"context"`,
+		input: string,
+	}
+
+	for line, i in strings.split(strings.trim_suffix(string(jsonl), "\n"), "\n") {
+		// The header line names the Chrome build; every other line is one case.
+		if i == 0 {
+			continue
+		}
+
+		rec: Record
+
+		if err := json.unmarshal_string(line, &rec, .JSON); err != nil {
+			fmt.eprintfln("bench_html: %s:%d is not a record: %v", corpus_file, i + 1, err)
+			os.exit(1)
+		}
+
+		if rec.ctx == "" {
+			in_.bytes += len(rec.input)
+			append(&in_.docs, parse(transmute([]byte)rec.input))
+		}
 	}
 
 	return in_

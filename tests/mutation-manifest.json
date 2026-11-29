@@ -196,11 +196,8 @@
       "find": "  if (n < spec.min) {",
       "replace": "  if (false && n < spec.min) {",
       "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
-      "expect_detail": [
-        "if (n < spec.min)",
-        "min floor",
-        "false &&"
-      ]
+      "expect_detail": "a suite one case below its floor passed",
+      "test": "a suite one case below its floor fails"
     },
     {
       "name": "bench-gate dies when --gate runs without a runnable lava",
@@ -1052,8 +1049,8 @@
       "name": "the runner's own tests die when --changed matches an oracle case's files by prefix",
       "why": "dom case names carry dots, so a prefix match hands x.page's pin to a case named x and selects entries the diff cannot affect.",
       "source": "scripts/run-mutations.mjs",
-      "find": "      return oracleCaseFiles(kind, rest.join(':')).some((p) => changed.has(p));",
-      "replace": "      return [...changed].some((p) => p.startsWith(`tests/${kind}/known/${rest.join(':')}.`) || oracleCaseFiles(kind, rest.join(':')).includes(p));",
+      "find": "      if (oracleCaseFiles(kind, name).some((p) => changed.has(p))) return true;",
+      "replace": "      if ([...changed].some((p) => p.startsWith(`tests/${kind}/known/${name}.`) || oracleCaseFiles(kind, name).includes(p))) return true;",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed keeps a dom: entry when its view pin changed, matching the case exactly",
       "expect_detail": "a case whose name is a prefix must not be selected"
@@ -3595,7 +3592,7 @@
       "source": "pkg/html/node.odin",
       "find": "\tcase NS_UNDEF, NS_HTML, NS_SVG, NS_MATH:\n\t\treturn .None",
       "replace": "\tcase NS_UNDEF:\n\t\treturn .None",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.attributes_are_in_no_namespace_unless_adjusted",
       "expect_detail": "data-x on <p> is in HTML"
     },
     {
@@ -3719,32 +3716,32 @@
       "expect_detail": "a refused serialize left"
     },
     {
-      "name": "test-dom dies when a fragment parse leaves its nodes under lexbor's html root",
-      "why": "innerHTML's raw-text rule looks at the text's parent: under lexbor's root `html`, a `<style>` context's text is escaped where Chrome writes it raw.",
+      "name": "html5lib_corpus_matches_chrome dies when a fragment parse leaves its nodes under lexbor's html root",
+      "why": "A fragment's nodes belong to its context element; under lexbor's root `html` every fragment case's views change, and innerHTML's raw-text rule sees `html` instead of a `<style>` context, so its text is escaped where Chrome writes it raw. A C change: gateOdin brings the shim archive up to date before it builds, so the test links the mutant's.",
       "source": "pkg/html/shim/larva_html.c",
       "find": "\treturn lxb_dom_interface_node(ctx);\n}",
       "replace": "\treturn root;\n}",
-      "gate": "dom:html5lib-tests4-004.frag-style",
-      "expect_detail": "html5lib-tests4-004.frag-style.serialize"
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-adoption01-018.frag-div.tree: differs from Chrome"
     },
     {
-      "name": "test-dom dies when lava html takes a foreign fragment context for an HTML element",
+      "name": "html5lib_corpus_matches_chrome dies when a foreign fragment context is taken for an HTML element",
       "why": "`svg desc` is html5lib's notation for a context in another namespace; parsed as an HTML element named that, the output silently answers a different question than Chrome recorded.",
       "source": "pkg/html/parser.odin",
       "find": "\tif strings.contains_rune(context_name, ' ') {",
       "replace": "\tif false {",
-      "gate": "dom:html5lib-foreign-fragment-001.frag-svg-path",
-      "expect_detail": "frag-svg-"
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-foreign-fragment-001.frag-svg-path.tree: matches Chrome but is listed in known-gaps.txt"
     },
     {
-      "name": "the generator drift check fails when the generated input keeps the newline before #errors",
+      "name": "the .dat reader fails when the input keeps the newline before #errors",
       "why": "The data loses its final newline; a generator that keeps it records a different input than html5lib wrote, and the drift test is what notices.",
-      "source": "scripts/gen-html5lib-cases.mjs",
+      "source": "scripts/lib/html5lib-corpus.mjs",
       "find": "      data: cur.data.join('\\n'),",
       "replace": "      data: cur.data.join('\\n') + '\\n',",
       "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
-      "test": "the committed corpus cases are exactly what the vendored .dat files generate",
-      "expect_detail": "the committed corpus cases are exactly what the vendored .dat files generate"
+      "test": "a .dat file reads into its tests, the data without its final newline",
+      "expect_detail": "the data kept the newline before #errors"
     },
     {
       "name": "the DOM oracle floor does not count generated cases",
@@ -5439,6 +5436,328 @@
       "gate": "node-test:scripts/run-odin-serial.test.mjs",
       "test": "a canary no *_test.odin of its package declares is refused, not dropped",
       "expect_detail": "a canary no test file declares was accepted"
+    },
+    {
+      "name": "assert-case-counts dies when the record floor branch is disabled",
+      "why": "A corpus stored one recording per line (tests/dom/html5lib/chrome.jsonl) loses cases by losing lines; without the floor a truncated file is a smaller suite that still passes.",
+      "source": "runtime/gates/assert-case-counts.mjs",
+      "find": "  if (n < spec.min_records) {",
+      "replace": "  if (false && n < spec.min_records) {",
+      "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
+      "test": "a record file one record below its floor fails",
+      "expect_detail": "a record file one record below its floor passed"
+    },
+    {
+      "name": "assert-case-counts dies when the header line counts as a record",
+      "why": "The header describes the recording; counted, a file one record short of its floor reaches it.",
+      "source": "runtime/gates/assert-case-counts.mjs",
+      "find": "(spec.header && lines.length > 0 ? 1 : 0)",
+      "replace": "0",
+      "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
+      "test": "a header line is not a record",
+      "expect_detail": "the header line counted as a record"
+    },
+    {
+      "name": "assert-case-counts dies when a malformed record line is counted",
+      "why": "A truncated or hand-mangled line is not a recording; counted, it holds the floor for a case that no longer exists.",
+      "source": "runtime/gates/assert-case-counts.mjs",
+      "find": "    if (v === null || typeof v !== 'object' || Array.isArray(v)) {",
+      "replace": "    if (false) {",
+      "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
+      "test": "a line that is not a JSON object fails the record floor",
+      "expect_detail": "a malformed record line was counted"
+    },
+    {
+      "name": "gate-integrity dies when the html5lib corpus recording leaves PROTECTED_WRITE_PATHS",
+      "why": "chrome.jsonl is Chrome's output for 1784 cases; an agent that can Edit it can make any corpus case pass by rewriting its expectation.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  'tests/dom/html5lib/chrome.jsonl',\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks write of the html5lib corpus recordings",
+      "expect_detail": "Edit/Write of tests/dom/html5lib/chrome.jsonl was allowed"
+    },
+    {
+      "name": "gate-integrity dies when sed -i on the corpus pins stops being blocked",
+      "why": "lava-pins.jsonl holds what a known gap is allowed to print; rewritten in place, a gap that changed reads as unchanged.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "|lava-pins\\.jsonl|integrity\\.mjs|route-gates\\.mjs|run-web-oracle\\.mjs|run-dom-oracle\\.mjs|web-oracle\\.mjs|dom-oracle\\.mjs)/i,",
+      "replace": "|integrity\\.mjs|route-gates\\.mjs|run-web-oracle\\.mjs|run-dom-oracle\\.mjs|web-oracle\\.mjs|dom-oracle\\.mjs)/i,",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks write of the html5lib corpus recordings",
+      "expect_detail": "sed -i on tests/dom/html5lib/lava-pins.jsonl was allowed"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when the tree dump drops the spaces around a comment",
+      "why": "The tree view is html5lib's format, which Chrome's recording carries as <!-- data -->; every corpus case holding a comment must notice a dump that prints it otherwise.",
+      "source": "pkg/html/dump.odin",
+      "find": "\t\tline(d, depth, \"<!-- \", data, \" -->\")",
+      "replace": "\t\tline(d, depth, \"<!--\", data, \"-->\")",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-comments01-001.tree: differs from Chrome"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when the serializer stops escaping > in text",
+      "why": "Chrome 158 writes > in a text node as &gt;; the corpus holds the documents where that is the only difference, and the in-process executor must see it as the CLI oracle did.",
+      "source": "pkg/html/serialize.odin",
+      "find": "ESCAPE_TEXT := #partial [256]Escape {\n\t'&'  = .Amp,\n\t'<'  = .Lt,\n\t'>'  = .Gt,\n",
+      "replace": "ESCAPE_TEXT := #partial [256]Escape {\n\t'&'  = .Amp,\n\t'<'  = .Lt,\n",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-doctype01-031.serialize: differs from Chrome"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when a known gap starts matching Chrome",
+      "why": "Parsing svg path as an HTML <path> happens to print what Chrome prints for text-only foreign fragments; a gap that now matches must fail until its known-gaps.txt entry and lava-pins.jsonl line are removed, or the list rots into a skip list.",
+      "source": "pkg/html/parser.odin",
+      "find": "\tif strings.contains_rune(context_name, ' ') {",
+      "replace": "\tcontext_name := context_name[strings.index_byte(context_name, ' ') + 1:]\n\tif false {",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-foreign-fragment-001.frag-svg-path.tree: matches Chrome but is listed in known-gaps.txt"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when a known gap drifts from its pin",
+      "why": "A pinned gap is held to its exact Lava output; a refused foreign fragment that starts reporting success with an empty tree is a change nobody looked at, not still known.",
+      "source": "pkg/html/parser.odin",
+      "find": "waits for stage 3e\"\n\t\treturn nil, false",
+      "replace": "waits for stage 3e\"\n\t\treturn nil, true",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-foreign-fragment-001.frag-svg-path.tree: known gap drifted from its pinned Lava output"
+    },
+    {
+      "name": "test-html-odin dies when destroy keeps the parser input buffer",
+      "why": "make test-html-odin runs with ODIN_TEST_FAIL_ON_BAD_MEMORY, so a leak in pkg/html fails the target; the corpus test parses 1784 documents through destroy. Without the flag the runner only reports the leak and passes.",
+      "source": "pkg/html/parser.odin",
+      "find": "\tdelete(p.input.buf)\n",
+      "replace": "",
+      "gate": "make:test-html-odin",
+      "expect_detail": "Memory failure in `larva_html."
+    },
+    {
+      "name": "the DOM oracle runner leaves corpus gaps to the corpus test",
+      "why": "The html5lib cases are no longer files in tests/dom/cases; held to that directory, their 128 known-gaps.txt entries would each fail as an orphan and make test-dom could never pass.",
+      "source": "scripts/run-dom-oracle.mjs",
+      "find": "const handKnown = new Map([...known].filter(([unit]) => !unit.startsWith(GENERATED_PREFIX)));",
+      "replace": "const handKnown = known;",
+      "gate": "node-test:scripts/run-dom-oracle.test.mjs",
+      "test": "a corpus gap in known-gaps.txt is the corpus test's, not an orphan here",
+      "expect_detail": "a corpus gap was reported as an orphan"
+    },
+    {
+      "name": "--changed dies when a page case sidecar script stops selecting its dom: entry",
+      "why": "A page case runs its cases/<case>.<x>.js scripts; a diff that changes only one of them changes the case, and --changed must still run its entries (carry-in from #179).",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      if (kind === 'dom') for (const f of changed) if (isDomSidecar(name, f)) return true;\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed keeps a dom: page case's entry when its sidecar script changed",
+      "expect_detail": "a page case was not selected when its sidecar script changed"
+    },
+    {
+      "name": "--changed dies when the corpus data stops selecting the corpus test",
+      "why": "pkg/html html5lib_corpus_matches_chrome reads the .dat inputs, chrome.jsonl, lava-pins.jsonl and known-gaps.txt at run time; a re-recording or a .dat update is exactly the diff that can flip it, and no *_test.odin changes with it.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "d.endsWith('/') ? f.startsWith(d) : f === d",
+      "replace": "false",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed keeps the html5lib corpus test's entries when the corpus data changed",
+      "expect_detail": "tests/dom/html5lib/chrome.jsonl did not select exactly the entries that read it"
+    },
+    {
+      "name": "an odin: gate dies when it stops bringing the native archives up to date",
+      "why": "odin build links the C shim archive as it is on disk; without build-native-deps.sh first, a mutated shim is judged against the clean archive and every later odin: entry against a mutant one.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (existsSync(NATIVE_DEPS)) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate links native archives built from the source it is judging",
+      "expect_detail": "the odin: gate linked a stale native archive"
+    },
+    {
+      "name": "the corpus writer dies when chrome.jsonl lines stop being sorted",
+      "why": "The recorder rewrites chrome.jsonl from a Map filled in completion order; unsorted, every re-record would reorder the file and bury the records that changed.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "  for (const name of [...records.keys()].sort()) {",
+      "replace": "  for (const name of records.keys()) {",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "chrome.jsonl is written header first, sorted, one key order, overrides only where they differ",
+      "expect_detail": "chrome.jsonl was not written in its one canonical form"
+    },
+    {
+      "name": "the corpus writer dies when every record repeats the header",
+      "why": "A record states only the metadata in which it differs from the header; repeated on every line, the one-build corpus costs 1784 copies of it and a header change rewrites every line.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "    for (const k of META) if (r[k] !== header[k]) line[k] = r[k];",
+      "replace": "    for (const k of META) line[k] = r[k];",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "chrome.jsonl is written header first, sorted, one key order, overrides only where they differ",
+      "expect_detail": "chrome.jsonl was not written in its one canonical form"
+    },
+    {
+      "name": "the corpus writer dies when the header stops following the majority build",
+      "why": "Re-recording the whole corpus with a new Chrome must move the header to it; a header that sticks to the old build makes every record an override.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "b[1] - a[1] || ",
+      "replace": "",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "the header follows the build most recordings share",
+      "expect_detail": "the header is not the majority build"
+    },
+    {
+      "name": "the corpus writer dies when a reproduced recording is rewritten",
+      "why": "A re-recording that reproduces the stored views with the same build confirms them; rewriting its date would make every reproducibility check a diff.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "    if (!same) records.set(name, r);",
+      "replace": "    records.set(name, r);",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "a reproduced recording keeps its record; a changed one replaces it",
+      "expect_detail": "a reproduced recording rewrote its record"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when dump_tree walks a template context instead of its content",
+      "why": "A template context parses into the element's content; its own child list is empty, so a dump of it prints nothing — which Chrome's dump also printed until the harness walked the content, a vacuous pass.",
+      "source": "pkg/html/dump.odin",
+      "find": "\tparent := node\n\n\tif content := template_content(node); content != nil {",
+      "replace": "\tparent := node\n\n\tif content := template_content(node); false && content != nil {",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-template-109.frag-template.tree: differs from Chrome"
+    },
+    {
+      "name": "the harness page dies when it dumps a template context through its child list",
+      "why": "Chrome puts a template's innerHTML in its content; dumping childNodes recorded an empty tree that Lava's equally wrong dump matched.",
+      "source": "scripts/lib/dom-oracle.mjs",
+      "find": "tree = dumpTree((el.content || el).childNodes);",
+      "replace": "tree = dumpTree(el.childNodes);",
+      "gate": "node-test:scripts/run-dom-oracle.test.mjs",
+      "test": "the harness page dumps a template context through its content",
+      "expect_detail": "a template context dumped its empty child list"
+    },
+    {
+      "name": "--check dies when a derived case with no record passes",
+      "why": "chrome.jsonl is the corpus now; a case the .dat derives but nobody recorded is a case nothing judges.",
+      "source": "scripts/gen-html5lib-cases.mjs",
+      "find": "    if (!r) problems.push(`${name} has no recording in chrome.jsonl`);\n    else if",
+      "replace": "    if (!r) continue;\n    else if",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "drift: every derived case has a record with its input and context, and no other",
+      "expect_detail": "a derived case with no record was not reported"
+    },
+    {
+      "name": "--check dies when a record whose input differs from the .dat passes",
+      "why": "The corpus test parses the record's own input; a record whose input drifted from its .dat test is judged on bytes html5lib never wrote, and passes.",
+      "source": "scripts/gen-html5lib-cases.mjs",
+      "find": "    else if (!Buffer.from(r.input, 'utf8').equals(bytes))",
+      "replace": "    else if (false)",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "drift: every derived case has a record with its input and context, and no other",
+      "expect_detail": "a record whose input differs from the .dat was not reported"
+    },
+    {
+      "name": "--check dies when a record whose context differs from the .dat passes",
+      "why": "The context decides how the input parses; a record in the wrong context is a different question than the .dat test asks.",
+      "source": "scripts/gen-html5lib-cases.mjs",
+      "find": "    else if ((r.context ?? null) !== contexts.get(name))",
+      "replace": "    else if (false)",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "drift: every derived case has a record with its input and context, and no other",
+      "expect_detail": "a record whose context differs from the .dat was not reported"
+    },
+    {
+      "name": "--check dies when a record of no derived case passes",
+      "why": "A record no .dat test generates is judged as if it were the corpus; an extra case is not html5lib's.",
+      "source": "scripts/gen-html5lib-cases.mjs",
+      "find": "    if (!cases.has(name))\n      problems.push(`chrome.jsonl records",
+      "replace": "    if (false)\n      problems.push(`chrome.jsonl records",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "drift: every derived case has a record with its input and context, and no other",
+      "expect_detail": "a record of no derived case was not reported"
+    },
+    {
+      "name": "the corpus reader dies when a record with no input is accepted",
+      "why": "A record that does not say what Chrome was fed cannot be judged on it; read as one, the corpus test would parse an empty input.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "      typeof r.input !== 'string' ||\n",
+      "replace": "",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "a chrome.jsonl line that is not a recording is refused",
+      "expect_detail": "a record with no input was accepted"
+    },
+    {
+      "name": "the corpus writer dies when it writes chrome.jsonl in place",
+      "why": "A recorder killed or out of disk mid-write would leave half a recording, which the corpus test then judges as the corpus.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "    write(tmp, text);",
+      "replace": "    write(file, text);",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "a write cut short leaves the old file whole and no temporary behind",
+      "expect_detail": "a failed write left a partial recording"
+    },
+    {
+      "name": "the corpus writer dies when it stores an input JSON cannot carry unchanged",
+      "why": "An input that is not UTF-8 would be repaired on its way into a JSON string; the record would then hold bytes Chrome was never fed.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "  if (!Buffer.from(text, 'utf8').equals(Buffer.from(bytes))) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "an input a JSON string cannot carry unchanged is refused, and a NUL or CR is not",
+      "expect_detail": "invalid UTF-8 was recorded"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when the input it parses loses its CRs",
+      "why": "The judge must parse exactly what Chrome was fed; a CRLF input with its CRs dropped (as a line-splitting reader would) parses differently, and the test must see it. Closes the input hole: the old .dat mirror passed with split_lines.",
+      "source": "pkg/html/html5lib_corpus_test.odin",
+      "find": "\tdata := transmute([]byte)rec.input",
+      "replace": "\tdata := transmute([]byte)strings.concatenate(strings.split(rec.input, \"\\r\", context.temp_allocator), context.temp_allocator)",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-domjs-unsafe-002.tree: differs from Chrome"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when the input it parses stops at a NUL",
+      "why": "NUL handling is what the domjs-unsafe and plain-text-unsafe tests are about; an input cut at its first NUL (as a C-string handoff would) must fail them. Closes the input hole: the old .dat mirror passed truncated inputs for plain-text-unsafe-007..009.",
+      "source": "pkg/html/html5lib_corpus_test.odin",
+      "find": "\tdata := transmute([]byte)rec.input",
+      "replace": "\tdata := transmute([]byte)strings.truncate_to_byte(rec.input, 0)",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-domjs-unsafe-004.tree: differs from Chrome"
+    },
+    {
+      "name": "route-gates dies when the html5lib corpus stops routing pkg/html's tests",
+      "why": "make test-dom judges the hand cases only; a change to chrome.jsonl, the pins, a .dat or the gap lines would otherwise run nothing that judges the corpus under make gates.",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('tests/dom/html5lib/**'),\n    targets: ['make test-html-odin', 'make test-dom'],",
+      "replace": "    re: globToRe('tests/dom/html5lib/**'),\n    targets: ['make test-dom'],",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the html5lib corpus and its tooling route pkg/html's Odin tests",
+      "expect_detail": "tests/dom/html5lib/chrome.jsonl does not route make test-html-odin"
+    },
+    {
+      "name": "the DOM oracle runner dies when a corpus gap line names no recorded view",
+      "why": "A gap line with a misspelt view or a bare case name excuses nothing and fails nothing; at base such a line failed as an orphan, and it must still.",
+      "source": "scripts/run-dom-oracle.mjs",
+      "find": "  if (unit.startsWith(GENERATED_PREFIX) && !corpusUnits.has(unit)) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/run-dom-oracle.test.mjs",
+      "test": "a corpus gap line naming no recorded case and view fails",
+      "expect_detail": "a corpus gap line naming no recorded view was accepted"
+    },
+    {
+      "name": "the mutation runner dies when a mutated C source leaves its archive behind",
+      "why": "An odin:-only run never reaches the restore build; without rebuilding the native archives after restoring a .c, the shim archive in .deps stays the last mutant's and the next odin test links it.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (selected.some((m) => /\\.(?:c|h|cc|cpp)$/.test(m.source)) && existsSync(NATIVE_DEPS)) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a run that mutated a C source leaves the native archives built from the restored one",
+      "expect_detail": "a mutated C source left its archive behind"
+    },
+    {
+      "name": "ci-scope dies when the html5lib corpus library classifies as tooling",
+      "why": "scripts/run-dom-oracle.mjs imports scripts/lib/html5lib-corpus.mjs to hold corpus gap lines to the recorded views; classified as tooling, a PR touching only that library would skip make test-dom in CI.",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/lib\\/html5lib-corpus\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the DOM oracle's runner and tree walker are code, its recorder tooling",
+      "expect_detail": "the corpus library the DOM runner imports classified as tooling"
     }
   ]
 }

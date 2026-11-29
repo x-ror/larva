@@ -4,9 +4,17 @@
 // (scripts/lib/dom-oracle.mjs defines both) under the Window suite's header
 // (scripts/lib/web-oracle.mjs formatExpected).
 //
+// An html5lib corpus case (`html5lib-*`) has no file: its input is derived from the
+// vendored .dat (scripts/lib/html5lib-corpus.mjs generate), and its record — that input,
+// its fragment context and Chrome's two views — goes into tests/dom/html5lib/chrome.jsonl,
+// which is rewritten once at the end, atomically (mergeRecordings, writeAtomic): sorted,
+// one key order, header first. A re-recording whose input, context, views and Chrome
+// build equal the stored ones keeps its record, date included, so re-recording an
+// unchanged corpus leaves the file byte for byte as it was.
+//
 //   node scripts/record-dom.mjs                      # every case
 //   node scripts/record-dom.mjs void-elements ...    # only these
-//   node scripts/record-dom.mjs --jobs 8 html5lib-   # every case with that prefix, 8 at once
+//   node scripts/record-dom.mjs --jobs 8 html5lib-   # every corpus case, 8 at once
 //   node scripts/record-dom.mjs --runs 5 --chrome /path/to/chrome
 //
 // Each case runs --runs times (default 3), each in a fresh Chrome profile, and is
@@ -50,6 +58,14 @@ import {
   splitViews,
 } from './lib/dom-oracle.mjs';
 import {
+  CASE_PREFIX,
+  CORPUS_JSONL,
+  generate,
+  mergeRecordings,
+  recordInput,
+  writeAtomic,
+} from './lib/html5lib-corpus.mjs';
+import {
   chromeVersion as readChromeVersion,
   formatExpected,
   recordRuns,
@@ -71,11 +87,16 @@ for (let i = 0; i < args.length; i++) {
 if (!Number.isInteger(runs) || runs < 1) die('--runs wants a positive integer');
 if (!Number.isInteger(jobs) || jobs < 1) die('--jobs wants a positive integer');
 
-const all = listCases();
+// Hand cases are files; corpus cases are derived from the .dat, input bytes by name.
+const corpus = generate().cases;
+const all = [
+  ...listCases().filter((c) => !c.startsWith(CASE_PREFIX)),
+  ...[...corpus.keys()].sort(),
+];
 const selected = [];
 for (const n of names) {
   const hit = n.endsWith('-') ? all.filter((c) => c.startsWith(n)) : all.filter((c) => c === n);
-  if (hit.length === 0) die(`no such case: tests/dom/cases/${n}${n.endsWith('-') ? '*' : ''}.html`);
+  if (hit.length === 0) die(`no such case: ${n}${n.endsWith('-') ? '*' : ''}`);
   selected.push(...hit);
 }
 if (names.length === 0) selected.push(...all);
@@ -116,9 +137,11 @@ const rawFor = (name) => {
 const server = await startServer(CASES_DIR, { pageFor, rawFor });
 const date = new Date().toISOString().slice(0, 10);
 let failed = 0;
+// The corpus cases recorded this run, written into chrome.jsonl once they all ran.
+const fresh = new Map();
 
 const recordOne = async (name) => {
-  const input = readFileSync(join(CASES_DIR, `${name}.html`));
+  const input = corpus.get(name) ?? readFileSync(join(CASES_DIR, `${name}.html`));
   // A navigation case's bytes are the charset sniffing under test: any encoding goes.
   const problem = navCharset(name) === null ? inputProblem(input) : null;
   if (problem) {
@@ -140,6 +163,23 @@ const recordOne = async (name) => {
     console.error(`FAIL ${name}: ${res.error}`);
     return;
   }
+  if (corpus.has(name)) {
+    const views = splitViews(res.output);
+    // What Chrome was fed goes into the record beside what it printed: the corpus test
+    // parses exactly these bytes in exactly this context.
+    const context = fragmentContext(name);
+    fresh.set(name, {
+      name,
+      chrome: chromeVersion,
+      date,
+      runs,
+      context,
+      input: recordInput(input),
+      ...views,
+    });
+    console.log(`recorded ${name} (${res.output.split('\n').length - 1} lines)`);
+    return;
+  }
   const meta = {
     chrome: chromeVersion,
     date,
@@ -158,6 +198,10 @@ try {
   await Promise.all(Array.from({ length: Math.min(jobs, selected.length) }, worker));
 } finally {
   await server.close();
+}
+if (fresh.size > 0) {
+  writeAtomic(CORPUS_JSONL, mergeRecordings(readFileSync(CORPUS_JSONL, 'utf8'), fresh));
+  console.log(`chrome.jsonl: ${fresh.size} corpus case(s) recorded into it`);
 }
 console.log(`${chromeVersion}: ${selected.length - failed} recorded, ${failed} failed`);
 process.exit(failed ? 1 : 0);

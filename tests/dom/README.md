@@ -8,7 +8,8 @@ suite ([tests/web](../web/README.md)); what is specific to it lives in
 [scripts/lib/dom-oracle.mjs](../../scripts/lib/dom-oracle.mjs).
 
 ```sh
-make test-dom                         # every case under bin/lava vs its recording
+make test-dom                         # every hand case under bin/lava vs its recording
+make test-html-odin                   # pkg/html's tests, incl. the html5lib corpus vs Chrome
 make record-dom CASES="void-elements" # re-record (needs google-chrome; CHROME_BIN overrides)
 node scripts/run-dom-oracle.mjs --update-known <case>   # re-pin a known gap's views
 ```
@@ -98,32 +99,57 @@ profiles agree and the harness threw in none. Never edit one by hand.
 
 ## The html5lib corpus
 
-`cases/html5lib-<file>-<NNN>[.frag-<context>].html` are generated, one per test,
-from the html5lib-tests tree-construction inputs vendored in
-[html5lib/](html5lib/) (MIT, see [NOTICE](../../NOTICE); commit 9329e64, the last
-before those tests moved to web-platform-tests). `NNN` is the test's place in its
-`.dat` file. Chrome records them like any other case: html5lib's own expected trees
-are **not** the expectation, only a cross-check.
+The html5lib-tests tree-construction inputs are vendored in [html5lib/](html5lib/)
+(MIT, see [NOTICE](../../NOTICE); commit 9329e64, the last before those tests moved
+to web-platform-tests). Each test is one case, `html5lib-<file>-<NNN>` or
+`html5lib-<file>-<NNN>.frag-<context>` (`NNN` is its place in its `.dat` file), but
+not a file: [scripts/lib/html5lib-corpus.mjs](../../scripts/lib/html5lib-corpus.mjs),
+the only reader of the `.dat` files, derives its input for the recorder. Chrome
+records them like any other case — html5lib's own expected trees are **not** the
+expectation, only a cross-check — and all 1784 are one line each in
+[html5lib/chrome.jsonl](html5lib/chrome.jsonl): a header line (Chrome build, date,
+runs), then, sorted by name, `{name, [chrome, date, runs], [context], input, tree,
+serialize}` — what Chrome was fed (the input and, for a fragment, the context element
+in html5lib's notation, `td` or `svg desc`) beside what it printed, a record carrying
+its own build or date only where it differs from the header. `input` is a JSON string:
+the `.dat` files are UTF-8 (the reader refuses one that is not), so every input is the
+string's UTF-8 byte for byte, a NUL as `\u0000` and a CR as `\r`; the writer refuses
+an input for which that would not hold, rather than store it another way.
+
+`pkg/html`'s `html5lib_corpus_matches_chrome` (`make test-html-odin`) judges the
+corpus in-process: each record's own input, in its own context, through the entry
+points `lava html` uses, both views byte for byte, under the known-gap rules below,
+failing unless every record line was judged. It reads no `.dat`: what holds the
+records to the vendored inputs is `gen-html5lib-cases.mjs --check` and its node test
+(`make check-js`) — every case derived from the `.dat` has a record with its name,
+input and context, and no record has no case. The `lava html` process itself is the
+hand cases' to cover.
 
 ```sh
-node scripts/gen-html5lib-cases.mjs                # regenerate the inputs from html5lib/*.dat
-node scripts/record-dom.mjs --jobs 10 html5lib-    # record all of them (a few minutes)
+make record-dom CASES=html5lib-                    # re-record all of them (~6 min, --jobs 16)
+node scripts/gen-html5lib-cases.mjs --check        # records == the .dat: names, inputs, contexts
 node scripts/gen-html5lib-cases.mjs --cross-check  # Chrome's trees vs html5lib's
+node scripts/gen-html5lib-cases.mjs --update-known <case>   # re-pin a corpus gap
 ```
 
-Never edit a generated case: `scripts/gen-html5lib-cases.test.mjs` (in
-`make check-js`) fails when the committed cases differ from what the `.dat` files
-generate. Left out, and printed by every generator run: the 8 `#script-on` tests
-(a DOMParser document has scripting off, so Chrome cannot record them here; stage 4
-pages parse with scripting on) and `tree-construction/scripted/`, which runs
-script. The case-count floor holds the hand cases; the generator test holds the
-corpus to its inputs and the inputs to a floor of their own.
+The recorder rewrites `chrome.jsonl` in one canonical form, whole or not at all (a
+temporary file renamed over it), and a re-recording that reproduces a record's input,
+context and views with the same build keeps it, date and all: re-recording
+the whole corpus with Chrome 158 leaves the file byte for byte as it was. Never edit
+it by hand. Left out, and printed by `gen-html5lib-cases.mjs`: the 8 `#script-on`
+tests (a DOMParser document has scripting off, so Chrome cannot record them here;
+stage 4 pages parse with scripting on) and `tree-construction/scripted/`, which runs
+script. The `.dat` inputs have a floor, `chrome.jsonl` a record floor
+(runtime/gates/case-counts.json).
 
-The cross-check when the corpus landed: 1778 of 1784 trees agree with html5lib's.
-The 6 that differ are Chrome's to decide: 4 `<?…>` inputs Chrome 158 parses as
-processing instructions where html5lib expects bogus comments, a `template`
-context whose children Chrome puts in the content (empty `childNodes`), and a
-`select` context where Chrome keeps `<input>`.
+The cross-check today: 1779 of 1784 trees agree with html5lib's. The 5 that differ
+are Chrome's to decide: 4 `<?…>` inputs Chrome 158 parses as processing
+instructions where html5lib expects bogus comments, and a `select` context where
+Chrome keeps `<input>`. A `template` context's fragment is dumped through the
+element's content, where `innerHTML` puts it, on both sides (`dumpTree`'s harness
+and `pkg/html/dump.odin`); until both did, each walked the element's empty child
+list, printed an empty tree, and so agreed with each other while disagreeing with
+html5lib — the sixth difference when the corpus landed.
 
 ## The public-site corpus
 
@@ -140,8 +166,10 @@ runs none). When the corpus landed, all 16 of their views matched Chrome 158.
 [known-gaps.txt](known-gaps.txt) lists the views where Lava does not print what
 Chrome did, as `<case>.<view> <stage>: <reason>` — `void-elements.serialize 3b: …`
 — so a serializer gap does not excuse the tree. Each is held to its current Lava
-output, pinned in `known/<case>.<view>.lava`: a gap that changes fails, and one
-that starts matching Chrome fails until its entry and pin are removed. The stage
+output, pinned in `known/<case>.<view>.lava` for a hand case and in one line of
+[html5lib/lava-pins.jsonl](html5lib/lava-pins.jsonl) for a corpus case: a gap that
+changes fails, and one that starts matching Chrome fails until its entry and pin are
+removed. The stage
 is the step of the DOM plan that closes it:
 
 | Stage       | Changes                                                                    |

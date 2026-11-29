@@ -67,13 +67,13 @@ help:
 	@printf '%s\n' '  make test-adapters-odin Odin tests for pkg/adapters (lava serve over loopback)'
 	@printf '%s\n' '  make test-jsc-odin      Odin tests for pkg/jsc'
 	@printf '%s\n' '  make test-eventloop-odin Odin event-loop unit tests (serial)'
-	@printf '%s\n' '  make test-html-odin     Odin tests for pkg/html (lexbor + shim)'
+	@printf '%s\n' '  make test-html-odin     Odin tests for pkg/html, incl. the html5lib corpus vs Chrome (tests/dom/html5lib)'
 	@printf '%s\n' '  make test-http-odin     Odin tests for pkg/http, its cookie jar and pkg/tls (against recorded Chrome)'
 	@printf '%s\n' '  make test-stdio         node:test over tests/stdio (needs bin/lava)'
 	@printf '%s\n' '  make test-web           Window-profile cases vs their Chrome recordings (tests/web)'
 	@printf '%s\n' '  make record-web [CASES=a b]  Re-record tests/web cases in headless Chrome'
-	@printf '%s\n' '  make test-dom           lava html tree/serialization vs Chrome recordings (tests/dom)'
-	@printf '%s\n' '  make record-dom [CASES=a b]  Re-record tests/dom cases in headless Chrome'
+	@printf '%s\n' '  make test-dom           lava html tree/serialization vs Chrome recordings (tests/dom hand cases)'
+	@printf '%s\n' '  make record-dom [CASES=a b]  Re-record tests/dom cases in headless Chrome (html5lib-…: chrome.jsonl)'
 	@printf '%s\n' '  make test-scripts       node:test over scripts/ and runtime/ (also inside check-js)'
 	@printf '%s\n' '  make test-mutation      Mutation gate (CHANGED=1: only what the diff affects; FILTER=name; REPORT=x.tsv)'
 	@printf '%s\n' '  make gates              Run routed gates for the current diff (stops on first failure)'
@@ -243,11 +243,13 @@ test-web: build
 record-web:
 	node scripts/record-chrome.mjs $(CASES)
 
-# The DOM oracle (tests/dom, stage 3a of docs/LARVA.md): every HTML case is parsed by
-# `lava html` and two views of the result — the html5lib-format tree (--tree) and the
-# serialization — must equal what headless Chrome recorded byte for byte; a gap is
-# listed per view in tests/dom/known-gaps.txt with a stage and held to its pin. Needs
-# bin/lava, not Chrome. record-dom re-records (needs google-chrome), CASES= for a subset.
+# The DOM oracle (tests/dom, stage 3a of docs/LARVA.md): every hand-written HTML case is
+# parsed by `lava html` and two views of the result — the html5lib-format tree (--tree)
+# and the serialization — must equal what headless Chrome recorded byte for byte; a gap
+# is listed per view in tests/dom/known-gaps.txt with a stage and held to its pin. Needs
+# bin/lava, not Chrome. The html5lib corpus is judged in-process by test-html-odin.
+# record-dom re-records (needs google-chrome), CASES= for a subset; an html5lib-… name
+# (or the prefix itself) records into tests/dom/html5lib/chrome.jsonl.
 test-dom: build
 	LAVA_BIN="$(LAVA)" node scripts/run-dom-oracle.mjs
 
@@ -328,8 +330,11 @@ test-runtime-odin: native-deps
 
 # native-deps first: the tests link the C shim, and build-lexbor.sh rebuilds it when
 # pkg/html/shim/larva_html.c is newer than the archive. Linux only, as the package is.
+# A leak or a bad free fails the run (a #config, so -define): html5lib_corpus_matches_chrome
+# puts the 1784 html5lib documents through the parser, the dump and the serializer, and
+# none of them leaves anything behind. lexbor's own malloc is outside what this sees.
 test-html-odin: native-deps
-	$(ODIN) test pkg/html
+	$(ODIN) test pkg/html -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
 # Links system zlib, brotlidec and zstd; the expectations are recorded Chrome output
 # (pkg/http/testdata/content-coding). Linux only, as the transport is, and run by `make

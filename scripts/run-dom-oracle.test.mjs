@@ -267,10 +267,13 @@ function runPage(input, context) {
         createElement(name, foreign = false) {
           if (!foreign) seen.context = name;
           const node = el(name);
+          // As in a browser, a template's innerHTML fills its content, not its children.
+          if (name === 'template' && !foreign) node.content = { childNodes: [] };
           Object.defineProperty(node, 'innerHTML', {
             set(v) {
               seen.inner = v;
-              node.childNodes = [text(v)];
+              if (node.content) node.content.childNodes = [text(v)];
+              else node.childNodes = [text(v)];
             },
             get: () => `[${seen.inner}]`,
           });
@@ -318,6 +321,18 @@ test('the harness page parses a fragment case as its context element innerHTML',
   // The context element lives in a no-quirks document.
   assert.equal(r.seen.parsed, '<!DOCTYPE html>');
   assert.deepEqual(splitViews(r.out), { tree: '| "<td>a"\n', serialize: '[<td>a]\n' });
+});
+
+// A template's parsed children live in its content: dumping the element's own child
+// list printed an empty tree for a template context, on both sides, and so passed.
+test('the harness page dumps a template context through its content', () => {
+  const r = runPage('<b>', 'template');
+  assert.equal(r.err, '');
+  assert.equal(
+    splitViews(r.out).tree,
+    '| "<b>"\n',
+    'a template context dumped its empty child list',
+  );
 });
 
 test('the harness page makes a foreign context element in its namespace', () => {
@@ -523,6 +538,54 @@ test('orphans fail: a gap for a view that does not exist, a recording or pin wit
   assert.match(r.stdout, /FAIL known-gaps\.txt lists t-0\.layout, which has no case/);
   assert.match(r.stdout, /FAIL tests\/dom\/cases\/gone\.expected has no case/);
   assert.match(r.stdout, /FAIL tests\/dom\/known\/zzz\.tree\.lava has no known-gaps\.txt entry/);
+});
+
+// The html5lib corpus's gaps stay in known-gaps.txt, beside the hand cases', but its
+// cases are not files here: pkg/html's html5lib_corpus_matches_chrome judges them. This
+// runner still owns the list's shape, so a corpus line must name a view of a case
+// recorded in html5lib/chrome.jsonl — as a hand-case line must name a view of a file.
+const corpusSuite = (gaps) => (dir) => {
+  mkdirSync(join(dir, 'html5lib'));
+  writeFileSync(
+    join(dir, 'html5lib', 'chrome.jsonl'),
+    '{"chrome":"c","date":"d","runs":3}\n' +
+      '{"name":"html5lib-x-001.frag-svg-desc","context":"svg desc","input":"","tree":"","serialize":""}\n',
+  );
+  writeFileSync(join(dir, 'known-gaps.txt'), gaps);
+};
+
+test("a corpus gap in known-gaps.txt is the corpus test's, not an orphan here", () => {
+  const r = runSuite(
+    FLOOR,
+    corpusSuite('html5lib-x-001.frag-svg-desc.tree 3e: a foreign context\n'),
+  );
+  assert.doesNotMatch(r.stdout, /lists html5lib-x-001/, 'a corpus gap was reported as an orphan');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('a corpus gap line naming no recorded case and view fails', () => {
+  const r = runSuite(
+    FLOOR,
+    corpusSuite(
+      'html5lib-x-001.frag-svg-desc.trees 3e: no such view\n' +
+        'html5lib-x-001.frag-svg-desc 3e: no view at all\n' +
+        'html5lib-x-002.tree 3e: no such case\n',
+    ),
+  );
+  for (const unit of [
+    'html5lib-x-001.frag-svg-desc.trees',
+    'html5lib-x-001.frag-svg-desc',
+    'html5lib-x-002.tree',
+  ]) {
+    assert.match(
+      r.stdout,
+      new RegExp(
+        `FAIL known-gaps\\.txt lists ${unit.replace(/\./g, '\\.')}, which has no recorded corpus view`,
+      ),
+      'a corpus gap line naming no recorded view was accepted',
+    );
+  }
+  assert.equal(r.status, 1, r.stdout + r.stderr);
 });
 
 test('a suite below the case-count floor fails before running anything', () => {

@@ -17,7 +17,8 @@
 // innerHTML of a `<context>` element (an SVG or MathML one for `frag-svg-<local>` and
 // `frag-math-<local>`) created in a no-quirks DOMParser document
 // (`<!DOCTYPE html>`, so the context's quirks mode does not differ from lexbor's
-// fresh document), and the views are of that element's children.
+// fresh document), and the views are of that element's children — of its content's,
+// for a template.
 //
 // The recording format, the known-gap rules, the server and Chrome's driving are the
 // Window suite's (scripts/lib/web-oracle.mjs), imported, not copied; this file holds
@@ -37,15 +38,16 @@ export const CASES_DIR = join(SUITE_DIR, 'cases');
 export const KNOWN_FILE = join(SUITE_DIR, 'known-gaps.txt');
 export const KNOWN_DIR = join(SUITE_DIR, 'known');
 
-// The case-counts.json entry holding this suite's floor. It counts the hand-written
-// cases only: the generated ones (GENERATED_PREFIX) are held to exactly what the
-// vendored html5lib inputs generate by scripts/gen-html5lib-cases.test.mjs, and those
-// inputs to their own floor ('tests/dom/html5lib'), which is the stronger guard for
-// them — and a runner test suite at a floor of ~1800 cases would spawn ~3700 stand-in
-// runs per test.
+// The case-counts.json entry holding this suite's floor: the hand-written cases. The
+// html5lib corpus is not files in CASES_DIR: its cases are derived from the vendored
+// .dat inputs (floor 'tests/dom/html5lib') and recorded one line each in
+// tests/dom/html5lib/chrome.jsonl (a record floor), and pkg/html's
+// html5lib_corpus_matches_chrome judges them in-process.
 export const FLOOR_KEY = 'tests/dom/cases';
 
-// The name prefix of the cases scripts/gen-html5lib-cases.mjs generates.
+// The name prefix of the corpus cases scripts/gen-html5lib-cases.mjs derives. A file
+// here carrying it would not be a corpus case and does not count toward the floor; a
+// known-gaps.txt entry carrying it is the corpus test's (run-dom-oracle.mjs).
 export const GENERATED_PREFIX = 'html5lib-';
 
 /** The cases written by hand: every case but the generated ones. */
@@ -359,7 +361,8 @@ ${serializeDocument.toString()}
       const NS = { svg: 'http://www.w3.org/2000/svg', math: 'http://www.w3.org/1998/Math/MathML' };
       const el = foreign ? doc.createElementNS(NS[foreign[1]], foreign[2]) : doc.createElement(context);
       el.innerHTML = text;
-      tree = dumpTree(el.childNodes);
+      // A template context parses into its content, as html5lib's format dumps it.
+      tree = dumpTree((el.content || el).childNodes);
       markup = el.innerHTML + '\\n';
     }
     document.getElementById('out').textContent = b64('#tree\\n' + tree + '#serialize\\n' + markup);

@@ -16,20 +16,25 @@
 //
 // Cases run DOM_ORACLE_JOBS at a time (default: the machine's parallelism). Each run
 // is its own `lava html` process reading its own file, so they share nothing; the
-// report is in case order whatever order they finish in. With the html5lib corpus
-// (~1800 cases, two runs each) one at a time took ~18 s on 16 cores.
+// report is in case order whatever order they finish in.
+//
+// The cases here are the hand-written ones. The html5lib corpus (tests/dom/html5lib)
+// is judged in-process by pkg/html's html5lib_corpus_matches_chrome (make
+// test-html-odin), against the same kind of Chrome recording, one JSON line per case.
 
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import {
   CASES_DIR,
   DOM_SUITE,
   FLOOR_KEY,
+  GENERATED_PREFIX,
   KNOWN_DIR,
   KNOWN_FILE,
   STAGES,
+  SUITE_DIR,
   VIEWS,
   areaOf,
   fragmentContext,
@@ -50,6 +55,7 @@ import {
   parseKnown,
   suiteProblems,
 } from './lib/web-oracle.mjs';
+import { readRecordings } from './lib/html5lib-corpus.mjs';
 
 const args = process.argv.slice(2);
 const update = args[0] === '--update-known';
@@ -80,10 +86,29 @@ if (update) {
     }
   }
 }
-const problems = suiteProblems(all, known, CASES_DIR, KNOWN_DIR, {
+// The html5lib corpus's gaps are listed here too, but its cases are not files in
+// CASES_DIR: pkg/html's html5lib_corpus_matches_chrome judges them, pinned in
+// tests/dom/html5lib/lava-pins.jsonl. The list's shape is still this runner's: the whole
+// file is parsed above (a stage and a reason per entry), and a corpus line must name a
+// view of a case recorded in html5lib/chrome.jsonl, as a hand-case line must name a
+// view of a case file here — a misspelt view would otherwise excuse nothing and fail
+// nothing.
+const handKnown = new Map([...known].filter(([unit]) => !unit.startsWith(GENERATED_PREFIX)));
+const problems = suiteProblems(all, handKnown, CASES_DIR, KNOWN_DIR, {
   units: unitsOf(all),
   label: 'tests/dom',
 });
+const corpusFile = join(SUITE_DIR, 'html5lib', 'chrome.jsonl');
+const corpusUnits = new Set(
+  existsSync(corpusFile)
+    ? unitsOf([...readRecordings(readFileSync(corpusFile, 'utf8')).keys()])
+    : [],
+);
+for (const unit of known.keys()) {
+  if (unit.startsWith(GENERATED_PREFIX) && !corpusUnits.has(unit)) {
+    problems.push(`known-gaps.txt lists ${unit}, which has no recorded corpus view`);
+  }
+}
 
 const JOBS = Number(process.env.DOM_ORACLE_JOBS) || availableParallelism();
 const order = names.length ? names : all;
@@ -152,6 +177,8 @@ async function runCase(name) {
     if (update && known.has(unit)) {
       // A killed run (exit null) is a hang; pinned, it would cost CASE_TIMEOUT_SEC every run.
       if (actual.code === null) die(`${unit} did not finish; a hang is not pinned as a known gap`);
+      // The corpus's pins left with its cases; the first hand-case pin recreates the directory.
+      mkdirSync(KNOWN_DIR, { recursive: true });
       writeFileSync(join(KNOWN_DIR, `${unit}.lava`), formatSnapshot(actual));
       console.log(`pinned ${unit} (exit ${actual.code})`);
     }

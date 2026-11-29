@@ -23,11 +23,11 @@ or tooling change), say so, skip Part 1, and do Part 2 only.
 
 ## Step 0 — classify every touched surface
 
-| Surface                     | What lives there                                                                                           | Oracle                                                     |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| **Window / Web APIs**       | anything a page can reach: `window`, `fetch`, `URL`, Streams, timers, storage, events, `navigator`, errors | recorded Chrome output (`tests/web/cases/*.expected`)      |
-| **HTML / DOM / Navigation** | `pkg/html` parser/serializer, DOM reflection, XPath, navigation encoding                                   | recorded Chrome output (`tests/dom/cases/*.expected`)      |
-| **Transport / ClientHello** | `pkg/http` decoding, `pkg/tls` ClientHello fingerprint                                                     | recorded Chrome outputs (`pkg/http/testdata`, `tests/tls`) |
+| Surface                     | What lives there                                                                                           | Oracle                                                                                   |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **Window / Web APIs**       | anything a page can reach: `window`, `fetch`, `URL`, Streams, timers, storage, events, `navigator`, errors | recorded Chrome output (`tests/web/cases/*.expected`)                                    |
+| **HTML / DOM / Navigation** | `pkg/html` parser/serializer, DOM reflection, XPath, navigation encoding                                   | recorded Chrome output (`tests/dom/cases/*.expected`, `tests/dom/html5lib/chrome.jsonl`) |
+| **Transport / ClientHello** | `pkg/http` decoding, `pkg/tls` ClientHello fingerprint                                                     | recorded Chrome outputs (`pkg/http/testdata`, `tests/tls`)                               |
 
 How Window differs from Node, so you do not grade it against Node by habit:
 
@@ -44,7 +44,8 @@ risk in `docs/LARVA.md`, not a finding — unless the diff makes them worse.
 ## Window / DOM parity method
 
 1. Look for a recorded Chrome result covering the surface (`tests/web/cases`,
-   `tests/dom/cases`, `pkg/http/testdata`, or `tests/tls`). Cite it.
+   `tests/dom/cases`, `tests/dom/html5lib/chrome.jsonl`, `pkg/http/testdata`, or
+   `tests/tls`). Cite it.
 2. If none exists, you may consult the spec (WHATWG/W3C/WebIDL) and Chrome's
    known behavior, but the verdict is `unverified (no Chrome oracle)` — never
    `parity`. Do not substitute Node's output: Node's `URL`, `TextDecoder` and
@@ -84,7 +85,8 @@ name the missing tests concretely.
 ## How Lava tests
 
 - **Chrome oracles** — page scripts in `tests/web/cases` (`make test-web`) and
-  HTML documents in `tests/dom/cases` (`make test-dom`), byte-compared against
+  HTML documents in `tests/dom/cases` (`make test-dom`) and the html5lib corpus in
+  `tests/dom/html5lib/chrome.jsonl` (`make test-html-odin`), byte-compared against
   output recorded from Chrome (`make record-web` / `make record-dom`). Transport
   recordings cover `pkg/http` decoding (`pkg/http/testdata`) and `pkg/tls`
   ClientHello (`tests/tls`).

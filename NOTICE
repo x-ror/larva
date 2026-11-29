@@ -19,8 +19,9 @@ tests/dom/html5lib/*.dat
   (https://github.com/html5lib/html5lib-tests, commit 9329e64, the last before those
   tests moved to web-platform-tests). Copyright (c) 2006-2013 James Graham, Geoffrey
   Sneddon, and other contributors. Used under the MIT License, kept beside them in
-  tests/dom/html5lib/LICENSE. Test inputs only, not linked into bin/lava;
-  tests/dom/cases/html5lib-*.html are generated from them.
+  tests/dom/html5lib/LICENSE. Test inputs only, not linked into bin/lava; the
+  DOM oracle's html5lib corpus is derived from them at run time, and Chrome's
+  recordings of it are kept in tests/dom/html5lib/chrome.jsonl.
 
 pkg/http/cookie/psl/public_suffix_list.dat
   Mozilla's Public Suffix List (https://publicsuffix.org/list/), the publicsuffix/list

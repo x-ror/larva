@@ -4,9 +4,15 @@
 #
 # <view> is `tree` or `serialize`; the stage is the step of the DOM plan that closes
 # the gap (tests/dom/README.md lists them). Each listed view is held to its pinned
-# Lava output in tests/dom/known/<case>.<view>.lava, so a gap that changes is a
-# failure too; one that starts matching Chrome fails until its line and pin are
-# removed. `unplanned` marks a gap no stage closes: it needs an issue of its own.
+# Lava output, so a gap that changes is a failure too; one that starts matching Chrome
+# fails until its line and pin are removed. `unplanned` marks a gap no stage closes: it
+# needs an issue of its own.
+#
+# A hand case's pin is tests/dom/known/<case>.<view>.lava, and scripts/run-dom-oracle.mjs
+# judges it. An `html5lib-*` entry is the corpus's: its pin is one line of
+# tests/dom/html5lib/lava-pins.jsonl, and pkg/html's html5lib_corpus_matches_chrome
+# judges it (make test-html-odin). The runner still parses every line here, so a corpus
+# entry needs a stage and a reason like any other.
 
 # html5lib corpus (stage 3b): fragments parsed for an SVG or MathML context element. lava html
 # --fragment refuses those (pkg/html parse_fragment); stage 3e parses into a real context element.

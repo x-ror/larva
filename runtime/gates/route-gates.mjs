@@ -253,6 +253,21 @@ const ROUTES = [
     targets: ['make test-dom'],
   },
   {
+    // The html5lib corpus: judged in-process by pkg/html's html5lib_corpus_matches_chrome
+    // (make test-html-odin), not by make test-dom, which runs the hand cases. Its
+    // recordings, pins, .dat inputs and gap lines are that test's data; the corpus
+    // library, generator and recorder write them. The gap list and the library are read
+    // by the DOM runner too (a corpus gap line must name a recorded case and view).
+    re: globToRe('tests/dom/html5lib/**'),
+    targets: ['make test-html-odin', 'make test-dom'],
+  },
+  {
+    re: globToRe(
+      '{tests/dom/known-gaps.txt,scripts/lib/html5lib-corpus.mjs,scripts/gen-html5lib-cases.mjs,scripts/record-dom.mjs}',
+    ),
+    targets: ['make test-html-odin', 'make test-dom'],
+  },
+  {
     // Linux only, as the transport is; make check type-checks pkg/http but runs nothing.
     re: globToRe('pkg/http/**'),
     targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-page-fetch-h2-smoke'],

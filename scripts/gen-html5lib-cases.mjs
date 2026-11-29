@@ -1,18 +1,21 @@
 #!/usr/bin/env node
-// Generates the html5lib part of the DOM oracle (tests/dom, stage 3b of docs/LARVA.md)
+// The html5lib part of the DOM oracle (tests/dom, stage 3b of docs/LARVA.md), derived
 // from the vendored html5lib-tests tree-construction inputs in tests/dom/html5lib/.
 //
-//   node scripts/gen-html5lib-cases.mjs                 # (re)write tests/dom/cases/html5lib-*.html
-//   node scripts/gen-html5lib-cases.mjs --check         # fail when the committed cases drift
+//   node scripts/gen-html5lib-cases.mjs                 # list the cases and what is left out
+//   node scripts/gen-html5lib-cases.mjs --check         # chrome.jsonl's names, inputs, contexts vs the .dat
 //   node scripts/gen-html5lib-cases.mjs --cross-check   # Chrome's trees vs html5lib's own
 //
-// Each test becomes one case, `html5lib-<file>-<NNN>.html` — its #data, byte for byte —
-// or `html5lib-<file>-<NNN>.frag-<context>.html` when it has a #document-fragment
+// Each test becomes one case, `html5lib-<file>-<NNN>` — its #data, byte for byte, is the
+// input — or `html5lib-<file>-<NNN>.frag-<context>` when it has a #document-fragment
 // context (`svg desc` names as `frag-svg-desc`). NNN is the test's 1-based place in its
-// file, so a left-out test does not renumber the rest. The recording is Chrome's, made
-// by scripts/record-dom.mjs like any other case: html5lib's expected trees are NOT the
-// expectation (CLAUDE.md §6; docs/LARVA.md decision 1). They serve only --cross-check,
-// which reports where Chrome and html5lib disagree, for whoever reads a failing case.
+// file, so a left-out test does not renumber the rest. Nothing is written as a file:
+// each case is one line of tests/dom/html5lib/chrome.jsonl holding the input Chrome was
+// fed, its fragment context and Chrome's two views, and pkg/html's
+// html5lib_corpus_matches_chrome judges those records in-process without reading a .dat.
+// --check is what holds the records to the .dat. html5lib's expected trees are NOT the expectation (CLAUDE.md §6;
+// docs/LARVA.md decision 1). They serve only --cross-check, which reports where Chrome
+// and html5lib disagree, for whoever reads a failing case.
 //
 // Left out, with the reason printed on every run:
 //   - #script-on tests: Chrome records through DOMParser, whose documents have
@@ -20,162 +23,53 @@
 //     parse with scripting on; their oracle is a navigation, not this suite.
 //   - inputs the recorder refuses (inputProblem in scripts/lib/dom-oracle.mjs).
 //   - tree-construction/scripted/ was not vendored: those tests run script.
-// The output and the vendored inputs are both committed; scripts/gen-html5lib-cases.test.mjs
-// runs --check's comparison, so an edited case or an un-regenerated input fails there.
+// scripts/gen-html5lib-cases.test.mjs runs --check's comparison, so a .dat update whose
+// cases nobody recorded, or a recording no .dat test generates, fails there.
+//
+//   node scripts/gen-html5lib-cases.mjs --update-known NAME...   # re-pin corpus gaps
+//
+// re-pins the listed views (tests/dom/known-gaps.txt) of the named cases in
+// tests/dom/html5lib/lava-pins.jsonl from what bin/lava (LAVA_BIN) prints for them, as
+// the DOM runner's --update-known does for a hand case. The derivation, the recordings'
+// and the pins' formats live in scripts/lib/html5lib-corpus.mjs, shared with
+// scripts/record-dom.mjs, which records the corpus into chrome.jsonl.
 
-import { readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { KNOWN_FILE, STAGES, VIEWS, fragmentContext, lavaArgs } from './lib/dom-oracle.mjs';
 import {
-  CASES_DIR,
-  GENERATED_PREFIX,
-  inputProblem,
-  listCases,
-  splitViews,
-} from './lib/dom-oracle.mjs';
-import { ROOT, parseExpected } from './lib/web-oracle.mjs';
-
-export const DAT_DIR = join(ROOT, 'tests/dom/html5lib');
-// The prefix every generated case name starts with (scripts/lib/dom-oracle.mjs).
-export const CASE_PREFIX = GENERATED_PREFIX;
-
-// The section lines of a test (tree-construction/README.md); anything else is content.
-const SECTIONS = new Set([
-  '#data',
-  '#errors',
-  '#new-errors',
-  '#document-fragment',
-  '#script-off',
-  '#script-on',
-  '#document',
-]);
+  PINS_JSONL,
+  formatPins,
+  generate,
+  parsePins,
+  readRecordings,
+  writeAtomic,
+} from './lib/html5lib-corpus.mjs';
+import { ROOT, parseKnown } from './lib/web-oracle.mjs';
 
 /**
- * Reads one .dat file into its tests: `{data, fragment, script, document}`, where
- * `fragment` is the #document-fragment context or null, `script` 'on', 'off' or null,
- * and `document` the expected dump with its lines' newlines. A test starts at a
- * `#data` line at the top of the file or after a blank line; a blank line anywhere
- * else is content (a text node or an input may hold one). Throws on a test missing
- * #errors or #document, rather than reading a broken file as fewer tests.
+ * How chrome.jsonl differs from what the vendored .dat files generate (`cases` and
+ * `contexts` are generate()'s): a case nobody recorded, a recording no vendored test
+ * generates, and a record whose input or fragment context is not its test's. The corpus
+ * test parses each record's own input in its own context, so this check is the only
+ * thing that ties what it judges to the .dat.
  */
-export function parseDat(text) {
-  const lines = text.split('\n');
-  const tests = [];
-  let cur = null;
-  let section = null;
-  const close = () => {
-    if (!cur) return;
-    if (!cur.seen.has('#errors')) throw new Error(`test ${tests.length + 1}: no #errors`);
-    if (!cur.seen.has('#document')) throw new Error(`test ${tests.length + 1}: no #document`);
-    // The data loses only its final newline (the line break before #errors). The
-    // document's last line is followed by the blank separator line, which is not
-    // part of it.
-    let doc = cur.document;
-    while (doc.length && doc[doc.length - 1] === '') doc = doc.slice(0, -1);
-    tests.push({
-      data: cur.data.join('\n'),
-      fragment: cur.fragment,
-      script: cur.script,
-      document: doc.map((l) => l + '\n').join(''),
-    });
-    cur = null;
-  };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line === '#data' && (i === 0 || lines[i - 1] === '')) {
-      close();
-      cur = { data: [], document: [], fragment: null, script: null, seen: new Set(['#data']) };
-      section = '#data';
-      continue;
-    }
-    if (!cur) {
-      if (line === '') continue;
-      throw new Error(`line ${i + 1}: content before the first #data`);
-    }
-    // In the data, only #errors ends it: an input line may look like any section.
-    if (section === '#data' ? line === '#errors' : SECTIONS.has(line) && section !== '#document') {
-      section = line;
-      cur.seen.add(line);
-      if (line === '#script-on') cur.script = 'on';
-      if (line === '#script-off') cur.script = 'off';
-      continue;
-    }
-    if (section === '#data') cur.data.push(line);
-    else if (section === '#document-fragment' && cur.fragment === null) cur.fragment = line;
-    else if (section === '#document') cur.document.push(line);
-  }
-  close();
-  return tests;
-}
-
-/**
- * The case name of the `index`th (0-based) test of `file`. A context in html5lib's
- * notation (`svg desc`) becomes `frag-svg-desc`; fragmentContext in
- * scripts/lib/dom-oracle.mjs reads it back.
- */
-export function caseName(file, index, fragment) {
-  const stem = file.replace(/\.dat$/, '').toLowerCase();
-  const base = `${CASE_PREFIX}${stem}-${String(index + 1).padStart(3, '0')}`;
-  return fragment === null ? base : `${base}.frag-${fragment.replace(' ', '-')}`;
-}
-
-/** The vendored .dat files, name → text, in name order. */
-export function readDats(dir = DAT_DIR) {
-  return new Map(
-    readdirSync(dir)
-      .filter((f) => f.endsWith('.dat'))
-      .sort()
-      .map((f) => [f, readFileSync(join(dir, f), 'utf8')]),
-  );
-}
-
-/**
- * Every case the .dat files make, name → input bytes, and every test left out with
- * its reason.
- */
-export function generate(dats = readDats()) {
-  const cases = new Map();
-  const skipped = [];
-  const tests = [];
-  for (const [file, text] of dats) {
-    parseDat(text).forEach((t, i) => {
-      const name = caseName(file, i, t.fragment);
-      const bytes = Buffer.from(t.data, 'utf8');
-      tests.push({ name, ...t });
-      if (t.script === 'on') {
-        skipped.push({ name, reason: 'needs scripting on; a DOMParser document has it off' });
-        return;
-      }
-      const problem = inputProblem(bytes);
-      if (problem) {
-        skipped.push({ name, reason: `the input ${problem}` });
-        return;
-      }
-      if (cases.has(name)) throw new Error(`${file}: two tests name ${name}`);
-      cases.set(name, bytes);
-    });
-  }
-  return { cases, skipped, tests };
-}
-
-/**
- * How `dir` differs from the generated `cases`: a case missing or with other bytes,
- * and a committed html5lib case (input or recording) the generator does not make.
- * Hand-written cases (no html5lib prefix) are not the generator's business.
- */
-export function driftProblems(cases, dir = CASES_DIR) {
+export function driftProblems(cases, recorded, contexts) {
   const problems = [];
-  const present = new Set(readdirSync(dir));
   for (const [name, bytes] of cases) {
-    const file = `${name}.html`;
-    if (!present.has(file)) problems.push(`${file} is missing`);
-    else if (!readFileSync(join(dir, file)).equals(bytes))
-      problems.push(`${file} differs from its .dat test`);
+    const r = recorded.get(name);
+    if (!r) problems.push(`${name} has no recording in chrome.jsonl`);
+    else if (!Buffer.from(r.input, 'utf8').equals(bytes))
+      problems.push(`${name}: chrome.jsonl's input is not the .dat's`);
+    else if ((r.context ?? null) !== contexts.get(name))
+      problems.push(`${name}: chrome.jsonl's context is not the .dat's`);
   }
-  for (const file of [...present].sort()) {
-    if (!file.startsWith(CASE_PREFIX)) continue;
-    const name = file.replace(/\.(html|expected)$/, '');
-    if (!cases.has(name)) problems.push(`${file} is not generated by any vendored test`);
+  for (const name of [...recorded.keys()].sort()) {
+    if (!cases.has(name))
+      problems.push(`chrome.jsonl records ${name}, which no vendored test generates`);
   }
   return problems;
 }
@@ -235,27 +129,19 @@ export function crossCheck(tests, recorded) {
   return result;
 }
 
-function recordedTree(name) {
-  try {
-    const text = readFileSync(join(CASES_DIR, `${name}.expected`), 'utf8');
-    return splitViews(parseExpected(text).output).tree;
-  } catch {
-    return null;
-  }
-}
-
 function main(args) {
-  const { cases, skipped, tests } = generate();
+  const { cases, contexts, skipped, tests } = generate();
   if (args[0] === '--check') {
-    const problems = driftProblems(cases);
+    const problems = driftProblems(cases, readRecordings(), contexts);
     for (const p of problems) console.error(`drift: ${p}`);
     console.log(`html5lib: ${cases.size} cases, ${problems.length} drifted`);
     return problems.length ? 1 : 0;
   }
   if (args[0] === '--cross-check') {
+    const recorded = readRecordings();
     const r = crossCheck(
       tests.filter((t) => cases.has(t.name)),
-      recordedTree,
+      (name) => recorded.get(name)?.tree ?? null,
     );
     for (const n of r.differ) console.log(`differ ${n}`);
     console.log(
@@ -263,23 +149,58 @@ function main(args) {
     );
     return 0;
   }
+  if (args[0] === '--update-known') return updateKnown(args.slice(1), cases);
   if (args.length) {
     console.error(`gen-html5lib-cases: unknown argument ${args[0]}`);
     return 2;
   }
-  // Remove what the corpus no longer makes, inputs and recordings alike, then write.
-  for (const name of listCases()) {
-    if (name.startsWith(CASE_PREFIX) && !cases.has(name)) {
-      for (const ext of ['.html', '.expected']) {
-        try {
-          unlinkSync(join(CASES_DIR, name + ext));
-        } catch {}
+  for (const s of skipped) console.log(`left out ${s.name}: ${s.reason}`);
+  console.log(`html5lib: ${cases.size} cases, ${skipped.length} left out`);
+  return 0;
+}
+
+// Re-pins every listed view of the named cases. Lava is run as the DOM runner ran it on a
+// case file: `lava html [--tree] [--fragment CTX] <file>`, the input in a temporary file.
+function updateKnown(names, cases) {
+  if (names.length === 0) {
+    console.error('gen-html5lib-cases: --update-known wants the case names to re-pin');
+    return 2;
+  }
+  const known = parseKnown(readFileSync(KNOWN_FILE, 'utf8'), STAGES);
+  const pins = parsePins(readFileSync(PINS_JSONL, 'utf8'));
+  const lava = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
+  const dir = mkdtempSync(join(tmpdir(), 'larva-html5lib-pin-'));
+  try {
+    for (const name of names) {
+      if (!cases.has(name)) {
+        console.error(`gen-html5lib-cases: no corpus case ${name}`);
+        return 2;
+      }
+      const views = VIEWS.filter((v) => known.has(`${name}.${v}`));
+      if (views.length === 0) {
+        console.error(
+          `gen-html5lib-cases: ${name} has no view in known-gaps.txt; only a listed gap is pinned`,
+        );
+        return 2;
+      }
+      const file = join(dir, 'input.html');
+      writeFileSync(file, cases.get(name));
+      for (const view of views) {
+        const r = spawnSync(lava, lavaArgs(view, fragmentContext(name), file), {
+          encoding: 'utf8',
+        });
+        if (r.status === null) {
+          console.error(`gen-html5lib-cases: ${name}.${view} did not finish`);
+          return 1;
+        }
+        pins.set(`${name}.${view}`, { name, view, exit: r.status, stdout: r.stdout });
+        console.log(`pinned ${name}.${view} (exit ${r.status})`);
       }
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  for (const [name, bytes] of cases) writeFileSync(join(CASES_DIR, `${name}.html`), bytes);
-  for (const s of skipped) console.log(`left out ${s.name}: ${s.reason}`);
-  console.log(`html5lib: ${cases.size} cases written, ${skipped.length} left out`);
+  writeAtomic(PINS_JSONL, formatPins(pins));
   return 0;
 }
 

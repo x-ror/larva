@@ -48,6 +48,14 @@ test("the DOM oracle's runner and tree walker are code, its recorder tooling", (
   assert.equal(classify(['scripts/lib/dom-oracle.mjs']), 'code');
   assert.equal(classify(['scripts/record-dom.mjs']), 'tooling');
   assert.equal(classify(['tests/dom/cases/void-elements.html']), 'code');
+  // The runner imports the corpus library to hold corpus gap lines to recorded views;
+  // the generator and the recorder are CLIs no code gate runs.
+  assert.equal(
+    classify(['scripts/lib/html5lib-corpus.mjs']),
+    'code',
+    'the corpus library the DOM runner imports classified as tooling',
+  );
+  assert.equal(classify(['scripts/gen-html5lib-cases.mjs']), 'tooling');
 });
 
 test('the Makefile and the workflows are code', () => {
