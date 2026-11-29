@@ -7,8 +7,6 @@ import "core:strings"
 import "core:time"
 import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
-import cookie "lava:pkg/http/cookie"
-import proxy "lava:pkg/http/proxy"
 import jsc "lava:pkg/jsc"
 
 // A crawl job is one HTML document run as a page on a dispatcher worker, waited on and
@@ -36,8 +34,8 @@ import jsc "lava:pkg/jsc"
 // idle_ms, whatever timers keep running. The actions (page_crawl_actions.odin) run one at
 // a time, the page settling after each: ticked until a tick finds nothing ready to run,
 // and with a network-idle wait until the network is idle by the rule above. The fixed
-// body wait and capture of network bodies are later work (#15). Cookies are the session's (Crawl_Job.cookie_jar):
-// the adapter captures them from the jar it lent the page.
+// body wait and capture of network bodies are later work (#15). Cookies are the session's (Crawl_Job.network):
+// the adapter captures them from the session it lent the page.
 
 // Crawl_Outcome is how the driver ended a crawl job. `.None` means it did not: the
 // page's Result says why (a limit kill, a cancel, a failed install or parse).
@@ -91,14 +89,11 @@ Crawl_Job :: struct {
 	idle_inflight:  int,
 	// When the job times out, on the monotonic clock.
 	deadline:       time.Tick,
-	// The session's cookie jar the page's fetch(), XMLHttpRequest and document.cookie use
-	// instead of the page's own (Runtime_State.cookie_jar), or nil for the page's own.
-	// Borrowed until on_done; read and written on the worker thread while the embedder's
-	// thread may use it too, which the jar's own mutex makes safe (pkg/http/cookie).
-	cookie_jar:     ^cookie.Jar,
-	// The proxy the page's own requests go through, the zero value for none. Its strings
-	// are borrowed until on_done.
-	proxy:          proxy.Proxy,
+	// The session the page belongs to, nil for one of its own, and the request's own proxy
+	// when it is not the session's (Page_Network). Borrowed until on_done; used on the
+	// worker thread while the embedder's thread may use the session too, which the
+	// session allows (pkg/session).
+	network:        Page_Network,
 	// Owns `body`, `message` and `actions_result`. Used from the worker thread, so it
 	// must be thread-safe.
 	allocator:      runtime.Allocator,
@@ -210,6 +205,7 @@ page_dispatcher_submit_crawl :: proc(
 		data   = job,
 		name   = job.url,
 		origin = job.url,
+		network = job.network,
 	}
 	return page_dispatcher_submit_driven(d, driver, limits, user_data)
 }
@@ -225,15 +221,9 @@ crawl_start :: proc(page: ^Page, data: rawptr) -> bool {
 		return false
 	}
 
-	if job.cookie_jar != nil {
-		page.state.cookie_jar = job.cookie_jar
-	}
-
-	page.state.proxy = job.proxy
-
 	// No document path: a `src` is never read from the server's disk. It is resolved
 	// against the document's URL and fetched over the network on the page's loop
-	// (page_script.odin), through the session's jar and proxy set above, which the
+	// (page_script.odin), through the page's session (Page_Network), which the
 	// Loading phase ticks until it idles.
 	return html_page_begin(page, job.document, job.url, "", job.url)
 }

@@ -7,19 +7,20 @@ before any structural change.
 
 Layering (never blur it):
 
-| Layer                    | Path                   | Holds                                                     |
-| ------------------------ | ---------------------- | --------------------------------------------------------- |
-| CLI                      | `cmd/lava`             | argv → loop / `serve` → `runtime.eval/run_file`           |
-| Runtime orchestration    | `pkg/runtime`          | globals, internal modules, natives, page lifecycle        |
-| Embedded spec surface    | `pkg/runtime/js/**.js` | `fetch`, streams, `URL`, Blob, DOM, encoding…             |
-| Engine FFI / private ABI | `pkg/jsc`              | JSC C API, string/view/host ABI, probes                   |
-| Event loop               | `pkg/eventloop`        | phases, timers, io_uring/epoll, threadpool                |
-| HTML parser              | `pkg/html`             | lexbor FFI + C shim, incremental `Parser`, DOM, layout    |
-| HTTP client              | `pkg/http`             | HTTP/1.1 over the event loop, cookies, proxy, no JS       |
-| TLS (BoringSSL bindings) | `pkg/tls`              | client SSL with Chrome ClientHello, shared by both stacks |
-| Client profiles          | `pkg/profile`          | browser UA, headers, and TLS ClientHello profiles         |
-| Server adapter           | `pkg/adapters`         | `lava serve` HTTP crawling adapter                        |
-| Test helpers             | `pkg/testutil`         | what several packages' Odin tests share; tests import it  |
+| Layer                    | Path                   | Holds                                                       |
+| ------------------------ | ---------------------- | ----------------------------------------------------------- |
+| CLI                      | `cmd/lava`             | argv → loop / `serve` → `runtime.eval/run_file`             |
+| Runtime orchestration    | `pkg/runtime`          | globals, internal modules, natives, page lifecycle          |
+| Embedded spec surface    | `pkg/runtime/js/**.js` | `fetch`, streams, `URL`, Blob, DOM, encoding…               |
+| Engine FFI / private ABI | `pkg/jsc`              | JSC C API, string/view/host ABI, probes                     |
+| Event loop               | `pkg/eventloop`        | phases, timers, io_uring/epoll, threadpool                  |
+| HTML parser              | `pkg/html`             | lexbor FFI + C shim, incremental `Parser`, DOM, layout      |
+| HTTP client              | `pkg/http`             | HTTP/1.1 over the event loop, cookies, proxy, no JS         |
+| TLS (BoringSSL bindings) | `pkg/tls`              | client SSL with Chrome ClientHello, shared by both stacks   |
+| Network session          | `pkg/session`          | cookie jar, proxy, TLS sessions and profile one client uses |
+| Client profiles          | `pkg/profile`          | browser UA, headers, and TLS ClientHello profiles           |
+| Server adapter           | `pkg/adapters`         | `lava serve` HTTP crawling adapter                          |
+| Test helpers             | `pkg/testutil`         | what several packages' Odin tests share; tests import it    |
 
 Which package may import which is `LAYERS` in `scripts/lib/odin-graph-check.mjs`;
 `make check` fails on an import outside it, and on an allowed edge nothing uses.

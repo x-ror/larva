@@ -8,8 +8,8 @@ import adapters "lava:pkg/adapters"
 import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import http "lava:pkg/http"
-import cookie "lava:pkg/http/cookie"
 import lava_runtime "lava:pkg/runtime"
+import session "lava:pkg/session"
 
 VERSION :: "0.1.0-dev"
 
@@ -547,11 +547,11 @@ fetch_command :: proc(args: []string) {
 	}
 
 	resp: http.Response
-	jar: cookie.Jar
-	cookie.jar_init(&jar)
+	net_session: session.Session
+	session.init(&net_session)
 	loop := eventloop.init(real_time = true)
 
-	if err := http.fetch(&loop, {url = args[0], cookie_jar = &jar}, on_done, &resp); err != .None {
+	if err := http.fetch(&loop, {url = args[0], session = &net_session}, on_done, &resp); err != .None {
 		fmt.eprintfln("lava fetch: %v", err)
 		eventloop.destroy(&loop)
 		os.exit(EXIT_USAGE)
@@ -559,7 +559,7 @@ fetch_command :: proc(args: []string) {
 
 	eventloop.run(&loop)
 	eventloop.destroy(&loop)
-	cookie.jar_destroy(&jar)
+	session.destroy(&net_session)
 	exit_code := print_fetched(&resp)
 	http.response_destroy(&resp)
 	os.exit(exit_code)

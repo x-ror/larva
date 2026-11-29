@@ -4,7 +4,7 @@
 // answers the Cookie header for a request. No I/O, no JS, no event loop.
 //
 // Scope. docs/LARVA.md decision 3 gives the jar to a *session*. The runtime gives each
-// page its own by default (Runtime_State.cookie_jar, one page being the default session)
+// page its own by default (Runtime_State.session, one page being the default session)
 // and `lava fetch` one per run; `lava serve` (pkg/adapters) gives one jar to a whole
 // session and hands the same ^Jar to its document fetches, on the server thread, and to
 // its pages, on dispatcher workers. So every public entry that reads or writes the

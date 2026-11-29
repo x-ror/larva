@@ -2,7 +2,9 @@ package lava_runtime
 
 import "core:strings"
 import eventloop "lava:pkg/eventloop"
+import proxy "lava:pkg/http/proxy"
 import jsc "lava:pkg/jsc"
+import net_session "lava:pkg/session"
 
 // HEAP_COLLECT_BYTES is the sampled heap (Result.heap_bytes, every Nth page per VM) at
 // or above which the VM's next page_create runs a full synchronous collection first.
@@ -92,6 +94,14 @@ Page :: struct {
 	result:       Result,
 }
 
+// Page_Network is where a page's requests go: the session they belong to, nil for one of
+// the page's own, and a proxy for this page instead of the session's (http.Request.
+// proxy_override), the zero value for the session's. Both borrowed until page_close.
+Page_Network :: struct {
+	session:        ^net_session.Session,
+	proxy_override: proxy.Proxy,
+}
+
 // Run_Stop is why page_run_until returned.
 Run_Stop :: enum {
 	// The caller's condition held (possibly before any tick).
@@ -168,7 +178,8 @@ page_open :: proc(
 //   messages and exit codes, pinned by every suite running through `lava eval`.
 //
 // The other parameters are page_open's. `origin` is the page's origin as the embedder
-// gives it ("" for an opaque one); it is read only during the install here.
+// gives it ("" for an opaque one); it is read only during the install here. `network` is
+// the session the page belongs to, and must outlive the page.
 page_create :: proc(
 	page: ^Page,
 	source_name := "<eval>",
@@ -176,6 +187,7 @@ page_create :: proc(
 	limits: Page_Limits = {},
 	pool: ^VM_Pool = nil,
 	origin := "",
+	network: Page_Network = {},
 ) -> bool {
 	page^ = {}
 	// A JS runtime must survive writes to closed pipes/sockets (Node parity):
@@ -254,7 +266,7 @@ page_create :: proc(
 		vm_set_heap_limit(vm, limits.heap_bytes)
 	}
 
-	state := new_runtime_state(loop)
+	state := new_runtime_state(loop, network)
 	state.ctx = cast(jsc.JSContextRef)ctx
 	state.vm = vm
 	// Borrowed for the install below only (Runtime_State.page_origin).

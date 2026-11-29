@@ -124,6 +124,9 @@ foreign boringssl {
 	SSL_get_servername :: proc(ssl: SSL, type: c.int) -> cstring ---
 	SSL_set_session :: proc(ssl: SSL, session: SSL_SESSION) -> c.int ---
 	SSL_SESSION_free :: proc(session: SSL_SESSION) ---
+	SSL_get_ex_new_index :: proc(argl: c.long, argp, unused, dup_unused, free_func: rawptr) -> c.int ---
+	SSL_set_ex_data :: proc(ssl: SSL, idx: c.int, data: rawptr) -> c.int ---
+	SSL_get_ex_data :: proc(ssl: SSL, idx: c.int) -> rawptr ---
 	SSL_connect :: proc(ssl: SSL) -> c.int ---
 	SSL_read :: proc(ssl: SSL, buf: rawptr, num: c.int) -> c.int ---
 	SSL_write :: proc(ssl: SSL, buf: rawptr, num: c.int) -> c.int ---
@@ -154,25 +157,44 @@ g_tls_ctx: SSL_CTX
 @(private = "file")
 g_tls_ctx_once: sync.Once
 
-// The client session cache (profile.session_resumption): the newest resumable session
-// per SNI host name, so a second connection to a host offers a TLS 1.3 PSK / ticket as
-// Chrome does. BoringSSL keeps no client-side cache of its own; it hands each new
-// session to tls_on_new_session. Process-wide like the context, guarded by a mutex
-// because every page worker's connections land here. Keys are cloned through the heap
-// allocator explicitly: the callback runs under runtime.default_context().
-// Deviation: Chrome partitions its session cache by network isolation key (top-level
-// site); this one is per process, so two pages in one process share resumption to a
-// host. Acceptable while a process serves one client identity; partitioning comes with
-// per-page profiles (#8).
+// Where a connection's SSL keeps its ^Session_Cache, for tls_on_new_session. Allocated
+// once, with the context, and read-only after that.
 @(private = "file")
-g_sessions: map[string]SSL_SESSION
-@(private = "file")
-g_sessions_mu: sync.Mutex
-// A bound on the cache, so a crawl over many hosts holds at most this many sessions
-// (a few KB each). Past it an arbitrary entry is dropped — a lost resumption is a full
+g_cache_index: c.int = -1
+
+// Session_Cache holds the TLS sessions (TLS 1.3 tickets, PSKs) one Larva session was
+// issued (docs/LARVA.md decision 3): the newest resumable one per SNI host name, so a
+// second connection to a host offers it as Chrome does (profile.session_resumption).
+// BoringSSL keeps no client-side cache of its own; it hands each new session to
+// tls_on_new_session. The zero value is an empty cache, and one that never met a TLS
+// host allocates nothing.
+//
+// Each live SSL made with the cache points at it: it must not move, and must outlive
+// them. A session is shared by the server thread and the page workers, hence the mutex.
+// The map and its keys are the heap's explicitly: the callback runs under
+// runtime.default_context().
+Session_Cache :: struct {
+	mutex:    sync.Mutex,
+	sessions: map[string]SSL_SESSION,
+}
+
+// A bound on one cache, so a crawl over many hosts holds at most this many sessions (a
+// few KB each). Past it an arbitrary entry is dropped — a lost resumption is a full
 // handshake, never a failure.
 @(private = "file")
 SESSION_CACHE_MAX :: 256
+
+// session_cache_destroy frees what the cache holds and leaves it empty. No SSL made with
+// it may be live.
+session_cache_destroy :: proc(cache: ^Session_Cache) {
+	for host, session in cache.sessions {
+		SSL_SESSION_free(session)
+		delete(host, runtime.heap_allocator())
+	}
+
+	delete(cache.sessions)
+	cache^ = {}
+}
 
 // tls_client_ctx returns the shared client SSL_CTX, building it on first use: the
 // default profile's ClientHello, system trust store for verification, peer
@@ -193,9 +215,17 @@ tls_client_ctx :: proc() -> SSL_CTX {
 // tls_new_client builds a per-request SSL bound to the connected socket `fd`, with SNI
 // and certificate hostname verification set to `host`, and the profile's per-connection
 // ClientHello settings. Returns nil on any setup failure. The returned SSL must be
-// freed with SSL_free. Every connection offers the profile's ALPN list and ALPS, so its
+// freed with SSL_free, before `cache`, whose sessions it resumes from and adds to; nil
+// for a connection that must do neither. Every connection offers the profile's ALPN list and ALPS, so its
 // JA4 is Chrome's; pkg/http speaks HTTP/2 when the server picks h2.
-tls_new_client :: proc(fd: uintptr, host: string) -> SSL {
+tls_new_client :: proc(fd: uintptr, host: string, p: ^profile.TLS_Profile, cache: ^Session_Cache = nil) -> SSL {
+	// The shared context carries the default profile's ClientHello settings, so another
+	// profile over it would send a hello that matches no browser. A second profile needs
+	// a context of its own; until there is one, it gets no connection.
+	if p != &profile.default_profile().tls {
+		return nil
+	}
+
 	ctx := tls_client_ctx()
 
 	if ctx == nil {
@@ -240,10 +270,17 @@ tls_new_client :: proc(fd: uintptr, host: string) -> SSL {
 			return nil
 		}
 
-		tls_resume_session(ssl, host)
+		if cache != nil {
+			if SSL_set_ex_data(ssl, g_cache_index, cache) != 1 {
+				SSL_free(ssl)
+				return nil
+			}
+
+			tls_resume_session(ssl, cache, host)
+		}
 	}
 
-	if !tls_configure_ssl(ssl, &profile.default_profile().tls) {
+	if !tls_configure_ssl(ssl, p) {
 		SSL_free(ssl)
 		return nil
 	}
@@ -388,7 +425,13 @@ tls_build_ctx :: proc() {
 		return
 	}
 
-	g_sessions = make(map[string]SSL_SESSION, 16, runtime.heap_allocator())
+	g_cache_index = SSL_get_ex_new_index(0, nil, nil, nil, nil)
+
+	if g_cache_index < 0 {
+		SSL_CTX_free(ctx)
+		return
+	}
+
 	// Add any platform-native roots (Windows cert store) on top of the defaults.
 	// Best-effort: if it loads nothing, a missing root fails the handshake closed — it
 	// never weakens verification.
@@ -400,39 +443,41 @@ tls_build_ctx :: proc() {
 // tls_resume_session offers the cached session for `host`, if any. SSL_set_session
 // takes its own reference, so the cache keeps its one.
 @(private = "file")
-tls_resume_session :: proc(ssl: SSL, host: string) {
-	sync.guard(&g_sessions_mu)
+tls_resume_session :: proc(ssl: SSL, cache: ^Session_Cache, host: string) {
+	sync.guard(&cache.mutex)
 
-	if sess, ok := g_sessions[host]; ok {
+	if sess, ok := cache.sessions[host]; ok {
 		SSL_set_session(ssl, sess)
 	}
 }
 
-// tls_on_new_session stores a session the server just issued, keyed by the SNI name
-// the connection was made with (an IP-literal connection has none and is not cached).
-// Returning 1 takes ownership of the reference BoringSSL passes in.
+// tls_on_new_session stores a session the server just issued in the connection's cache,
+// keyed by the SNI name the connection was made with. A connection without a cache (the
+// caller gave none, or the host is an IP literal, which has no SNI) keeps nothing:
+// returning 0 leaves BoringSSL its reference. Returning 1 takes ownership of the reference BoringSSL passes in.
 @(private = "file")
 tls_on_new_session :: proc "c" (ssl: SSL, session: SSL_SESSION) -> c.int {
 	context = runtime.default_context()
+	cache := cast(^Session_Cache)SSL_get_ex_data(ssl, g_cache_index)
 	name := SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name)
 
-	if name == nil {
+	if cache == nil || name == nil {
 		return 0
 	}
 
 	host := string(name)
-	sync.guard(&g_sessions_mu)
+	sync.guard(&cache.mutex)
 
-	if old, ok := g_sessions[host]; ok {
+	if old, ok := cache.sessions[host]; ok {
 		SSL_SESSION_free(old)
-		g_sessions[host] = session
+		cache.sessions[host] = session
 		return 1
 	}
 
-	if len(g_sessions) >= SESSION_CACHE_MAX {
-		for k, v in g_sessions {
+	if len(cache.sessions) >= SESSION_CACHE_MAX {
+		for k, v in cache.sessions {
 			SSL_SESSION_free(v)
-			delete_key(&g_sessions, k)
+			delete_key(&cache.sessions, k)
 			delete(k, runtime.heap_allocator())
 			break
 		}
@@ -444,6 +489,10 @@ tls_on_new_session :: proc "c" (ssl: SSL, session: SSL_SESSION) -> c.int {
 		return 0
 	}
 
-	g_sessions[key] = session
+	if cache.sessions == nil {
+		cache.sessions = make(map[string]SSL_SESSION, runtime.heap_allocator())
+	}
+
+	cache.sessions[key] = session
 	return 1
 }

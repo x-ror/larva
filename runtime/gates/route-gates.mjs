@@ -122,8 +122,8 @@ const ROUTES = [
     ],
   },
   {
-    // The BoringSSL client both HTTP stacks share (fetch and pkg/http).
-    re: globToRe('pkg/tls/**'),
+    // The BoringSSL client and the network session every pkg/http request goes through.
+    re: globToRe('pkg/{tls,session}/**'),
     targets: [
       'make test-http-odin',
       'make test-fetch-html-smoke',

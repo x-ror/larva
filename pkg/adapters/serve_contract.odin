@@ -38,12 +38,13 @@ import proxy "lava:pkg/http/proxy"
 //             (Server_Config.default_timeout_ms when absent, at most max_timeout_ms).
 //   token     must equal Server_Config.token when one is configured.
 //   session   an id (1-128 printable ASCII bytes, no space) naming a session: every
-//             request with the same id shares one cookie jar — the document fetch and
+//             request with the same id shares one network session — its cookies, its
+//             TLS sessions and its proxy (see `proxy`) — the document fetch and
 //             the page's own fetch/XMLHttpRequest/document.cookie alike — so a login or
 //             a pagination flow carries its cookies from one request to the next (#9).
 //             A session unused for Server_Config.session_ttl_ms is forgotten, and past
-//             max_sessions the least recently used goes. Without `session` the request
-//             has a jar of its own, empty at the start and gone at the end.
+//             max_sessions the least recently used idle one goes. Without `session` the
+//             request is a session of its own, empty at the start and gone at the end.
 //   cookies   seed cookies, stored in the request's jar before navigation as if the
 //             target URL had set them: `name=value; name2=value2`, or a JSON array of
 //             set-cookie-strings (`["a=1; Domain=example.com; HttpOnly"]`) when they
@@ -54,6 +55,11 @@ import proxy "lava:pkg/http/proxy"
 //             credentials (pkg/http/proxy). A proxy that cannot be reached, refuses the
 //             tunnel or answers 407 fails the request with `proxy_failed`; a page's own
 //             request through a failing proxy rejects as a network error would.
+//             With `session`, the request that first names the session fixes its proxy
+//             (or none) for the session's life: later requests without `proxy` use it. A
+//             later request with another one is an override for that request and its
+//             page alone: it shares the session's cookies, but not its TLS sessions, so
+//             that a site cannot link the two exit addresses by a resumed handshake.
 //   actions   a JSON array of page actions (#15's actions DSL, cut to an MVP), run in
 //             order after the `wait` condition and before the selector wait, the script
 //             and the capture — #15's production order. Each is an object with `type`

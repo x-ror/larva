@@ -169,8 +169,9 @@ fetch_request_cb :: proc "c" (
 		url         = url,
 		headers     = fetch_parse_header_lines(header_lines),
 		body        = body,
-		cookie_jar  = nil, // fetch.js sends and stores the page's cookies itself, per credentials mode
-		proxy       = state.proxy,
+		session        = state.session,
+		own_cookies    = true, // fetch.js sends and stores the page's cookies itself, per credentials mode
+		proxy_override = state.proxy_override,
 		destination = .Empty,
 		mode        = fetch_mode(mode_text),
 		initiator   = initiator,

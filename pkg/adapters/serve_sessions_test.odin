@@ -4,7 +4,9 @@
 package larva_adapters
 
 import "core:strings"
+import "core:sync"
 import "core:testing"
+import "core:thread"
 import "core:time"
 
 // Sessions: a cookie jar shared by requests naming one session, its expiry and eviction.
@@ -144,4 +146,45 @@ serve_sessions_expire_and_evict :: proc(t: ^testing.T) {
 		defer reply_destroy(&expired)
 		testing.expectf(t, element_text(expired.body, "hdr") == "", "a outlived its TTL: %s", describe(expired))
 	}
+}
+
+// A session a request still holds is not evicted, however full the table: its next
+// request would otherwise get a second session of the same name, with an empty jar.
+@(test)
+serve_does_not_evict_a_session_in_use :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1, max_sessions = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+	// The origin sits on /data for ORIGIN_SLOW_MS, so `busy` holds its session meanwhile.
+	busy := Parallel {
+		port   = port,
+		origin = origin.port,
+		path   = "/data&session=a&cookies=k%3Da",
+	}
+	th := thread.create_and_start_with_poly_data(&busy, parallel_render)
+	start := time.tick_now()
+	for sync.atomic_load(&s.server.inflight) == 0 && time.tick_since(start) < 5 * time.Second {
+		thread.yield()
+	}
+	testing.expect(t, sync.atomic_load(&s.server.inflight) == 1, "the first request was not in flight")
+	b := render(port, origin.port, "/whoami", "&session=b")
+	reply_destroy(&b)
+	thread.join(th)
+	thread.destroy(th)
+	reply_destroy(&busy.reply)
+	again := render(port, origin.port, "/whoami", "&session=a")
+	defer reply_destroy(&again)
+	testing.expectf(t, element_text(again.body, "hdr") == "k=a", "a was evicted while in use: %s", describe(again))
 }

@@ -73,8 +73,10 @@ Page_Driver :: struct {
 	data:   rawptr,
 	// The page's source name (its inline scripts run under it) and origin (its
 	// `location`), as page_create takes them.
-	name:   string,
-	origin: string,
+	name:    string,
+	origin:  string,
+	// What page_create gives the page (Page_Network): borrowed until on_done.
+	network: Page_Network,
 }
 
 @(private = "file")
@@ -329,6 +331,7 @@ page_runner_open_driven :: proc(
 		limits,
 		&runner.pool,
 		origin = driver.origin,
+		network = driver.network,
 	) {
 		runner_finish(runner, index, deliver = false)
 		return

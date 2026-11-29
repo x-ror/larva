@@ -5267,16 +5267,16 @@
       "name": "serve_sessions_share_cookies_across_requests dies when the page keeps its own jar",
       "why": "Without the session's jar on the crawl job, the page's fetch, XHR and document.cookie use a jar of their own: a cookie the page sets is lost to the session's next request, and seed and navigation cookies are invisible to document.cookie.",
       "source": "pkg/adapters/serve.odin",
-      "find": "\t\tcookie_jar    = &c.session.jar,\n",
+      "find": "\t\tnetwork       = c.network,\n",
       "replace": "",
       "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_share_cookies_across_requests",
       "expect_detail": "captured cookies"
     },
     {
       "name": "serve_routes_through_a_proxy dies when a page's <script src> fetch ignores the request's proxy",
-      "why": "Without the page's proxy on the script request, an external script goes direct to the target (port 1, nothing listening) and fails: the session's proxy would cover the document and fetch()/XHR but leak every <script src> past it.",
+      "why": "Without the page's session on the script request, an external script goes direct to the target (port 1, nothing listening) and fails: the session's proxy would cover the document and fetch()/XHR but leak every <script src> past it.",
       "source": "pkg/runtime/page_script.odin",
-      "find": "\t\tproxy          = page.state.proxy,\n",
+      "find": "\t\tsession        = page.state.session,\n",
       "replace": "",
       "gate": "odin:pkg/adapters:larva_adapters.serve_routes_through_a_proxy",
       "expect_detail": "proxied script"
@@ -6160,6 +6160,69 @@
       "gate": "node-test:scripts/check-odin-graph.test.mjs",
       "test": "the CLI prints each violation and exits 1",
       "expect_detail": "the CLI prints each violation and exits 1"
+    },
+    {
+      "name": "tls_sessions_stay_in_their_session dies when a session's tickets are not resumed",
+      "why": "Chrome resumes; a client that never does pays a full handshake per connection and shows it.",
+      "source": "pkg/tls/tls.odin",
+      "find": "\t\t\ttls_resume_session(ssl, cache, host)\n",
+      "replace": "",
+      "gate": "odin:pkg/http:larva_http.tls_sessions_stay_in_their_session",
+      "expect_detail": "a's second request: resumed=false"
+    },
+    {
+      "name": "tls_sessions_stay_in_their_session dies when every session shares one ticket cache",
+      "why": "docs/LARVA.md decision 3: nothing is shared between sessions. A shared cache lets a site link two sessions by a resumed handshake.",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "\t\tt.tickets = &s.tickets\n",
+      "replace": "\t\t@(static) shared: openssl.Session_Cache\n\t\tt.tickets = &shared\n",
+      "gate": "odin:pkg/http:larva_http.tls_sessions_stay_in_their_session",
+      "expect_detail": "another session's request: resumed=true"
+    },
+    {
+      "name": "tls_sessions_stay_in_their_session dies when a request with its own proxy uses the session's tickets",
+      "why": "A site that issued a ticket to the session's exit address would see it come back from another, and link the two.",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "\t\tt.proxy = proxy.clone(req.proxy_override, allocator)\n",
+      "replace": "\t\tt.proxy = proxy.clone(req.proxy_override, allocator)\n\n\t\tif s := req.session; s != nil {\n\t\t\tt.tickets = &s.tickets\n\t\t}\n",
+      "gate": "odin:pkg/http:larva_http.tls_sessions_stay_in_their_session",
+      "expect_detail": "a's request through a proxy of its own: resumed=true"
+    },
+    {
+      "name": "serve_session_keeps_its_proxy dies when a session does not keep the proxy it was made with",
+      "why": "The session's later requests would leave from the server's own address.",
+      "source": "pkg/adapters/serve.odin",
+      "find": "\t\tnet_session.init(&session.net, px, s.allocator)\n",
+      "replace": "\t\tnet_session.init(&session.net, {}, s.allocator)\n",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_session_keeps_its_proxy",
+      "expect_detail": "&session=pinned: want"
+    },
+    {
+      "name": "serve_session_keeps_its_proxy dies when a page's <script src> ignores the request's own proxy",
+      "why": "The override would cover the document and leak the page's scripts through the session's route.",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "\t\tproxy_override = page.state.proxy_override,\n",
+      "replace": "",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_session_keeps_its_proxy",
+      "expect_detail": "<script src>"
+    },
+    {
+      "name": "serve_session_keeps_its_proxy dies when a page's fetch() ignores the request's own proxy",
+      "why": "The override would cover the document and leak the page's own requests through the session's route.",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "\t\tproxy_override = state.proxy_override,\n",
+      "replace": "",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_session_keeps_its_proxy",
+      "expect_detail": "fetch():"
+    },
+    {
+      "name": "serve_does_not_evict_a_session_in_use dies when eviction ignores a session's references",
+      "why": "The evicted session's next request makes a second one under its id, with an empty jar, while the first still renders.",
+      "source": "pkg/adapters/serve.odin",
+      "find": "if x.refs == 0 && (oldest == nil",
+      "replace": "if (oldest == nil",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_does_not_evict_a_session_in_use",
+      "expect_detail": "a was evicted while in use"
     }
   ]
 }

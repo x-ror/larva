@@ -9,11 +9,9 @@ import jsc "lava:pkg/jsc"
 
 // The page's half of the cookie jar (pkg/http/cookie): the natives internal/cookie.js
 // calls for fetch(), XMLHttpRequest and document.cookie. The jar is the page's session's
-// (Runtime_State.cookie_jar). By default the page is its own session, and its jar is born
-// and dies with the Runtime_State (new_runtime_state, destroy_runtime_state), so a page
-// reusing a pooled VM starts with none of the previous page's cookies. A `lava serve`
-// session that outlives its pages points cookie_jar at its own jar (page_crawl.odin) and
-// leaves own_cookie_jar empty.
+// (Runtime_State.session). By default the page is its own session, which is born and dies
+// with the Runtime_State, so a page reusing a pooled VM starts with none of the previous
+// page's cookies.
 //
 // The URL is parsed in JS, by the page's own URL parser, and arrives as its parts:
 // https, host and path. Cold natives (one call per request, or per document.cookie
@@ -51,7 +49,7 @@ cookie_get_cb :: proc "c" (
 	context = runtime.default_context()
 	state := get_state_from_ctx(ctx)
 
-	if state == nil || state.cookie_jar == nil || argument_count < 6 {
+	if state == nil || state.session == nil || argument_count < 6 {
 		return js_string_value(ctx, "")
 	}
 
@@ -73,7 +71,7 @@ cookie_get_cb :: proc "c" (
 	site := cookie_site(bool(https), host, bool(jsc.JSValueToBoolean(ctx, args[4])), site_host)
 
 	sb := strings.builder_make(context.temp_allocator)
-	cookie.cookie_header(state.cookie_jar, source, access, site, time.to_unix_nanoseconds(time.now()), &sb)
+	cookie.cookie_header(&state.session.jar, source, access, site, time.to_unix_nanoseconds(time.now()), &sb)
 	return js_string_value(ctx, strings.to_string(sb))
 }
 
@@ -97,7 +95,7 @@ cookie_set_cb :: proc "c" (
 	context = runtime.default_context()
 	state := get_state_from_ctx(ctx)
 
-	if state == nil || state.cookie_jar == nil || argument_count < 7 {
+	if state == nil || state.session == nil || argument_count < 7 {
 		return jsc.JSValueMakeUndefined(ctx)
 	}
 
@@ -119,7 +117,7 @@ cookie_set_cb :: proc "c" (
 	}
 	access: cookie.Access = .Script if jsc.JSValueToBoolean(ctx, args[4]) else .Http
 	site := cookie_site(https, host, bool(jsc.JSValueToBoolean(ctx, args[5])), site_host)
-	cookie.set_cookie(state.cookie_jar, source, line, access, site, time.to_unix_nanoseconds(time.now()))
+	cookie.set_cookie(&state.session.jar, source, line, access, site, time.to_unix_nanoseconds(time.now()))
 	return jsc.JSValueMakeUndefined(ctx)
 }
 

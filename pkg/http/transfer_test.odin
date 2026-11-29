@@ -11,7 +11,7 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 import eventloop "lava:pkg/eventloop"
-import cookie "lava:pkg/http/cookie"
+import net_session "lava:pkg/session"
 
 // fetch() end to end: a loopback server (serve_fixtures) sends the content-coding fixtures,
 // and the tests drive the transfer through the event loop. Where the decode runs, and
@@ -537,28 +537,28 @@ a_redirect_sends_the_cookies_it_set :: proc(t: ^testing.T) {
 
 	defer fixture_server_stop(&server)
 
-	jar: cookie.Jar
-	cookie.jar_init(&jar)
-	defer cookie.jar_destroy(&jar)
+	s: net_session.Session
+	net_session.init(&s)
+	defer net_session.destroy(&s)
 
 	cases := [?]struct {
 		path:    string,
-		jar:     ^cookie.Jar,
+		session: ^net_session.Session,
 		headers: []Header,
 		want:    string,
 	} {
 		{"/cookies/echo", nil, nil, "-"},
-		{"/cookies/set", &jar, nil, "a=1; h=1"},
-		{"/cookies/fold", &jar, nil, "a=1; h=1; f=1"},
+		{"/cookies/set", &s, nil, "a=1; h=1"},
+		{"/cookies/fold", &s, nil, "a=1; h=1; f=1"},
 		{"/cookies/set", nil, nil, "-"},
-		{"/cookies/echo", &jar, {{"Cookie", "mine=1"}}, "mine=1"},
+		{"/cookies/echo", &s, {{"Cookie", "mine=1"}}, "mine=1"},
 	}
 
 	for c in cases {
 		resp: Response
 		loop := eventloop.init(real_time = true)
 		url := fmt.tprintf("http://127.0.0.1:%d%s", server.port, c.path)
-		err := fetch(&loop, {url = url, cookie_jar = c.jar, headers = c.headers}, keep_response, &resp)
+		err := fetch(&loop, {url = url, session = c.session, headers = c.headers}, keep_response, &resp)
 		testing.expectf(t, err == .None, "%s: fetch: %v", c.path, err)
 		eventloop.run(&loop)
 		eventloop.destroy(&loop)
@@ -574,7 +574,7 @@ a_redirect_sends_the_cookies_it_set :: proc(t: ^testing.T) {
 		response_destroy(&resp)
 	}
 
-	testing.expect_value(t, len(jar.cookies), 4)
+	testing.expect_value(t, len(s.jar.cookies), 4)
 }
 
 @(private = "file")

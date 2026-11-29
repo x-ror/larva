@@ -1017,10 +1017,10 @@ script_request :: proc(dom: ^Dom_Page, url: string, mode: http.Mode) -> (req: ht
 	req = http.Request {
 		url            = url,
 		max_body_bytes = min(SCRIPT_MAX_BYTES, budget),
-		cookie_jar     = page.state.cookie_jar,
+		session        = page.state.session,
 		// A `lava serve` request's proxy (page_crawl.odin) takes the page's scripts as it
 		// takes its document and its fetch()/XHR; pkg/http clones it into the transfer.
-		proxy          = page.state.proxy,
+		proxy_override = page.state.proxy_override,
 		destination    = .Script,
 		mode           = mode,
 		initiator      = s.document_url,

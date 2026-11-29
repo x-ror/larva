@@ -96,6 +96,7 @@ make bench
 - `pkg/html` - incremental HTML parser (lexbor + C shim), DOM tree, layout mirror
 - `pkg/http` - native HTTP/1.1 client, cookie jar (PSL), proxy, content decoding
 - `pkg/tls` - BoringSSL client bindings with Chrome ClientHello fingerprinting
+- `pkg/session` - network session: cookie jar, proxy, TLS sessions, client profile
 - `pkg/profile` - browser client profiles (User-Agent, headers, TLS profile)
 - `pkg/adapters` - `lava serve` HTTP crawling server adapter
 - `tests` - Chrome-recorded oracle suites (`web`, `dom`), the stdio write test,

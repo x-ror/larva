@@ -8,10 +8,9 @@ import "core:strings"
 import "core:sync"
 import "core:time"
 import eventloop "lava:pkg/eventloop"
-import cookie "lava:pkg/http/cookie"
 import proxy "lava:pkg/http/proxy"
 import jsc "lava:pkg/jsc"
-import profile "lava:pkg/profile"
+import net_session "lava:pkg/session"
 
 // Runtime_State holds per-context state. A pointer to it lives in the global
 // object's private data slot (see make_global_class) instead of being exposed
@@ -106,17 +105,16 @@ Runtime_State :: struct {
 	// The page's DOM (dom.odin), for an HTML page (page_html.odin); nil for a script page.
 	// Released by destroy_runtime_state through dom_release, while the context lives.
 	dom:               ^Dom_Page,
-	// The cookies fetch(), XMLHttpRequest and document.cookie read and write (cookie.odin):
-	// the session's jar. By default it points at own_cookie_jar, the page's, made with
-	// the state's allocator and destroyed with the state; a crawl job of a `lava serve`
-	// session points it at the session's jar instead (page_crawl.odin, docs/LARVA.md
-	// decision 3), which the jar's mutex lets other threads share.
-	cookie_jar:        ^cookie.Jar,
-	own_cookie_jar:    cookie.Jar,
-	// The proxy the page's fetch(), XMLHttpRequest (fetch.odin) and `<script src>`
-	// (page_script.odin) go through; the zero value goes direct. Borrowed: a crawl job's
-	// (page_crawl.odin), whose strings outlive the page.
-	proxy:             proxy.Proxy,
+	// The network session the page's requests belong to (pkg/session): the cookies
+	// fetch(), XMLHttpRequest and document.cookie read and write, the proxy and the TLS
+	// sessions of everything the page fetches. By default own_session, the page's, made
+	// and destroyed with the state; an embedder's (Page_Network) outlives the page. Never
+	// changes while the page lives.
+	session:           ^net_session.Session,
+	own_session:       net_session.Session,
+	// A proxy for this page's requests instead of the session's (http.Request.
+	// proxy_override); the zero value for the session's. Borrowed, as the session is.
+	proxy_override:    proxy.Proxy,
 	// The page's network activity (page_net.odin): requests begun and not yet ended, and
 	// when one last began or ended — what a network-idle wait (page_crawl.odin) reads.
 	// Touched only on the page's thread.
@@ -153,7 +151,7 @@ JS_Callback :: struct {
 
 // --- Runtime state lifecycle ---
 
-new_runtime_state :: proc(loop: ^eventloop.Loop) -> ^Runtime_State {
+new_runtime_state :: proc(loop: ^eventloop.Loop, network: Page_Network = {}) -> ^Runtime_State {
 	state := new(Runtime_State)
 	state.loop = loop
 	// Capture the owning allocator (see the field comment).
@@ -162,8 +160,14 @@ new_runtime_state :: proc(loop: ^eventloop.Loop) -> ^Runtime_State {
 	state.active_fetches = make([dynamic]^Fetch_Request, state.allocator)
 	state.wasm_jobs = make([dynamic]Wasm_Job, state.allocator)
 	state.deferred_cleanups = make([dynamic]Deferred_Cleanup, state.allocator)
-	cookie.jar_init(&state.own_cookie_jar, state.allocator)
-	state.cookie_jar = &state.own_cookie_jar
+	state.session = network.session
+	state.proxy_override = network.proxy_override
+
+	if state.session == nil {
+		net_session.init(&state.own_session, allocator = state.allocator)
+		state.session = &state.own_session
+	}
+
 	return state
 }
 
@@ -196,8 +200,13 @@ destroy_runtime_state :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) {
 	unprotect_before_eval_exit(ctx, state.fr_wrap)
 	unprotect_before_eval_exit(ctx, state.fr_construct)
 	wasm_release_jobs(ctx, state)
-	state.cookie_jar = nil
-	cookie.jar_destroy(&state.own_cookie_jar)
+
+	// The page's transfers are over: page_close closed its loop before this.
+	if state.session == &state.own_session {
+		net_session.destroy(&state.own_session)
+	}
+
+	state.session = nil
 	// Clear the global's private slot BEFORE the free, so get_state_from_ctx can
 	// never hand out a dangling ^Runtime_State. The reachable path is the one the
 	// fail-closed dispatcher defines: host_dispatch_fail -> make_js_error ->
@@ -1466,7 +1475,7 @@ install_internal_modules :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectRef)
 	set_named(ctx, natives, "internal/deferred", cast(jsc.JSValueRef)make_deferred_bindings(ctx))
 	set_named(ctx, natives, "internal/performance", cast(jsc.JSValueRef)make_performance_bindings(ctx))
 	set_named(ctx, natives, "internal/location", cast(jsc.JSValueRef)make_location_bindings(ctx, state.page_origin))
-	set_named(ctx, natives, "internal/navigator", cast(jsc.JSValueRef)make_navigator_bindings(ctx, profile.default_profile()))
+	set_named(ctx, natives, "internal/navigator", cast(jsc.JSValueRef)make_navigator_bindings(ctx, state.session.client))
 	set_named(ctx, natives, "internal/cookie", cast(jsc.JSValueRef)make_cookie_bindings(ctx, state.page_origin))
 	set_named(ctx, natives, "internal/module_loader", cast(jsc.JSValueRef)make_module_bindings(ctx))
 	// Native, not a module: nothing of it is JS a page could see in a stack (wasm.odin).

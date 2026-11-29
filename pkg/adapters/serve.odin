@@ -15,8 +15,10 @@ import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import http "lava:pkg/http"
 import cookie "lava:pkg/http/cookie"
+import proxy "lava:pkg/http/proxy"
 import pico "lava:pkg/picohttpparser"
 import lava "lava:pkg/runtime"
+import net_session "lava:pkg/session"
 
 // `lava serve`: the HTTP crawling adapter's server (#15, roadmap stage 5). An HTTP/1.1
 // server on one event loop — the server thread — in front of a page dispatcher's worker
@@ -35,13 +37,14 @@ import lava "lava:pkg/runtime"
 // crosses back as bytes and a copied Result (CLAUDE.md §4: threads touch only their own
 // payload; completions come back through post_async).
 //
-// The one thing both threads touch is the request's cookie jar (a Session's): the
-// navigation stores and sends cookies on this thread, the page's fetch, XMLHttpRequest
-// and document.cookie on the worker, and two requests of one session may run at once.
-// The jar guards itself with a mutex (pkg/http/cookie), the simpler of the two correct
+// The one thing both threads touch is the request's network session (Session.net): the
+// navigation stores and sends cookies and TLS sessions on this thread, the page's fetch,
+// XMLHttpRequest and document.cookie on the worker, and two requests of one session may
+// run at once. The jar and the TLS sessions each guard themselves with a mutex, and the
+// session's proxy never changes (pkg/session); a mutex is the simpler of the two correct
 // shapes: a snapshot copied into each page and merged back on completion would have to
-// decide whose deletion or overwrite wins when two pages of a session overlap. Only the
-// jar's contents are shared; the Session itself — its table entry, refcount and clock —
+// decide whose deletion or overwrite wins when two pages of a session overlap. Only
+// Session.net is shared; the Session itself — its table entry, refcount and clock —
 // is the server thread's alone, and a Conn's reference keeps it alive for as long as
 // its page can run (the connection waits for the page, Conn.job).
 //
@@ -123,16 +126,19 @@ Conn :: struct {
 	// The request's cookie jar's owner, from admission to conn_close: a named session's
 	// or the request's own. Holds one reference.
 	session:   ^Session,
+	// What the navigation and the page both go through: that session, and the request's
+	// proxy when it is not the session's.
+	network:   lava.Page_Network,
 }
 
-// Session owns the cookie jar its requests share. `id` is "" for a request's own (one
-// without `session`), which is never in Server.sessions and goes with its last
+// Session is a network session (pkg/session) its requests share. `id` is "" for a
+// request's own (one without `session`), which is never in Server.sessions and goes with its last
 // reference. A named one leaves the table when idle past its TTL or evicted as least
 // recently used, and is freed once nothing references it any more.
 @(private = "file")
 Session :: struct {
 	id:        string,
-	jar:       cookie.Jar,
+	net:       net_session.Session,
 	refs:      int,
 	last_used: time.Tick,
 	in_table:  bool,
@@ -520,10 +526,17 @@ conn_request :: proc(c: ^Conn, method, target: string) {
 	s.inflight += 1
 	c.counted = true
 	c.admitted = time.tick_now()
-	c.session = session_acquire(s, c.req.session, c.admitted)
+	c.session = session_acquire(s, c.req.session, c.req.proxy, c.admitted)
+	c.network = {
+		session = &c.session.net,
+	}
+
+	if c.req.proxy.host != "" && !proxy.equal(c.req.proxy, c.session.net.proxy) {
+		c.network.proxy_override = c.req.proxy
+	}
 
 	if c.req.cookies != "" {
-		if message := seed_cookies(&c.session.jar, c.req.url, c.req.cookies); message != "" {
+		if message := seed_cookies(&c.session.net.jar, c.req.url, c.req.cookies); message != "" {
 			conn_fail(c, .Bad_Request, message)
 			return
 		}
@@ -535,7 +548,12 @@ conn_request :: proc(c: ^Conn, method, target: string) {
 	c.state = .Navigating
 	nav_err := http.fetch(
 		s.loop,
-		{url = c.req.url, timeout_ms = c.req.timeout_ms, cookie_jar = &c.session.jar, proxy = c.req.proxy},
+		{
+			url = c.req.url,
+			timeout_ms = c.req.timeout_ms,
+			session = c.network.session,
+			proxy_override = c.network.proxy_override,
+		},
 		on_navigated,
 		c,
 		allocator = s.allocator,
@@ -609,8 +627,7 @@ on_navigated :: proc(resp: http.Response, user_data: rawptr) {
 		idle_ms       = c.req.idle_ms,
 		idle_inflight     = c.req.idle_inflight,
 		deadline      = time.tick_add(c.admitted, time.Duration(c.req.timeout_ms) * time.Millisecond),
-		cookie_jar    = &c.session.jar,
-		proxy         = c.req.proxy,
+		network       = c.network,
 		allocator     = s.allocator,
 	}
 	c.job = job
@@ -754,7 +771,7 @@ conn_respond :: proc(c: ^Conn, code: Error_Code, content_type, body: string, ren
 	// its cookies before or after this snapshot, never in the middle of it.
 	if c.session != nil {
 		jar_json := strings.builder_make(context.temp_allocator)
-		cookie.write_json(&c.session.jar, time.to_unix_nanoseconds(time.now()), &jar_json)
+		cookie.write_json(&c.session.net.jar, time.to_unix_nanoseconds(time.now()), &jar_json)
 
 		if header_safe(strings.to_string(jar_json)) {
 			fmt.sbprintf(&b, "%s: %s\r\n", HEADER_COOKIES, strings.to_string(jar_json))
@@ -871,11 +888,13 @@ conn_close :: proc(c: ^Conn) {
 }
 
 // session_acquire returns the session named `id` with a reference taken, made on first
-// use, or a fresh unnamed one for id "". Idle sessions past their TTL are swept first,
-// and a new named one evicts the least recently used when the table is full: both are
-// O(sessions), on a table max_sessions bounds, once per admitted request.
+// use with `px` as its proxy, or a fresh unnamed one for id "". Idle sessions past their
+// TTL are swept first, and a new named one evicts the least recently used idle one when
+// the table is full: both are O(sessions), once per admitted request. A session a request
+// still holds is never evicted — a second one would be made under its id, with an empty
+// jar — so the table can exceed max_sessions by as many as max_inflight allows.
 @(private = "file")
-session_acquire :: proc(s: ^Server, id: string, now: time.Tick) -> ^Session {
+session_acquire :: proc(s: ^Server, id: string, px: proxy.Proxy, now: time.Tick) -> ^Session {
 	context.allocator = s.allocator
 	ttl := time.Duration(s.cfg.session_ttl_ms) * time.Millisecond
 	stale := make([dynamic]^Session, 0, 0, context.temp_allocator)
@@ -899,16 +918,18 @@ session_acquire :: proc(s: ^Server, id: string, now: time.Tick) -> ^Session {
 		if id != "" && len(s.sessions) >= s.cfg.max_sessions {
 			oldest: ^Session
 			for _, x in s.sessions {
-				if oldest == nil || time.tick_diff(x.last_used, oldest.last_used) > 0 {
+				if x.refs == 0 && (oldest == nil || time.tick_diff(x.last_used, oldest.last_used) > 0) {
 					oldest = x
 				}
 			}
 
-			session_drop(s, oldest)
+			if oldest != nil {
+				session_drop(s, oldest)
+			}
 		}
 
 		session = new(Session)
-		cookie.jar_init(&session.jar, s.allocator)
+		net_session.init(&session.net, px, s.allocator)
 
 		if id != "" {
 			session.id = strings.clone(id)
@@ -947,7 +968,7 @@ session_drop :: proc(s: ^Server, session: ^Session) {
 @(private = "file")
 session_free :: proc(s: ^Server, session: ^Session) {
 	context.allocator = s.allocator
-	cookie.jar_destroy(&session.jar)
+	net_session.destroy(&session.net)
 	delete(session.id)
 	free(session)
 }

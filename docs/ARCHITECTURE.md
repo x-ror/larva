@@ -410,21 +410,25 @@ commit, and configure the ClientHello from the client profile's `tls` section
 reads as Chrome 158's; `pkg/tls/fingerprint_test.odin` compares it with Chrome's
 recorded ClientHello.
 
-Cookies live in `pkg/http/cookie`, a jar with no I/O that both stacks share: a
-`Request.cookie_jar` makes every hop of a transfer store its Set-Cookie before a
-redirect is followed and send the jar's Cookie for its own URL (`lava fetch` runs with
-one jar per run), and the runtime gives each page a jar of its own
-(`Runtime_State.cookie_jar`, `pkg/runtime/cookie.odin`) that fetch(), XMLHttpRequest
-and `document.cookie` reach through `internal/cookie`. Parsing, matching, SameSite,
+A request belongs to a network session (`pkg/session`, decision 3): its cookie jar, its
+proxy, the TLS sessions it resumes and the client profile. A page is its own session
+by default, `lava fetch` is one per run, and a `lava serve` session outlives its pages;
+a session's proxy is fixed when it is made. Nothing of one reaches another: the
+`SSL_CTX` is process-wide, the tickets are not. A request may go through a proxy of its
+own, and then neither resumes the session's TLS sessions nor adds to them.
+
+Cookies live in `pkg/http/cookie`, a jar with no I/O: a request's session makes every
+hop of a transfer store its Set-Cookie before a redirect is followed and send the jar's
+Cookie for its own URL; a page's jar (`Runtime_State.session`,
+`pkg/runtime/cookie.odin`) is what fetch(), XMLHttpRequest and `document.cookie` reach through `internal/cookie`. Parsing, matching, SameSite,
 the name prefixes and Chrome's size limits follow Chrome 158, recorded in
-`tests/dom/cases/cookie-document-*.page` and `tests/web/cases/cookie-*`. A jar is
-per page because there is no session object yet (decision 3 gives the jar to one);
-in memory only. Domain= and the site key (per-site limits, SameSite) follow Mozilla's
+`tests/dom/cases/cookie-document-*.page` and `tests/web/cases/cookie-*`. In memory
+only. Domain= and the site key (per-site limits, SameSite) follow Mozilla's
 Public Suffix List as Chrome consults it (`pkg/http/cookie/psl.odin`): the vendored
 list is compiled by `scripts/gen-psl.mjs` into a sorted table embedded in the binary.
 
 What it does not do yet, all stage 2 (docs/LARVA.md decision 3): connection reuse and
-HTTP/2 multiplexing, sessions that outlive a page, and client profiles beyond the one
+HTTP/2 multiplexing, and client profiles beyond the one
 default. Linux only; elsewhere `fetch` returns `.No_Transport`.
 
 ---
