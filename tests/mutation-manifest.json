@@ -7708,6 +7708,61 @@
       "gate": "node-test:runtime/gates/route-gates.test.mjs",
       "test": "the always-set is routed for any path that is not prose, and for no paths at all",
       "expect_detail": "[\"tests/mutation-manifest.json\"] lacks make check"
+    },
+    {
+      "name": "baselineProblems test dies when a non-integer count is accepted",
+      "why": "A string count turns its class off for that file: `now > 'x'` is false, so a file that gained pollutable sites passes the ratchet with an OK line.",
+      "class": "security",
+      "source": "scripts/lib/primordials-baseline.mjs",
+      "find": "      else if (!Number.isInteger(n) || n < 0) {",
+      "replace": "      else if (false) {",
+      "gate": "node-test:scripts/check-primordials.baseline.test.mjs",
+      "test": "baselineProblems refuses every count the comparison could not trust",
+      "expect_detail": "a string count was not refused"
+    },
+    {
+      "name": "baselineProblems test dies when a negative count is accepted",
+      "why": "No scan produces a negative count; a shape check that admits one admits values the comparison was never written for, and the string-count refusal would rest on the same branch unpinned.",
+      "class": "security",
+      "source": "scripts/lib/primordials-baseline.mjs",
+      "find": "      else if (!Number.isInteger(n) || n < 0) {",
+      "replace": "      else if (!Number.isInteger(n)) {",
+      "gate": "node-test:scripts/check-primordials.baseline.test.mjs",
+      "test": "baselineProblems refuses every count the comparison could not trust",
+      "expect_detail": "a negative count was not refused"
+    },
+    {
+      "name": "ratchet CLI shape test dies when the CLI skips the baseline shape check",
+      "why": "The pure check would exist and the CLI would still compare against a string count, passing a file that gained sites.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  if (problems.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI refuses a baseline count it cannot compare, with --update too",
+      "expect_detail": "exited 0 over a string count"
+    },
+    {
+      "name": "ratchet CLI unreadable-baseline test dies when any read error counts as missing",
+      "why": "A baseline that exists but cannot be read would read as absent, which puts --update outside the raise guard and rewrites every floor.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  if (err.code !== 'ENOENT') {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI --update refuses a baseline it cannot read",
+      "expect_detail": "--update rewrote an unreadable baseline"
+    },
+    {
+      "name": "global-replace CLI test dies when --list never reaches the verdict",
+      "why": "`--list` would run the check instead of reporting every site, so the flag a reviewer uses to see the tree's sites shows nothing.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "  list: listOnly,",
+      "replace": "  list: false,",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a tree with one unallowed site and names it",
+      "expect_detail": "--list did not list the site"
     }
   ]
 }

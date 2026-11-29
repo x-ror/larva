@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
+  chmodSync,
   cpSync,
   existsSync,
   mkdtempSync,
@@ -414,6 +415,68 @@ test('ratchet CLI --update refuses to rewrite a corrupt baseline', () => {
       '--update rewrote a corrupt baseline',
     );
     assert.equal(r.status, 1, `ratchet CLI --update exited ${r.status} over a corrupt baseline`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// The CLI's wiring of the shape check: one bad count, refused in both modes, and
+// --update leaves the file as it was. The value cases are in-process
+// (check-primordials.baseline.test.mjs, baselineProblems); the scan gains a site here so
+// a CLI that skipped the check would also show the class turned off: exit 0, OK.
+test('ratchet CLI refuses a baseline count it cannot compare, with --update too', () => {
+  const { root, cli } = ratchetSandbox();
+  try {
+    const baseline = JSON.parse(readFileSync(sandboxBaseline(root), 'utf8'));
+    baseline[PUNYCODE].method = 'x';
+    const bad = JSON.stringify(baseline, null, 2) + '\n';
+    writeFileSync(sandboxBaseline(root), bad);
+    appendFileSync(
+      join(root, 'pkg', 'runtime', 'js', PUNYCODE),
+      '\nfunction injectedRatchetSite(a) { return a.push(1); }\n',
+    );
+    for (const args of [[], ['--update']]) {
+      const how = args.length ? '--update' : 'the check';
+      const r = run(`ratchet CLI (sandbox, string count, ${how})`, process.execPath, [
+        cli,
+        ...args,
+      ]);
+      assert.equal(readFileSync(sandboxBaseline(root), 'utf8'), bad, `${how} rewrote the baseline`);
+      assert.equal(r.status, 1, `ratchet CLI (${how}) exited ${r.status} over a string count`);
+      assert.ok(
+        r.stderr.includes(`${PUNYCODE}: method is "x"`),
+        `${how} did not name the entry; stderr: ${JSON.stringify(r.stderr)}`,
+      );
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Only a baseline that does not exist is missing. One that exists and cannot be read
+// used to read as missing too, which put --update outside the raise guard.
+test('ratchet CLI --update refuses a baseline it cannot read', (t) => {
+  if (process.getuid?.() === 0) return t.skip('root reads through a write-only file');
+  const { root, cli } = ratchetSandbox();
+  try {
+    const before = readFileSync(sandboxBaseline(root), 'utf8');
+    chmodSync(sandboxBaseline(root), 0o200);
+    const r = run('ratchet CLI (sandbox, unreadable baseline)', process.execPath, [
+      cli,
+      '--update',
+    ]);
+    chmodSync(sandboxBaseline(root), 0o600);
+    assert.equal(
+      readFileSync(sandboxBaseline(root), 'utf8'),
+      before,
+      '--update rewrote an unreadable baseline',
+    );
+    assert.equal(
+      r.status,
+      1,
+      `ratchet CLI --update exited ${r.status} over an unreadable baseline`,
+    );
+    assert.match(r.stderr, /cannot be read/, `stderr: ${JSON.stringify(r.stderr)}`);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

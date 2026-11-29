@@ -146,6 +146,14 @@ test('global-replace CLI fails on a tree with one unallowed site and names it', 
       r.stderr,
       /^ {2}internal\/a\.js:3 {2}\.replace\(\) {2}RE = \/x\/g {2}\[binding\]$/m,
     );
+    // --list over the same tree reports the site and exits 0: the flag must reach the
+    // verdict, or it is the check above under another name.
+    const l = spawnCli([join(import.meta.dirname, 'check-global-replace.mjs'), '--list', root]);
+    assert.match(
+      l.stdout,
+      /^internal\/a\.js:RE +L {3}3 \.replace\(\) +RE = \/x\/g {2}\[binding\]$/m,
+      `--list did not list the site (exit ${l.status}): ${l.stdout}${l.stderr}`,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
