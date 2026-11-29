@@ -660,8 +660,8 @@
       "name": "the runner's own tests die when the restore build inherits MUTATION_OPT",
       "why": "Mutant builds run at -o:none for speed; if the final rebuild did too, a run would leave an unoptimized bin/lava on disk with a success message and every later bench would measure it.",
       "source": "scripts/run-mutations.mjs",
-      "find": "      build({ restore: true });",
-      "replace": "      build();",
+      "find": "      await build({ restore: true });",
+      "replace": "      await build();",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "mutant builds get MUTATION_OPT; the restore build gets the caller’s level",
       "expect_detail": "restore build must not inherit MUTATION_OPT"
@@ -846,10 +846,10 @@
     },
     {
       "name": "the runner's own tests die when a timed-out gate leaves its process group running",
-      "why": "spawnSync's timeout SIGKILLs only the child it spawned; a node --test worker spinning in a reintroduced for(;;) survives in the same process group and keeps burning a core for the rest of the run.",
+      "why": "A timeout or a signal that kills only the gate it spawned leaves a node --test worker spinning in a reintroduced for(;;) in the same process group, burning a core for the rest of the run.",
       "source": "scripts/run-mutations.mjs",
-      "find": "      process.kill(-r.pid, 'SIGKILL');",
-      "replace": "",
+      "find": "    process.kill(-pid, 'SIGKILL');",
+      "replace": "    process.kill(pid, 'SIGKILL');",
       "gate": "node-test:scripts/run-mutations.hang.test.mjs",
       "test": "a gate that hangs is RED with a timeout verdict, not a hang",
       "expect_detail": "orphan hang process(es)"
@@ -938,8 +938,8 @@
       "name": "the runner's own tests die when a web: gate runs the whole suite instead of its case",
       "why": "Both oracle runners read an empty argv as every case, so a gate that drops the case silently pays for the whole suite per entry again and lets any case kill the mutant.",
       "source": "scripts/run-mutations.mjs",
-      "find": "  const r = capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`), name], {",
-      "replace": "  const r = capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`)], {",
+      "find": "  const r = await capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`), name], {",
+      "replace": "  const r = await capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`)], {",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a web: gate runs the web oracle on its one case, against the mutant build",
       "expect_detail": "the oracle must get the case alone"
@@ -948,7 +948,7 @@
       "name": "the runner's own tests die when a web: mutant is not built before its gate",
       "why": "The oracle runner only runs bin/lava; without the per-entry build it judges the baseline binary and every web:/dom: entry reads SURVIVED.",
       "source": "scripts/run-mutations.mjs",
-      "find": "      const built = buildsBinary(m) ? buildMutant() : null;",
+      "find": "      const built = buildsBinary(m) ? await buildMutant() : null;",
       "replace": "      const built = null;",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a web: gate runs the web oracle on its one case, against the mutant build",
@@ -1098,8 +1098,8 @@
       "name": "the runner's own tests die when a web: mutant that does not build aborts the run",
       "why": "A thrown build failure ends the run with no verdict, no report row and every later entry unrun.",
       "source": "scripts/run-mutations.mjs",
-      "find": "      const built = buildsBinary(m) ? buildMutant() : null;",
-      "replace": "      const built = buildsBinary(m) ? (build(), null) : null;",
+      "find": "      const built = buildsBinary(m) ? await buildMutant() : null;",
+      "replace": "      const built = buildsBinary(m) ? (await build(), null) : null;",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a web: mutant that does not build is scored, and the run goes on",
       "expect_detail": "a build failure must not abort the run"
@@ -5898,7 +5898,7 @@
       "name": "the mutation runner dies when a mutated C source leaves its archive behind",
       "why": "An odin:-only run never reaches the restore build; without rebuilding the native archives after restoring a .c, the shim archive in .deps stays the last mutant's and the next odin test links it.",
       "source": "scripts/run-mutations.mjs",
-      "find": "  if (selected.some((m) => /\\.(?:c|h|cc|cpp)$/.test(m.source)) && existsSync(NATIVE_DEPS)) {",
+      "find": "  if (selected.some((m) => NATIVE_SOURCE.test(m.source)) && existsSync(NATIVE_DEPS)) {",
       "replace": "  if (false) {",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a run that mutated a C source leaves the native archives built from the restored one",
@@ -6033,14 +6033,94 @@
       "expect_detail": "its baseline did not reach the bound"
     },
     {
-      "name": "the runner own tests die when the runner stops taking its hang floor from the lib",
-      "why": "A floor copied into the runner drifts from the one hang-bound.mjs documents and tests, and a lower one manufactures kills.",
+      "name": "the runner own tests die when the floor the bound applies is not the floor the header states",
+      "why": "The bound and the header line read one object; a floor copied into the runner (or set at the bound alone) drifts from the one hang-bound.mjs documents, and a lower one manufactures kills while the header still says 5000ms.",
       "source": "scripts/run-mutations.mjs",
-      "find": "const HANG_FLOOR = hangFloor(process.env);",
-      "replace": "const HANG_FLOOR = 1_500;",
+      "find": "const HANG_BOUNDS = { defaultMs: GATE_TIMEOUT_MS, floorMs: hangFloor(process.env) };",
+      "replace": "const HANG_BOUNDS = { defaultMs: GATE_TIMEOUT_MS, floorMs: 1_500 };",
       "gate": "node-test:scripts/run-mutations.hang.test.mjs",
       "test": "the runner states the hang floor it applies, the 5 s default unless injected",
       "expect_detail": "the runner did not apply the 5 s hang floor"
+    },
+    {
+      "name": "the runner signal tests die when SIGTERM no longer restores the source",
+      "why": "Node emits no exit event on death by signal, so without a handler a Ctrl-C or kill leaves the manifest replacement (the pre-fix code) in the tree.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "for (const s of SIGNALS) process.on(s, onSignal);",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.signal.test.mjs",
+      "test": "SIGTERM mid-gate restores the source, kills the gate and re-raises",
+      "expect_detail": "SIGTERM left the mutant in the tree"
+    },
+    {
+      "name": "the runner signal tests die when a signal leaves the gate running",
+      "why": "The gate is its own process group, so the signal that stops the runner never reaches it; unkilled, it keeps running against the mutant after the runner is gone.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (running) killGroup(running.pid);\n  reportUnrestored(restoreAll());",
+      "replace": "  reportUnrestored(restoreAll());",
+      "gate": "node-test:scripts/run-mutations.signal.test.mjs",
+      "test": "SIGTERM mid-gate restores the source, kills the gate and re-raises",
+      "expect_detail": "SIGTERM left the mutant's gate running"
+    },
+    {
+      "name": "the runner signal tests die when a signal is swallowed instead of re-raised",
+      "why": "make, CI and a shell read death by signal from the exit status; an exit 0 or 143 after a handled SIGTERM hides that the run was stopped.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  process.kill(process.pid, sig);\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.signal.test.mjs",
+      "test": "SIGTERM mid-gate restores the source, kills the gate and re-raises",
+      "expect_detail": "the runner did not re-raise SIGTERM"
+    },
+    {
+      "name": "the runner signal tests die when a signalled C mutation leaves its archive behind",
+      "why": "The normal path rebuilds the native archives after the last entry; a run stopped mid-entry must too, or a bare odin test links the mutant shim.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (mutatedNative && existsSync(NATIVE_DEPS)) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/run-mutations.signal.test.mjs",
+      "test": "a signal during a C mutation leaves the native archives built from the restored source",
+      "expect_detail": "a signalled C mutation left its archive behind"
+    },
+    {
+      "name": "the runner signal tests die when the journal is not written before patching",
+      "why": "Without it the run after a SIGKILL reads the mutant as an ordinary uncommitted edit and advises committing or stashing it.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  writeJournal(m);\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.signal.test.mjs",
+      "test": "after a SIGKILL the next run names the leftover mutant and how to restore it",
+      "expect_detail": "the next run did not name the leftover mutant"
+    },
+    {
+      "name": "the runner signal tests die when a restored leftover still blocks the next run",
+      "why": "Once the named file is restored the journal is stale; keeping it would refuse every later run until someone deletes a file in .git by hand.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (sources.length === 0 || (await gitClean(sources)) === '') {",
+      "replace": "  if (sources.length === 0) {",
+      "gate": "node-test:scripts/run-mutations.signal.test.mjs",
+      "test": "after a SIGKILL the next run names the leftover mutant and how to restore it",
+      "expect_detail": "a restored leftover still blocked the next run"
+    },
+    {
+      "name": "the runner signal tests die when a refused run discards the journal",
+      "why": "A run that stops on another run's leftover exits through the same restore path; clearing the journal there leaves the run after it with the generic commit-or-stash advice for the mutant.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (originals.size === 0 && journalOwned) {",
+      "replace": "  if (originals.size === 0) {",
+      "gate": "node-test:scripts/run-mutations.signal.test.mjs",
+      "test": "after a SIGKILL the next run names the leftover mutant and how to restore it",
+      "expect_detail": "a refused run discarded the journal"
+    },
+    {
+      "name": "the runner's own tests die when a no-op mutation is no longer refused",
+      "why": "A replace equal to its find patches nothing, so its gate stays green and the run reports SURVIVED about a break nobody made.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (m.find === m.replace) die(`mutation \"${m.name}\" does not change anything`);\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a mutation whose replace equals its find is refused, not run",
+      "expect_detail": "a no-op mutation was not refused"
     },
     {
       "name": "hangFloor dies when its default stops being HANG_FLOOR_MS",

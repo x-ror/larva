@@ -527,6 +527,22 @@ process.exitCode = broken ? 1 : 0;
     });
   });
 
+  test('a mutation whose replace equals its find is refused, not run', async () => {
+    // It patches nothing, so its gate stays green and the run reports SURVIVED about a
+    // break nobody made; refused up front, before any gate runs.
+    const e = entry({ replace: entry().find });
+    await withTree([e], {}, async (dir) => {
+      const { status, out } = await run(dir);
+      assert.match(
+        out,
+        /mutation "fixture dies when VALUE is broken" does not change anything/,
+        'a no-op mutation was not refused',
+      );
+      assert.doesNotMatch(out, /baseline/, 'a no-op mutation reached the baseline');
+      assert.equal(status, 1);
+    });
+  });
+
   test('expect_detail is required, so an entry cannot silently opt out of it', async () => {
     const e = entry();
     delete e.expect_detail;
