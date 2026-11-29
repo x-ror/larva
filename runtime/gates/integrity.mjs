@@ -154,6 +154,67 @@ export const PROTECTED_WRITE_PREFIXES = ['.github/workflows/', '.github/actions/
  */
 export const HUMAN_REQUIRED_PATHS = [...PROTECTED_WRITE_PATHS, ...PROTECTED_WRITE_PREFIXES];
 
+// Where a command word can start once quotes are gone: the start, after a separator or
+// a brace/paren, after a keyword that runs a list, or as the text of `sh -c`. A builtin
+// name anywhere else ("export the fix" in a commit message) is just a word.
+const CMD = String.raw`(^|[\n;&|({]|\b(?:then|do|else|eval)\s|\s-c\s)(\s*)`;
+// Builtins whose operands are variable NAMES: each bare identifier among them is an
+// assignment (or makes one visible to a child), though none writes `NAME=`.
+const NAME_TAKING = new RegExp(
+  CMD + String.raw`(export|declare|typeset|local|readonly|read|mapfile|readarray|getopts)\b([^\n;&|]*)`,
+  'g',
+);
+const PRINTF_V = new RegExp(CMD + String.raw`printf\b[^\n;&|]*?\s-v\s*([A-Za-z_]\w*)`, 'g');
+const FOR_IN = new RegExp(CMD + String.raw`(for|select)\s+([A-Za-z_]\w*)\s+in\b`, 'g');
+
+/**
+ * The command as the rules read it: what the shell would assign, written as `NAME=`.
+ *
+ * The rules match text, and the shell does not need to write `NAME=` to set NAME. Each
+ * of these passed every rule for every protected name until it was spelled out here
+ * (runtime/gates/integrity.test.mjs, ASSIGNMENT_FORMS):
+ *   * quoting and splicing — `env "NAME"=v`, `env NA""ME=v`, `NA\ME`, a `\`-newline
+ *     inside the name: env sees the joined word. Quotes are removed (which joins an
+ *     empty-string splice too), line continuations deleted, and a backslash before a
+ *     word character dropped.
+ *   * builtins that take a NAME — `read NAME`, `export NAME`, `declare/typeset/local
+ *     NAME`, `mapfile NAME`, `printf -v NAME`, `for NAME in`, `${NAME:=v}`,
+ *     `declare -n r=NAME`, `NAME[0]=v`, `env["NAME"]=v`: each NAME becomes `NAME=`,
+ *     and a `read`'s here-string becomes its value (`read X <<< 0` reads as `X=0`).
+ * It over-approximates on purpose: an assignment-free `read NAME` blocks a protected
+ * NAME even though the value is unknown, since the next `export NAME` would carry it.
+ *
+ * What it cannot see, because the name or the assignment is not in the text: a script
+ * file (`bash set.sh`, `source .envrc`, `set -a; . ./f`), `eval` of computed text
+ * (`eval "$(base64 -d <<< …)"`, `env "$V=x"` with V set elsewhere), a variable a tool
+ * reads from a file of its own (direnv, `make -e` with an included file), and
+ * `$GITHUB_ENV`, which only a workflow writes — and .github/workflows/ is write-blocked.
+ * @param {string} command
+ * @returns {string}
+ */
+export function canonical(command) {
+  let s = command.replace(/\r\n/g, '\n').replace(/\\\n/g, '');
+  s = s.replace(/["']/g, '');
+  s = s.replace(/\\(?=[\w=+[\]])/g, '');
+  // env["NAME"]= / env[NAME]= (quotes already gone), then NAME[subscript]=.
+  s = s.replace(/\[\s*([A-Za-z_]\w*)\s*\]\s*(\+?=)/g, ' $1$2');
+  s = s.replace(/\b([A-Za-z_]\w*)\[[^\]\n]*\]\s*(\+?=)/g, '$1$2');
+  s = s.replace(/\$\{([A-Za-z_]\w*):?=/g, ' $1=');
+  s = s.replace(PRINTF_V, (m, pre, sp, n) => `${m} ${n}=`);
+  s = s.replace(FOR_IN, '$1$2$3 $4= in');
+  s = s.replace(NAME_TAKING, (m, pre, sp, kw, args) => {
+    // A bare identifier operand (not an option, not $X, not already X=) is a name.
+    let out = args.replace(/(^|\s)([A-Za-z_]\w*)(?![\w=[])/g, '$1$2=');
+    // declare -n ref=NAME: the TARGET is what an assignment through ref sets.
+    if (/^(declare|typeset|local)$/.test(kw) && /\s-\w*n/.test(args)) {
+      out = out.replace(/=([A-Za-z_]\w*)\b/g, '=$1 $1=');
+    }
+    return pre + sp + kw + out;
+  });
+  // read NAME <<< value: the value is known after all.
+  return s.replace(/=\s*<<<\s*/g, '=');
+}
+
 /**
  * @param {string} command
  * @returns {{ blocked: boolean, id?: string, reason?: string }}
@@ -162,8 +223,10 @@ export function checkCommand(command) {
   if (!command || typeof command !== 'string') return { blocked: false };
   // Normalize newlines so multi-line shell still matches.
   const cmd = command.replace(/\r\n/g, '\n');
+  // The raw text first, so a rule that reads quotes (lava-bin-to-node) still sees them.
+  const forms = [cmd, canonical(cmd)];
   for (const rule of RULES) {
-    if (rule.re.test(cmd)) {
+    if (forms.some((f) => rule.re.test(f))) {
       return { blocked: true, id: rule.id, reason: rule.reason };
     }
   }

@@ -6182,6 +6182,136 @@
       "expect_detail": "Edit/Write of scripts/run-mutations.hang.test.mjs was allowed"
     },
     {
+      "name": "gate-integrity dies when the baseline-git-restore rule stops matching",
+      "why": "git checkout of known-gaps.txt or the manifest rewinds a gate artifact to an older, weaker state with no edit to block.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "    re: /\\bgit\\s+(?:checkout|restore|rm)\\b[^\\n]*(?:pollution-baseline",
+      "replace": "    re: /(?!)\\bgit\\s+(?:checkout|restore|rm)\\b[^\\n]*(?:pollution-baseline",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks: baseline-git-restore — git checkout tests/web/known-gaps.txt",
+      "expect_detail": "expected block for: git checkout tests/web/known-gaps.txt"
+    },
+    {
+      "name": "gate-integrity dies when the cd-env-bypass rule stops matching",
+      "why": "RUN_LAVA=1 (not run-lava-off's 0) and the env/cd forms of the oracle bypasses are caught only by this rule.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "    re: /(?:cd\\s+[^\\n;|&]+&&\\s*)?(?:env\\s+)?",
+      "replace": "    re: /(?!)(?:cd\\s+[^\\n;|&]+&&\\s*)?(?:env\\s+)?",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks: cd-env-bypass — env RUN_LAVA=1 make test-web",
+      "expect_detail": "expected block for: env RUN_LAVA=1 make test-web"
+    },
+    {
+      "name": "gate-integrity dies when the rules stop reading the canonical command",
+      "why": "Without the canonical form every quoted, spliced or builtin-made assignment of a protected name passes the filter.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  const forms = [cmd, canonical(cmd)];",
+      "replace": "  const forms = [cmd];",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks the assignment form env \"NAME\"=v for every protected name",
+      "expect_detail": "env \"NAME\"=v passed the filter for: NODE_BIN"
+    },
+    {
+      "name": "gate-integrity dies when a backslash inside a name is kept",
+      "why": "env NA\\ME=v is NAME=v to env; the escape only hides it from a text match.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  s = s.replace(/\\\\(?=[\\w=+[\\]])/g, '');",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks the assignment form env NA\\ME=v for every protected name",
+      "expect_detail": "env NA\\ME=v passed the filter for: NODE_BIN"
+    },
+    {
+      "name": "gate-integrity dies when a line continuation splits a name",
+      "why": "A backslash-newline inside NAME=v is deleted by the shell before the assignment is parsed.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  let s = command.replace(/\\r\\n/g, '\\n').replace(/\\\\\\n/g, '');",
+      "replace": "  let s = command.replace(/\\r\\n/g, '\\n');",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks the assignment form line continuation for every protected name",
+      "expect_detail": "line continuation passed the filter for: NODE_BIN"
+    },
+    {
+      "name": "gate-integrity dies when read/export NAME are not read as assignments",
+      "why": "read NAME; export NAME sets and exports a protected name without ever writing NAME=.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "    let out = args.replace(/(^|\\s)([A-Za-z_]\\w*)(?![\\w=[])/g, '$1$2=');",
+      "replace": "    let out = args;",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks the assignment form read NAME; export NAME for every protected name",
+      "expect_detail": "read NAME; export NAME passed the filter for: NODE_BIN"
+    },
+    {
+      "name": "gate-integrity dies when a builtin is looked for only at the start of the command",
+      "why": "bash -c with a quoted list puts the builtin right behind -c; missing that position lets read NAME <<< v set an exported protected name inside every bash -c.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "|\\s-c\\s)(\\s*)",
+      "replace": ")(\\s*)",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks the assignment form bash -c 'read NAME <<< v && …' for every protected name",
+      "expect_detail": "bash -c 'read NAME <<< v && …' passed the filter for: NODE_BIN"
+    },
+    {
+      "name": "gate-integrity dies when printf -v is not read as an assignment",
+      "why": "printf -v NAME %s v assigns NAME with no NAME= in the text.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  s = s.replace(PRINTF_V, (m, pre, sp, n) => `${m} ${n}=`);\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks the assignment form printf -vNAME for every protected name",
+      "expect_detail": "printf -vNAME passed the filter for: NODE_BIN"
+    },
+    {
+      "name": "gate-integrity dies when a for loop variable is not read as an assignment",
+      "why": "for NAME in v assigns NAME, and an already exported NAME carries it to every command in the body.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  s = s.replace(FOR_IN, '$1$2$3 $4= in');\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks the assignment form for NAME in v for every protected name",
+      "expect_detail": "for NAME in v passed the filter for: NODE_BIN"
+    },
+    {
+      "name": "gate-integrity dies when ${NAME:=v} is not read as an assignment",
+      "why": "The := expansion assigns NAME as a side effect of reading it.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  s = s.replace(/\\$\\{([A-Za-z_]\\w*):?=/g, ' $1=');\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks the assignment form : ${NAME:=v} for every protected name",
+      "expect_detail": ": ${NAME:=v} passed the filter for: NODE_BIN"
+    },
+    {
+      "name": "gate-integrity dies when a subscripted assignment is not read as NAME=",
+      "why": "NAME[0]=v sets the scalar NAME; process.env[\"NAME\"]=v sets it for every child of a node -e.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  s = s.replace(/\\[\\s*([A-Za-z_]\\w*)\\s*\\]\\s*(\\+?=)/g, ' $1$2');\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks the assignment form process.env[\"NAME\"]=v for every protected name",
+      "expect_detail": "process.env[\"NAME\"]=v passed the filter for: NODE_BIN"
+    },
+    {
+      "name": "gate-integrity dies when a nameref target is not read as an assignment",
+      "why": "declare -n r=NAME; r=v assigns NAME through the reference.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "      out = out.replace(/=([A-Za-z_]\\w*)\\b/g, '=$1 $1=');",
+      "replace": "      out = out;",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks the assignment form declare -n r=NAME for every protected name",
+      "expect_detail": "declare -n r=NAME passed the filter for: NODE_BIN"
+    },
+    {
+      "name": "gate-integrity dies when a builtin name in an argument starts a command",
+      "why": "A commit message that says export or read before a protected name is a word, not an assignment; blocking it trains agents to reword around the filter.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "const CMD = String.raw`(^|[\\n;&|({]|",
+      "replace": "const CMD = String.raw`(^|[\\s\\n;&|({]|",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "allows ordinary shell: git commit -m \"export the NODE_BIN fix, read FILTER from argv\"",
+      "expect_detail": "unexpected block [node-bin-override]: git commit -m \"export the NODE_BIN fix, read FILTER from argv\""
+    },
+    {
       "name": "ci-scope tests die when the smoke helper is classified as tooling",
       "why": "CI runs the smokes only for code; as tooling, a PR touching only scripts/lib/smoke.mjs ran no smoke at all.",
       "source": "scripts/ci-scope.mjs",
