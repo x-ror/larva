@@ -5630,6 +5630,94 @@
       "gate": "node-test:scripts/run-dom-oracle.test.mjs",
       "test": "the harness page dumps a template context through its content",
       "expect_detail": "a template context dumped its empty child list"
+    },
+    {
+      "name": "--check dies when a derived case with no record passes",
+      "why": "chrome.jsonl is the corpus now; a case the .dat derives but nobody recorded is a case nothing judges.",
+      "source": "scripts/gen-html5lib-cases.mjs",
+      "find": "    if (!r) problems.push(`${name} has no recording in chrome.jsonl`);\n    else if",
+      "replace": "    if (!r) continue;\n    else if",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "drift: every derived case has a record with its input and context, and no other",
+      "expect_detail": "a derived case with no record was not reported"
+    },
+    {
+      "name": "--check dies when a record whose input differs from the .dat passes",
+      "why": "The corpus test parses the record's own input; a record whose input drifted from its .dat test is judged on bytes html5lib never wrote, and passes.",
+      "source": "scripts/gen-html5lib-cases.mjs",
+      "find": "    else if (!Buffer.from(r.input, 'utf8').equals(bytes))",
+      "replace": "    else if (false)",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "drift: every derived case has a record with its input and context, and no other",
+      "expect_detail": "a record whose input differs from the .dat was not reported"
+    },
+    {
+      "name": "--check dies when a record whose context differs from the .dat passes",
+      "why": "The context decides how the input parses; a record in the wrong context is a different question than the .dat test asks.",
+      "source": "scripts/gen-html5lib-cases.mjs",
+      "find": "    else if ((r.context ?? null) !== contexts.get(name))",
+      "replace": "    else if (false)",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "drift: every derived case has a record with its input and context, and no other",
+      "expect_detail": "a record whose context differs from the .dat was not reported"
+    },
+    {
+      "name": "--check dies when a record of no derived case passes",
+      "why": "A record no .dat test generates is judged as if it were the corpus; an extra case is not html5lib's.",
+      "source": "scripts/gen-html5lib-cases.mjs",
+      "find": "    if (!cases.has(name))\n      problems.push(`chrome.jsonl records",
+      "replace": "    if (false)\n      problems.push(`chrome.jsonl records",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "drift: every derived case has a record with its input and context, and no other",
+      "expect_detail": "a record of no derived case was not reported"
+    },
+    {
+      "name": "the corpus reader dies when a record with no input is accepted",
+      "why": "A record that does not say what Chrome was fed cannot be judged on it; read as one, the corpus test would parse an empty input.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "      typeof r.input !== 'string' ||\n",
+      "replace": "",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "a chrome.jsonl line that is not a recording is refused",
+      "expect_detail": "a record with no input was accepted"
+    },
+    {
+      "name": "the corpus writer dies when it writes chrome.jsonl in place",
+      "why": "A recorder killed or out of disk mid-write would leave half a recording, which the corpus test then judges as the corpus.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "    write(tmp, text);",
+      "replace": "    write(file, text);",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "a write cut short leaves the old file whole and no temporary behind",
+      "expect_detail": "a failed write left a partial recording"
+    },
+    {
+      "name": "the corpus writer dies when it stores an input JSON cannot carry unchanged",
+      "why": "An input that is not UTF-8 would be repaired on its way into a JSON string; the record would then hold bytes Chrome was never fed.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "  if (!Buffer.from(text, 'utf8').equals(Buffer.from(bytes))) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "an input a JSON string cannot carry unchanged is refused, and a NUL or CR is not",
+      "expect_detail": "invalid UTF-8 was recorded"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when the input it parses loses its CRs",
+      "why": "The judge must parse exactly what Chrome was fed; a CRLF input with its CRs dropped (as a line-splitting reader would) parses differently, and the test must see it. Closes the input hole: the old .dat mirror passed with split_lines.",
+      "source": "pkg/html/html5lib_corpus_test.odin",
+      "find": "\tdata := transmute([]byte)rec.input",
+      "replace": "\tdata := transmute([]byte)strings.concatenate(strings.split(rec.input, \"\\r\", context.temp_allocator), context.temp_allocator)",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-domjs-unsafe-002.tree: differs from Chrome"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when the input it parses stops at a NUL",
+      "why": "NUL handling is what the domjs-unsafe and plain-text-unsafe tests are about; an input cut at its first NUL (as a C-string handoff would) must fail them. Closes the input hole: the old .dat mirror passed truncated inputs for plain-text-unsafe-007..009.",
+      "source": "pkg/html/html5lib_corpus_test.odin",
+      "find": "\tdata := transmute([]byte)rec.input",
+      "replace": "\tdata := transmute([]byte)strings.truncate_to_byte(rec.input, 0)",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-domjs-unsafe-004.tree: differs from Chrome"
     }
   ]
 }

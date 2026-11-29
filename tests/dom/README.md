@@ -103,31 +103,38 @@ The html5lib-tests tree-construction inputs are vendored in [html5lib/](html5lib
 (MIT, see [NOTICE](../../NOTICE); commit 9329e64, the last before those tests moved
 to web-platform-tests). Each test is one case, `html5lib-<file>-<NNN>` or
 `html5lib-<file>-<NNN>.frag-<context>` (`NNN` is its place in its `.dat` file), but
-not a file: its input is derived from the `.dat` whenever it is needed, by
-[scripts/lib/html5lib-corpus.mjs](../../scripts/lib/html5lib-corpus.mjs) for the
-recorder and by a mirror of it in
-[pkg/html/html5lib_corpus_test.odin](../../pkg/html/html5lib_corpus_test.odin). Chrome
+not a file: [scripts/lib/html5lib-corpus.mjs](../../scripts/lib/html5lib-corpus.mjs),
+the only reader of the `.dat` files, derives its input for the recorder. Chrome
 records them like any other case — html5lib's own expected trees are **not** the
-expectation, only a cross-check — and its views of all 1784 are one line each in
+expectation, only a cross-check — and all 1784 are one line each in
 [html5lib/chrome.jsonl](html5lib/chrome.jsonl): a header line (Chrome build, date,
-runs), then `{name, tree, serialize}` sorted by name, a record carrying its own build
-or date only where it differs from the header.
+runs), then, sorted by name, `{name, [chrome, date, runs], [context], input, tree,
+serialize}` — what Chrome was fed (the input and, for a fragment, the context element
+in html5lib's notation, `td` or `svg desc`) beside what it printed, a record carrying
+its own build or date only where it differs from the header. `input` is a JSON string:
+the `.dat` files are UTF-8 (the reader refuses one that is not), so every input is the
+string's UTF-8 byte for byte, a NUL as `\u0000` and a CR as `\r`; the writer refuses
+an input for which that would not hold, rather than store it another way.
 
 `pkg/html`'s `html5lib_corpus_matches_chrome` (`make test-html-odin`) judges the
-corpus in-process: each input through the entry points `lava html` uses, both views
-byte for byte, under the known-gap rules below, failing unless the cases it derives,
-the records and the cases it judged are one set. The `lava html` process itself is
-the hand cases' to cover.
+corpus in-process: each record's own input, in its own context, through the entry
+points `lava html` uses, both views byte for byte, under the known-gap rules below,
+failing unless every record line was judged. It reads no `.dat`: what holds the
+records to the vendored inputs is `gen-html5lib-cases.mjs --check` and its node test
+(`make check-js`) — every case derived from the `.dat` has a record with its name,
+input and context, and no record has no case. The `lava html` process itself is the
+hand cases' to cover.
 
 ```sh
 make record-dom CASES=html5lib-                    # re-record all of them (~6 min, --jobs 16)
-node scripts/gen-html5lib-cases.mjs --check        # recorded names == derived names
+node scripts/gen-html5lib-cases.mjs --check        # records == the .dat: names, inputs, contexts
 node scripts/gen-html5lib-cases.mjs --cross-check  # Chrome's trees vs html5lib's
 node scripts/gen-html5lib-cases.mjs --update-known <case>   # re-pin a corpus gap
 ```
 
-The recorder rewrites `chrome.jsonl` in one canonical form, and a re-recording that
-reproduces a record's views with the same build keeps it, date and all: re-recording
+The recorder rewrites `chrome.jsonl` in one canonical form, whole or not at all (a
+temporary file renamed over it), and a re-recording that reproduces a record's input,
+context and views with the same build keeps it, date and all: re-recording
 the whole corpus with Chrome 158 leaves the file byte for byte as it was. Never edit
 it by hand. Left out, and printed by `gen-html5lib-cases.mjs`: the 8 `#script-on`
 tests (a DOMParser document has scripting off, so Chrome cannot record them here;

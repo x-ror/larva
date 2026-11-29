@@ -7,7 +7,8 @@
 // from passing as if it were the corpus.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crossCheck, driftProblems, sortAttributes } from './gen-html5lib-cases.mjs';
 import {
@@ -23,6 +24,8 @@ import {
   parsePins,
   readDats,
   readRecordings,
+  recordInput,
+  writeAtomic,
 } from './lib/html5lib-corpus.mjs';
 import { fragmentContext } from './lib/dom-oracle.mjs';
 import { caseFloor } from './lib/web-oracle.mjs';
@@ -116,28 +119,60 @@ test('an input the recorder cannot hand Chrome unchanged is left out with the re
   assert.match(skipped[0].reason, /BOM/);
 });
 
-test('drift: an unrecorded case and a recording of no case are each reported', () => {
+// The one thing that holds chrome.jsonl to the vendored .dat: the corpus test parses
+// each record's own input, so a record whose input or context drifted from its .dat
+// test would be judged on bytes html5lib never wrote, and pass.
+test('drift: every derived case has a record with its input and context, and no other', () => {
+  const P = CASE_PREFIX;
   const gen = new Map([
-    [`${CASE_PREFIX}x-001`, Buffer.from('<p>')],
-    [`${CASE_PREFIX}x-002`, Buffer.from('<b>')],
+    [`${P}x-001`, Buffer.from('<p>')],
+    [`${P}x-002`, Buffer.from('a\r\n\0b')],
+    [`${P}x-003.frag-td`, Buffer.from('<b>')],
+    [`${P}x-004.frag-td`, Buffer.from('<i>')],
   ]);
+  const contexts = new Map([
+    [`${P}x-001`, null],
+    [`${P}x-002`, null],
+    [`${P}x-003.frag-td`, 'td'],
+    [`${P}x-004.frag-td`, 'td'],
+  ]);
+  const rec = (name, input, context) =>
+    JSON.stringify({ name, ...(context ? { context } : {}), input, tree: '', serialize: '' });
   const recorded = readRecordings(
     [
       '{"chrome":"c","date":"d","runs":3}',
-      `{"name":"${CASE_PREFIX}x-002","tree":"","serialize":""}`,
-      `{"name":"${CASE_PREFIX}x-009","tree":"","serialize":""}`,
+      rec(`${P}x-002`, 'a\r\n\0b'),
+      rec(`${P}x-003.frag-td`, '<B>', 'td'),
+      rec(`${P}x-004.frag-td`, '<i>', 'tr'),
+      rec(`${P}x-009`, ''),
     ].join('\n') + '\n',
   );
-  assert.deepEqual(driftProblems(gen, recorded), [
-    `${CASE_PREFIX}x-001 has no recording in chrome.jsonl`,
-    `chrome.jsonl records ${CASE_PREFIX}x-009, which no vendored test generates`,
-  ]);
+  const problems = driftProblems(gen, recorded, contexts);
+  assert.ok(
+    problems.includes(`${P}x-001 has no recording in chrome.jsonl`),
+    'a derived case with no record was not reported',
+  );
+  assert.ok(
+    problems.includes(`chrome.jsonl records ${P}x-009, which no vendored test generates`),
+    'a record of no derived case was not reported',
+  );
+  assert.ok(
+    problems.includes(`${P}x-003.frag-td: chrome.jsonl's input is not the .dat's`),
+    'a record whose input differs from the .dat was not reported',
+  );
+  assert.ok(
+    problems.includes(`${P}x-004.frag-td: chrome.jsonl's context is not the .dat's`),
+    'a record whose context differs from the .dat was not reported',
+  );
+  // CR, LF and NUL round-trip through the record: x-002 is no problem.
+  assert.equal(problems.length, 4, problems.join('\n'));
   assert.throws(() => readRecordings('{"chrome":"c"}\n{"name":"x"}\n'), /chrome\.jsonl:2: not a/);
 });
 
 test('the recorded corpus is exactly what the vendored .dat files generate', () => {
-  const problems = driftProblems(generate().cases, readRecordings());
-  assert.deepEqual(problems, [], 'chrome.jsonl and the .dat files name different cases');
+  const { cases, contexts } = generate();
+  const problems = driftProblems(cases, readRecordings(), contexts);
+  assert.deepEqual(problems, [], 'chrome.jsonl and the .dat files disagree');
   // The exact set protects the recordings; this floor protects the inputs, without which
   // an emptied tests/dom/html5lib would generate, and so expect, nothing.
   const floor = caseFloor('tests/dom/html5lib');
@@ -194,6 +229,8 @@ const REC = (name, over = {}) => ({
   chrome: 'Chrome 1',
   date: '2026-01-01',
   runs: 3,
+  context: null,
+  input: `<${name}>`,
   tree: `| <${name}>\n`,
   serialize: `<${name}>\n`,
   ...over,
@@ -202,15 +239,19 @@ const corpusOf = (...recs) => new Map(recs.map((r) => [r.name, r]));
 
 test('chrome.jsonl is written header first, sorted, one key order, overrides only where they differ', () => {
   const text = formatCorpus(
-    corpusOf(REC('b'), REC('a'), REC('c', { chrome: 'Chrome 2', date: '2026-02-02' })),
+    corpusOf(
+      REC('b', { context: 'td' }),
+      REC('a'),
+      REC('c', { chrome: 'Chrome 2', date: '2026-02-02' }),
+    ),
   );
   assert.equal(
     text,
     [
       '{"chrome":"Chrome 1","date":"2026-01-01","runs":3}',
-      '{"name":"a","tree":"| <a>\\n","serialize":"<a>\\n"}',
-      '{"name":"b","tree":"| <b>\\n","serialize":"<b>\\n"}',
-      '{"name":"c","chrome":"Chrome 2","date":"2026-02-02","tree":"| <c>\\n","serialize":"<c>\\n"}',
+      '{"name":"a","input":"<a>","tree":"| <a>\\n","serialize":"<a>\\n"}',
+      '{"name":"b","context":"td","input":"<b>","tree":"| <b>\\n","serialize":"<b>\\n"}',
+      '{"name":"c","chrome":"Chrome 2","date":"2026-02-02","input":"<c>","tree":"| <c>\\n","serialize":"<c>\\n"}',
       '',
     ].join('\n'),
     'chrome.jsonl was not written in its one canonical form',
@@ -221,6 +262,7 @@ test('chrome.jsonl is written header first, sorted, one key order, overrides onl
     REC('c', { chrome: 'Chrome 2', date: '2026-02-02' }),
   );
   assert.deepEqual(parseCorpus(text).records.get('a'), REC('a'));
+  assert.deepEqual(parseCorpus(text).records.get('b'), REC('b', { context: 'td' }));
 });
 
 test('the header follows the build most recordings share', () => {
@@ -228,7 +270,7 @@ test('the header follows the build most recordings share', () => {
     corpusOf(REC('a'), REC('b', { chrome: 'Chrome 2' }), REC('c', { chrome: 'Chrome 2' })),
   );
   assert.match(text, /^{"chrome":"Chrome 2",/, 'the header is not the majority build');
-  assert.match(text, /{"name":"a","chrome":"Chrome 1","tree"/);
+  assert.match(text, /{"name":"a","chrome":"Chrome 1","input"/);
 });
 
 test('a reproduced recording keeps its record; a changed one replaces it', () => {
@@ -245,6 +287,13 @@ test('a reproduced recording keeps its record; a changed one replaces it', () =>
     'a changed recording did not replace its record',
   );
   assert.equal(parseCorpus(changed).records.get('b').date, '2026-01-01');
+  // Same views from another input is another recording, not a reproduced one.
+  const refed = mergeRecordings(before, corpusOf(REC('a', { date: '2026-09-09', input: '<A>' })));
+  assert.equal(
+    parseCorpus(refed).records.get('a').input,
+    '<A>',
+    'a recording of another input was kept as the old one',
+  );
 });
 
 test('a chrome.jsonl line that is not a recording is refused', () => {
@@ -254,9 +303,48 @@ test('a chrome.jsonl line that is not a recording is refused', () => {
     /chrome\.jsonl:2: not a/,
   );
   assert.throws(
-    () => parseCorpus('{"chrome":"c"}\n' + '{"name":"a","tree":"","serialize":""}\n'.repeat(2)),
+    () =>
+      parseCorpus(
+        '{"chrome":"c"}\n' + '{"name":"a","input":"","tree":"","serialize":""}\n'.repeat(2),
+      ),
     /a recorded twice/,
   );
+  // A record that does not say what Chrome was fed cannot be judged on it.
+  assert.throws(
+    () => parseCorpus('{"chrome":"c"}\n{"name":"a","tree":"","serialize":""}\n'),
+    /chrome\.jsonl:2: not a/,
+    'a record with no input was accepted',
+  );
+});
+
+test('an input a JSON string cannot carry unchanged is refused, and a NUL or CR is not', () => {
+  assert.equal(recordInput(Buffer.from('a\r\n\0b')), 'a\r\n\0b');
+  assert.throws(
+    () => recordInput(Buffer.from([0x61, 0xff])),
+    /not UTF-8/,
+    'invalid UTF-8 was recorded',
+  );
+});
+
+// A recorder killed or out of disk mid-write must leave the last good recording.
+test('a write cut short leaves the old file whole and no temporary behind', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'larva-corpus-write-'));
+  try {
+    const file = join(dir, 'chrome.jsonl');
+    writeFileSync(file, 'old\n');
+    assert.throws(() =>
+      writeAtomic(file, 'new\n', (path, text) => {
+        writeFileSync(path, text.slice(0, 2));
+        throw new Error('ENOSPC');
+      }),
+    );
+    assert.equal(readFileSync(file, 'utf8'), 'old\n', 'a failed write left a partial recording');
+    assert.deepEqual(readdirSync(dir), ['chrome.jsonl'], 'a failed write left its temporary file');
+    writeAtomic(file, 'new\n');
+    assert.equal(readFileSync(file, 'utf8'), 'new\n');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('lava-pins.jsonl round-trips, sorted by unit', () => {

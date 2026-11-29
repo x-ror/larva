@@ -5,11 +5,12 @@
 // (scripts/lib/web-oracle.mjs formatExpected).
 //
 // An html5lib corpus case (`html5lib-*`) has no file: its input is derived from the
-// vendored .dat (scripts/lib/html5lib-corpus.mjs generate), and its views go into
-// tests/dom/html5lib/chrome.jsonl, which is rewritten once at the end
-// (mergeRecordings): sorted, one key order, header first. A re-recording whose views
-// and Chrome build equal the stored ones keeps its record, date included, so
-// re-recording an unchanged corpus leaves the file byte for byte as it was.
+// vendored .dat (scripts/lib/html5lib-corpus.mjs generate), and its record — that input,
+// its fragment context and Chrome's two views — goes into tests/dom/html5lib/chrome.jsonl,
+// which is rewritten once at the end, atomically (mergeRecordings, writeAtomic): sorted,
+// one key order, header first. A re-recording whose input, context, views and Chrome
+// build equal the stored ones keeps its record, date included, so re-recording an
+// unchanged corpus leaves the file byte for byte as it was.
 //
 //   node scripts/record-dom.mjs                      # every case
 //   node scripts/record-dom.mjs void-elements ...    # only these
@@ -56,7 +57,14 @@ import {
   scriptedPage,
   splitViews,
 } from './lib/dom-oracle.mjs';
-import { CASE_PREFIX, CORPUS_JSONL, generate, mergeRecordings } from './lib/html5lib-corpus.mjs';
+import {
+  CASE_PREFIX,
+  CORPUS_JSONL,
+  generate,
+  mergeRecordings,
+  recordInput,
+  writeAtomic,
+} from './lib/html5lib-corpus.mjs';
 import {
   chromeVersion as readChromeVersion,
   formatExpected,
@@ -157,7 +165,18 @@ const recordOne = async (name) => {
   }
   if (corpus.has(name)) {
     const views = splitViews(res.output);
-    fresh.set(name, { name, chrome: chromeVersion, date, runs, ...views });
+    // What Chrome was fed goes into the record beside what it printed: the corpus test
+    // parses exactly these bytes in exactly this context.
+    const context = fragmentContext(name);
+    fresh.set(name, {
+      name,
+      chrome: chromeVersion,
+      date,
+      runs,
+      context,
+      input: recordInput(input),
+      ...views,
+    });
     console.log(`recorded ${name} (${res.output.split('\n').length - 1} lines)`);
     return;
   }
@@ -181,7 +200,7 @@ try {
   await server.close();
 }
 if (fresh.size > 0) {
-  writeFileSync(CORPUS_JSONL, mergeRecordings(readFileSync(CORPUS_JSONL, 'utf8'), fresh));
+  writeAtomic(CORPUS_JSONL, mergeRecordings(readFileSync(CORPUS_JSONL, 'utf8'), fresh));
   console.log(`chrome.jsonl: ${fresh.size} corpus case(s) recorded into it`);
 }
 console.log(`${chromeVersion}: ${selected.length - failed} recorded, ${failed} failed`);

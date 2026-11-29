@@ -3,21 +3,26 @@
 // cases are derived from the vendored html5lib-tests .dat inputs, and how Chrome's
 // recordings and Lava's pinned gaps are kept, one JSON line per case or view.
 //
-// The derivation is mirrored, not shared, by pkg/html/html5lib_corpus_test.odin, which
-// judges the corpus in-process (an Odin test cannot import this file). The two are kept
-// in step by the names: that test fails unless the cases it derives, the records in
-// chrome.jsonl and the cases it judged are the same set, and this side's
-// scripts/gen-html5lib-cases.test.mjs fails unless the names derived here equal the
-// recorded ones. A change to the derivation is made on both sides in one change.
+// This is the only reader of the .dat files. A recording carries what Chrome was fed —
+// the input and, for a fragment, the context element — beside what Chrome printed, so
+// pkg/html/html5lib_corpus_test.odin parses exactly those bytes and never derives a
+// case itself. scripts/gen-html5lib-cases.test.mjs holds chrome.jsonl to the .dat:
+// every case generate() derives has a record with its name, input and context, and no
+// record has no case.
 //
-// chrome.jsonl: a header line {chrome, date, runs}, then {name, tree, serialize} per
-// case, sorted by name. A record whose Chrome build, date or run count differs from the
-// header carries its own, between `name` and `tree`. lava-pins.jsonl: {name, view, exit,
-// stdout} per pinned view, sorted by `<name>.<view>`. Both are rewritten only by the
-// functions below, so key order and line order are the same whoever wrote them.
+// chrome.jsonl: a header line {chrome, date, runs}, then one record per case, sorted by
+// name: {name, [chrome, date, runs], [context], input, tree, serialize}. A record carries
+// chrome/date/runs only where they differ from the header, and `context` (html5lib's
+// notation, `td` or `svg desc`) only for a fragment. `input` is the input as a JSON
+// string, which holds every input the corpus has losslessly: the .dat files are UTF-8
+// and inputProblem refuses anything else, so the bytes are the string's UTF-8 (a NUL is
+// \u0000, a CR \r); recordInput refuses an input for which that would not hold.
+// lava-pins.jsonl: {name, view, exit, stdout} per pinned view, sorted by
+// `<name>.<view>`. Both are rewritten only by the functions below (writeAtomic), so key
+// order and line order are the same whoever wrote them.
 
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { GENERATED_PREFIX, VIEWS, inputProblem } from './dom-oracle.mjs';
 import { ROOT } from './web-oracle.mjs';
 
@@ -29,6 +34,8 @@ export const CASE_PREFIX = GENERATED_PREFIX;
 
 // What a recording carries besides its views; a record overrides the header with any.
 const META = ['chrome', 'date', 'runs'];
+// What Chrome was fed, in the record's key order: the context only for a fragment.
+const FED = ['context', 'input'];
 
 // The section lines of a test (tree-construction/README.md); anything else is content.
 const SECTIONS = new Set([
@@ -110,22 +117,34 @@ export function caseName(file, index, fragment) {
   return fragment === null ? base : `${base}.frag-${fragment.replace(' ', '-')}`;
 }
 
-/** The vendored .dat files, name → text, in name order. */
+/**
+ * The vendored .dat files, name → text, in name order. Throws on a file that is not
+ * UTF-8: read as a string it would be repaired silently, and every input derived from
+ * it would differ from the file's bytes.
+ */
 export function readDats(dir = DAT_DIR) {
+  const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   return new Map(
     readdirSync(dir)
       .filter((f) => f.endsWith('.dat'))
       .sort()
-      .map((f) => [f, readFileSync(join(dir, f), 'utf8')]),
+      .map((f) => {
+        try {
+          return [f, strict.decode(readFileSync(join(dir, f)))];
+        } catch {
+          throw new Error(`${f} is not UTF-8`);
+        }
+      }),
   );
 }
 
 /**
- * Every case the .dat files make, name → input bytes, and every test left out with
- * its reason.
+ * Every case the .dat files make, name → input bytes, its fragment context (name →
+ * html5lib's notation, null for a document), and every test left out with its reason.
  */
 export function generate(dats = readDats()) {
   const cases = new Map();
+  const contexts = new Map();
   const skipped = [];
   const tests = [];
   for (const [file, text] of dats) {
@@ -144,9 +163,10 @@ export function generate(dats = readDats()) {
       }
       if (cases.has(name)) throw new Error(`${file}: two tests name ${name}`);
       cases.set(name, bytes);
+      contexts.set(name, t.fragment);
     });
   }
-  return { cases, skipped, tests };
+  return { cases, contexts, skipped, tests };
 }
 
 // A JSONL text's lines; its final newline ends the last one.
@@ -170,11 +190,20 @@ export function parseCorpus(text) {
   const records = new Map();
   rest.forEach((line, i) => {
     const r = JSON.parse(line);
-    if (typeof r.name !== 'string' || VIEWS.some((v) => typeof r[v] !== 'string')) {
-      throw new Error(`chrome.jsonl:${i + 2}: not a {name, tree, serialize} recording`);
+    if (
+      typeof r.name !== 'string' ||
+      typeof r.input !== 'string' ||
+      (r.context !== undefined && typeof r.context !== 'string') ||
+      VIEWS.some((v) => typeof r[v] !== 'string')
+    ) {
+      throw new Error(`chrome.jsonl:${i + 2}: not a {name, input, tree, serialize} recording`);
     }
     if (records.has(r.name)) throw new Error(`chrome.jsonl:${i + 2}: ${r.name} recorded twice`);
-    records.set(r.name, { ...Object.fromEntries(META.map((k) => [k, header[k]])), ...r });
+    records.set(r.name, {
+      ...Object.fromEntries(META.map((k) => [k, header[k]])),
+      context: null,
+      ...r,
+    });
   });
   return { header, records };
 }
@@ -205,6 +234,8 @@ export function formatCorpus(records) {
     const r = records.get(name);
     const line = { name };
     for (const k of META) if (r[k] !== header[k]) line[k] = r[k];
+    if (r.context !== null && r.context !== undefined) line.context = r.context;
+    line.input = r.input;
     for (const v of VIEWS) line[v] = r[v];
     lines.push(JSON.stringify(line));
   }
@@ -213,15 +244,18 @@ export function formatCorpus(records) {
 
 /**
  * chrome.jsonl's text with `fresh` (name → full record) recorded into it. A fresh
- * recording whose views and Chrome build equal the stored ones confirms that record
- * and keeps it, date and all: the date says when those bytes were recorded with that
+ * recording whose input, context, views and Chrome build equal the stored ones confirms
+ * that record and keeps it, date and all: the date says when those bytes were recorded with that
  * build, and a reproduced recording changes nothing. Any other is replaced whole.
  */
 export function mergeRecordings(text, fresh) {
   const { records } = parseCorpus(text);
   for (const [name, r] of fresh) {
     const old = records.get(name);
-    const same = old && old.chrome === r.chrome && VIEWS.every((v) => old[v] === r[v]);
+    const same =
+      old &&
+      old.chrome === r.chrome &&
+      [...FED, ...VIEWS].every((k) => (old[k] ?? null) === (r[k] ?? null));
     if (!same) records.set(name, r);
   }
   return formatCorpus(records);
@@ -249,4 +283,32 @@ export function formatPins(pins) {
       return JSON.stringify({ name: p.name, view: p.view, exit: p.exit, stdout: p.stdout }) + '\n';
     })
     .join('');
+}
+
+/**
+ * An input's bytes as the record's `input` string. Throws when the bytes are not the
+ * string's UTF-8 — a lone surrogate or an invalid sequence would be replaced on the way
+ * into JSON, and the record would no longer hold what Chrome was fed.
+ */
+export function recordInput(bytes) {
+  const text = Buffer.from(bytes).toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(Buffer.from(bytes))) {
+    throw new Error('the input is not UTF-8 a JSON string can carry unchanged');
+  }
+  return text;
+}
+
+/**
+ * Replaces `file` with `text` whole or not at all: written to a temporary file beside it,
+ * then renamed over it, so a write cut short (a full disk, a killed recorder) leaves the
+ * old recording, never half a new one. `write` is the write step, for the test.
+ */
+export function writeAtomic(file, text, write = writeFileSync) {
+  const tmp = join(dirname(file), `.${basename(file)}.${process.pid}.tmp`);
+  try {
+    write(tmp, text);
+    renameSync(tmp, file);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }

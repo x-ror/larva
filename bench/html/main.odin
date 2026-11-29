@@ -10,12 +10,10 @@
 //           attribute values that need escaping — the page the earlier serializer
 //           measurements in pkg/html were taken on.
 //   corpus  every document (not fragment) case of the DOM oracle: the hand cases in
-//           tests/dom/cases and the html5lib corpus's, read out of the vendored
-//           tests/dom/html5lib/*.dat (the corpus has no case files since its move to
-//           chrome.jsonl), each parsed once and serialized whole; time summed over
-//           the cases. The set is the one the case files held — 1709 documents, the
-//           .dat inputs being byte for byte the old files — but read in .dat order,
-//           not file-name order.
+//           tests/dom/cases and the html5lib corpus's, whose inputs are the records of
+//           tests/dom/html5lib/chrome.jsonl (the corpus has no case files since its move
+//           there), each parsed once and serialized whole; time summed over the cases.
+//           The set is the one the case files held: 1709 documents, 228092 bytes.
 //
 // Within a launch the two arms alternate round by round (lexbor, odin, lexbor, …), so
 // drift hits both alike; each arm reports the median of its rounds. run.sh takes the
@@ -29,6 +27,7 @@ package bench_html
 
 import "base:runtime"
 import "core:c"
+import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:slice"
@@ -200,95 +199,41 @@ corpus_input :: proc() -> Input {
 		append(&in_.docs, parse(data))
 	}
 
-	dat_dir := "tests/dom/html5lib"
-	dats, derr := os.read_all_directory_by_path(dat_dir, context.allocator)
+	// The corpus's document cases: the records of chrome.jsonl with no fragment context,
+	// each holding the input Chrome was fed.
+	corpus_file := "tests/dom/html5lib/chrome.jsonl"
+	jsonl, jerr := os.read_entire_file(corpus_file, context.allocator)
 
-	if derr != nil {
-		fmt.eprintfln("bench_html: cannot read %s: %v", dat_dir, derr)
+	if jerr != nil {
+		fmt.eprintfln("bench_html: cannot read %s: %v", corpus_file, jerr)
 		os.exit(1)
 	}
 
-	dat_names: [dynamic]string
-
-	for e in dats {
-		if strings.has_suffix(e.name, ".dat") {
-			append(&dat_names, e.fullpath)
-		}
+	Record :: struct {
+		ctx:   string `json:"context"`,
+		input: string,
 	}
 
-	slice.sort(dat_names[:])
+	for line, i in strings.split(strings.trim_suffix(string(jsonl), "\n"), "\n") {
+		// The header line names the Chrome build; every other line is one case.
+		if i == 0 {
+			continue
+		}
 
-	for path in dat_names {
-		text, rerr := os.read_entire_file(path, context.allocator)
+		rec: Record
 
-		if rerr != nil {
-			fmt.eprintfln("bench_html: cannot read %s: %v", path, rerr)
+		if err := json.unmarshal_string(line, &rec, .JSON); err != nil {
+			fmt.eprintfln("bench_html: %s:%d is not a record: %v", corpus_file, i + 1, err)
 			os.exit(1)
 		}
 
-		for doc in dat_documents(string(text)) {
-			in_.bytes += len(doc)
-			append(&in_.docs, parse(transmute([]byte)doc))
+		if rec.ctx == "" {
+			in_.bytes += len(rec.input)
+			append(&in_.docs, parse(transmute([]byte)rec.input))
 		}
 	}
 
 	return in_
-}
-
-// The document inputs of one html5lib .dat file: each test's #data, except a fragment
-// test's (#document-fragment), a scripting-on test's and one starting with a BOM — the
-// document cases the corpus has (scripts/lib/html5lib-corpus.mjs generate, which
-// pkg/html's corpus test mirrors exactly; this is a bench's reading, not the oracle's).
-// A test starts at a #data line at the top or after a blank line; only #errors ends
-// its data.
-dat_documents :: proc(text: string) -> []string {
-	docs: [dynamic]string
-	lines := strings.split(text, "\n")
-	data: [dynamic]string
-	in_data, skip, open := false, false, false
-
-	flush :: proc(docs: ^[dynamic]string, data: []string, skip: bool) {
-		doc := strings.join(data, "\n")
-
-		if skip || strings.has_prefix(doc, "\xef\xbb\xbf") {
-			delete(doc)
-			return
-		}
-
-		append(docs, doc)
-	}
-
-	for line, i in lines {
-		if line == "#data" && (i == 0 || lines[i - 1] == "") {
-			if open {
-				flush(&docs, data[:], skip)
-			}
-
-			clear(&data)
-			in_data, skip, open = true, false, true
-			continue
-		}
-
-		if in_data {
-			if line == "#errors" {
-				in_data = false
-			} else {
-				append(&data, line)
-			}
-
-			continue
-		}
-
-		if line == "#document-fragment" || line == "#script-on" {
-			skip = true
-		}
-	}
-
-	if open {
-		flush(&docs, data[:], skip)
-	}
-
-	return docs[:]
 }
 
 parse :: proc(data: []byte) -> html.Parser {

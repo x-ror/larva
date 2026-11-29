@@ -3,17 +3,17 @@
 // from the vendored html5lib-tests tree-construction inputs in tests/dom/html5lib/.
 //
 //   node scripts/gen-html5lib-cases.mjs                 # list the cases and what is left out
-//   node scripts/gen-html5lib-cases.mjs --check         # fail when chrome.jsonl and the .dat drift
+//   node scripts/gen-html5lib-cases.mjs --check         # chrome.jsonl's names, inputs, contexts vs the .dat
 //   node scripts/gen-html5lib-cases.mjs --cross-check   # Chrome's trees vs html5lib's own
 //
 // Each test becomes one case, `html5lib-<file>-<NNN>` — its #data, byte for byte, is the
 // input — or `html5lib-<file>-<NNN>.frag-<context>` when it has a #document-fragment
 // context (`svg desc` names as `frag-svg-desc`). NNN is the test's 1-based place in its
-// file, so a left-out test does not renumber the rest. Nothing is written as a file: the
-// inputs are derived from the .dat at run time, Chrome's views of them are one line each
-// in tests/dom/html5lib/chrome.jsonl, and pkg/html's html5lib_corpus_matches_chrome
-// judges them in-process, deriving the same cases through its own mirror of this
-// derivation. html5lib's expected trees are NOT the expectation (CLAUDE.md §6;
+// file, so a left-out test does not renumber the rest. Nothing is written as a file:
+// each case is one line of tests/dom/html5lib/chrome.jsonl holding the input Chrome was
+// fed, its fragment context and Chrome's two views, and pkg/html's
+// html5lib_corpus_matches_chrome judges those records in-process without reading a .dat.
+// --check is what holds the records to the .dat. html5lib's expected trees are NOT the expectation (CLAUDE.md §6;
 // docs/LARVA.md decision 1). They serve only --cross-check, which reports where Chrome
 // and html5lib disagree, for whoever reads a failing case.
 //
@@ -46,18 +46,26 @@ import {
   generate,
   parsePins,
   readRecordings,
+  writeAtomic,
 } from './lib/html5lib-corpus.mjs';
 import { ROOT, parseKnown } from './lib/web-oracle.mjs';
 
 /**
- * How the recorded case names differ from the generated ones: a case nobody recorded,
- * and a recording no vendored test generates. The names are the whole contract between
- * the two sides; the inputs are re-derived on each side from the same .dat bytes.
+ * How chrome.jsonl differs from what the vendored .dat files generate (`cases` and
+ * `contexts` are generate()'s): a case nobody recorded, a recording no vendored test
+ * generates, and a record whose input or fragment context is not its test's. The corpus
+ * test parses each record's own input in its own context, so this check is the only
+ * thing that ties what it judges to the .dat.
  */
-export function driftProblems(cases, recorded) {
+export function driftProblems(cases, recorded, contexts) {
   const problems = [];
-  for (const name of cases.keys()) {
-    if (!recorded.has(name)) problems.push(`${name} has no recording in chrome.jsonl`);
+  for (const [name, bytes] of cases) {
+    const r = recorded.get(name);
+    if (!r) problems.push(`${name} has no recording in chrome.jsonl`);
+    else if (!Buffer.from(r.input, 'utf8').equals(bytes))
+      problems.push(`${name}: chrome.jsonl's input is not the .dat's`);
+    else if ((r.context ?? null) !== contexts.get(name))
+      problems.push(`${name}: chrome.jsonl's context is not the .dat's`);
   }
   for (const name of [...recorded.keys()].sort()) {
     if (!cases.has(name))
@@ -122,9 +130,9 @@ export function crossCheck(tests, recorded) {
 }
 
 function main(args) {
-  const { cases, skipped, tests } = generate();
+  const { cases, contexts, skipped, tests } = generate();
   if (args[0] === '--check') {
-    const problems = driftProblems(cases, readRecordings());
+    const problems = driftProblems(cases, readRecordings(), contexts);
     for (const p of problems) console.error(`drift: ${p}`);
     console.log(`html5lib: ${cases.size} cases, ${problems.length} drifted`);
     return problems.length ? 1 : 0;
@@ -192,7 +200,7 @@ function updateKnown(names, cases) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  writeFileSync(PINS_JSONL, formatPins(pins));
+  writeAtomic(PINS_JSONL, formatPins(pins));
   return 0;
 }
 
