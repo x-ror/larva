@@ -7,7 +7,7 @@
 //
 // Policy: block env/flag bypasses that make oracle or ratchet gates green without
 // a real fix. Path-based denies alone miss NODE_BIN=./bin/lava, RUN_LAVA=0, etc.
-// See docs/agent-system/ARCHITECTURE.md §Gate integrity.
+// See CLAUDE.md §8 (Gate integrity).
 
 import { readFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
