@@ -717,7 +717,7 @@
       "replace": "const MACHINERY = [];",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed runs everything when the build machinery changed",
-      "expect_detail": "--changed runs everything when the build machinery changed"
+      "expect_detail": "a build-script change must select every entry"
     },
     {
       "name": "the runner's own tests die when --changed ignores untracked files",
@@ -932,8 +932,8 @@
       "name": "the runner's own tests die when a web: mutant is not built before its gate",
       "why": "The oracle runner only runs bin/lava; without the per-entry build it judges the baseline binary and every web:/dom: entry reads SURVIVED.",
       "source": "scripts/run-mutations.mjs",
-      "find": "      if (buildsBinary(m)) build();",
-      "replace": "      if (m.rebuild === true) build();",
+      "find": "      const built = buildsBinary(m) ? buildMutant() : null;",
+      "replace": "      const built = null;",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a web: gate runs the web oracle on its one case, against the mutant build",
       "expect_detail": "the gate must judge the mutant build"
@@ -1007,6 +1007,96 @@
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--report writes one TSV row per entry with its verdict and seconds",
       "expect_detail": "one row per entry"
+    },
+    {
+      "name": "the runner's own tests die when a SURVIVED entry loses its --report row",
+      "why": "A run whose survivors leave no row reads, in the TSV a baseline is compared on, as entries that never ran rather than as entries that failed.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "        reportRow(m, 'SURVIVED', ms, r.detail);\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a mutation the gate does not notice is reported SURVIVED, exit 1",
+      "expect_detail": "the report must record SURVIVED"
+    },
+    {
+      "name": "the runner's own tests die when a WRONG REASON entry loses its --report row",
+      "why": "A WRONG REASON verdict missing from the TSV hides a mutation that is not pinning what it names.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "        reportRow(m, 'WRONG REASON', ms, r.detail);\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "red for an UNRECORDED reason is WRONG REASON, not a kill",
+      "expect_detail": "the report must record WRONG REASON"
+    },
+    {
+      "name": "the runner's own tests die when --changed stops reading a web: case's own files",
+      "why": "An edit to a case or its recording can change that entry's verdict; unselected, CHANGED=1 passes a PR that weakened the case its mutation relies on.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      `tests/web/cases/${name}.js`,\n      `tests/web/cases/${name}.expected`,\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed keeps a web: entry when its own case changed, and no other",
+      "expect_detail": "a web: entry must be selected when its case changed"
+    },
+    {
+      "name": "the runner's own tests die when --changed stops reading a dom: case's per-view pins",
+      "why": "A dom known gap is pinned per view (<case>.<view>.lava); a re-pinned view changes that entry's verdict.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    ...DOM_VIEWS.map((v) => `tests/dom/known/${name}.${v}.lava`),\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed keeps a dom: entry when its view pin changed, matching the case exactly",
+      "expect_detail": "a dom: entry must be selected when its view pin changed"
+    },
+    {
+      "name": "the runner's own tests die when --changed matches an oracle case's files by prefix",
+      "why": "dom case names carry dots, so a prefix match hands x.page's pin to a case named x and selects entries the diff cannot affect.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      return oracleCaseFiles(kind, rest.join(':')).some((p) => changed.has(p));",
+      "replace": "      return [...changed].some((p) => p.startsWith(`tests/${kind}/known/${rest.join(':')}.`) || oracleCaseFiles(kind, rest.join(':')).includes(p));",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed keeps a dom: entry when its view pin changed, matching the case exactly",
+      "expect_detail": "a case whose name is a prefix must not be selected"
+    },
+    {
+      "name": "the runner's own tests die when --changed stops widening to a suite whose runner, libs or known-gaps changed",
+      "why": "The runner, its libs and known-gaps.txt decide every case's verdict in the suite; unselected, a PR weakening them reruns none of the entries that rely on them.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      if (suiteChanged[kind]) return true;\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed keeps every entry of a suite whose runner, libs or known-gaps changed",
+      "expect_detail": "must select exactly its suite's entries"
+    },
+    {
+      "name": "the runner's own tests die when --changed forgets that the dom runner imports web-oracle.mjs",
+      "why": "judge and parseKnown live in web-oracle.mjs, so an edit there changes dom verdicts too.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    'scripts/lib/dom-oracle.mjs',\n    'scripts/lib/web-oracle.mjs',\n",
+      "replace": "    'scripts/lib/dom-oracle.mjs',\n",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed keeps every entry of a suite whose runner, libs or known-gaps changed",
+      "expect_detail": "must select exactly its suite's entries"
+    },
+    {
+      "name": "the runner's own tests die when a web: mutant that does not build aborts the run",
+      "why": "A thrown build failure ends the run with no verdict, no report row and every later entry unrun.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      const built = buildsBinary(m) ? buildMutant() : null;",
+      "replace": "      const built = buildsBinary(m) ? (build(), null) : null;",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a web: mutant that does not build is scored, and the run goes on",
+      "expect_detail": "a build failure must not abort the run"
+    },
+    {
+      "name": "the runner's own tests die when an oracle gate passes an inherited LAVA_BIN on",
+      "why": "build() writes <root>/bin/lava; an inherited LAVA_BIN has the oracle judge a binary no mutant was built into, so every web:/dom: entry reads SURVIVED.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "LAVA_BIN: join(ROOT, 'bin', 'lava') }",
+      "replace": "LAVA_BIN: process.env.LAVA_BIN ?? join(ROOT, 'bin', 'lava') }",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a web: gate judges the tree’s bin/lava, never an inherited LAVA_BIN",
+      "expect_detail": "the oracle must judge the tree’s bin/lava, not an inherited LAVA_BIN"
     },
     {
       "name": "test-bench-pages-smoke dies when a failed page no longer fails the pages bench",
@@ -3705,6 +3795,26 @@
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "a long failing run reaches a pipe whole: every FAIL line and the summary",
       "expect_detail": "did not match the regular expression /^FAIL t-"
+    },
+    {
+      "name": "the web oracle's pipe test dies when the runner prints before its cases ran",
+      "why": "The stalled reader assumes the report is the first output; a progress line starts the stall early, it expires while cases still run, and the pipe test silently returns to a coin toss (#177).",
+      "source": "scripts/run-web-oracle.mjs",
+      "find": "const results = [];",
+      "replace": "const results = [];\nconsole.log('progress: running cases');",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "a long failing run reaches a pipe whole: every FAIL line and the summary",
+      "expect_detail": "the stalled-reader premise broke"
+    },
+    {
+      "name": "the DOM oracle's pipe test dies when the runner prints before its cases ran",
+      "why": "The stalled reader assumes the report is the first output; a progress line starts the stall early, it expires while cases still run, and the pipe test silently returns to a coin toss (#177).",
+      "source": "scripts/run-dom-oracle.mjs",
+      "find": "const perCase = new Array(order.length);",
+      "replace": "const perCase = new Array(order.length);\nconsole.log('progress: running cases');",
+      "gate": "node-test:scripts/run-dom-oracle.test.mjs",
+      "test": "a long failing run reaches a pipe whole: every FAIL line and the summary",
+      "expect_detail": "the stalled-reader premise broke"
     },
     {
       "name": "shape-domexception dies when DOMException.prototype keeps constructor first",

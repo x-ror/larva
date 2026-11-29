@@ -5,7 +5,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
@@ -351,18 +359,28 @@ test('a clean throwaway suite at the floor passes', () => {
 // through spawnSync this test was a coin toss (#177).
 test('a long failing run reaches a pipe whole: every FAIL line and the summary', async () => {
   // Each run prints 4 KiB of stderr, which lands in its failure's detail.
-  const noisy = "#!/bin/sh\nhead -c 4096 /dev/zero | tr '\\0' x >&2\nprintf 'y\\n'\n";
+  // Each run also appends a byte to PIPE_TEST_RUNS, so the test can see how many runs
+  // had finished when the report's first byte arrived.
+  const noisy =
+    "#!/bin/sh\nprintf x >> \"$PIPE_TEST_RUNS\"\nhead -c 4096 /dev/zero | tr '\\0' x >&2\nprintf 'y\\n'\n";
   const { dir, env } = makeSuite(FLOOR, null, noisy);
+  const runs = join(dir, 'runs');
   let r;
   try {
     r = await runStalled([join(ROOT, 'scripts/run-web-oracle.mjs')], {
       cwd: ROOT,
-      env,
+      env: { ...env, PIPE_TEST_RUNS: runs },
       stallMs: 500,
+      atFirstChunk: () => (existsSync(runs) ? readFileSync(runs).length : 0),
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  assert.equal(
+    r.atFirstChunk,
+    FLOOR,
+    `the stalled-reader premise broke: the runner printed before all ${FLOOR} lava runs finished, so the stall no longer guarantees a queue`,
+  );
   assert.equal(r.status, 1, r.stderr);
   for (let i = 0; i < FLOOR; i++) {
     assert.match(r.stdout, new RegExp(`^FAIL t-${i}$`, 'm'));
