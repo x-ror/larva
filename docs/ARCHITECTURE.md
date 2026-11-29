@@ -520,16 +520,11 @@ are gone. This closes the consistency issue.
 ### 4.4 Error handling
 
 `pkg/runtime/errors.odin` is the single source of truth for native error
-construction. `make_native_error(ctx, ctor_name, message, code)` builds a **real**
-instance of the named JS error constructor (so `err instanceof TypeError` holds, as
-in Node — not just `err.name`), attaches Node's `err.code`, and falls back to a
-base Error with an overridden name only when the constructor is unreachable.
-`make_js_error` / `make_js_named_error` and the typed `ERR_*` helpers
-(`err_out_of_range`, `err_invalid_arg_type`, …) all route through it; the ad-hoc
-"base Error + manual `name`/`code` patch" sites (process.exit, sqlite, module
-resolution) were migrated. The JS layer builds its coded errors through
-`js/internal/errors.js` (§3.3); growing the `ERR_*` helper list lets native sites adopt
-the same codes as they need them.
+construction. `make_native_error(ctx, kind, message)` builds a **real** instance of the
+page's own constructor (`Error_Kind`, captured before page code), so
+`err instanceof TypeError` holds, and falls back to a base Error with an overridden
+name only in a context with no `Runtime_State`. `make_js_error` routes through it. The
+JS layer builds its errors through `internal/web_errors`.
 
 ### 4.5 Primordials in the JS layer
 

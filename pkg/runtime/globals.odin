@@ -29,39 +29,17 @@ Runtime_State :: struct {
 	// context. Without an explicit allocator those two contexts can differ (e.g. an
 	// embedder/test using a custom or tracking allocator), causing a bad free.
 	allocator:         runtime.Allocator,
-	// The module loader's handle (bootstrap/loader.js; GC-protected). Never reachable
-	// from page code; install_microtasks reads internal/native_shape off it.
-	loader:            jsc.JSValueRef,
-	// Standard JS error constructors (Error/TypeError/RangeError/…) snapshotted and
-	// GC-protected from globalThis at context init, before any user code runs (see
-	// capture_error_intrinsics). make_native_error builds native throws from these
-	// instead of re-reading the mutable global, so a script that overwrites e.g.
+	// The engine values the native side keeps for the context's whole life (js_root.odin):
+	// state_root_set protects each once, destroy_runtime_state releases them all.
+	roots:             [State_Root]jsc.JSValueRef,
+	// The standard error constructors, rooted the same way: snapshotted from globalThis
+	// before any user code runs (capture_error_ctors), so a script that overwrites
 	// globalThis.RangeError cannot intercept or alter a native error (errors.odin).
-	// Keys are static literals; values unprotected on destroy.
-	error_intrinsics:  map[string]jsc.JSValueRef,
+	error_ctors:       [Error_Kind]jsc.JSValueRef,
 	// Set when an uncaught exception escapes an async callback or a promise
 	// rejects with no handler. The process then exits non-zero even though the
 	// initial JSEvaluateScript returned cleanly (see resolve_exit_code).
 	async_failed:      bool,
-	rejection_handler: jsc.JSValueRef, // GC-protected fn registered with JSC; unprotected on destroy
-	// internal/error_event's reporters, GC-protected, set once before page code by
-	// deferred.js (deferred_set_reporters_cb): report_uncaught fires the window's `error`
-	// through the first, unhandled_rejection_cb its `unhandledrejection` through the
-	// second. Each answers true when a handler canceled the event.
-	error_reporter:     jsc.JSValueRef,
-	rejection_reporter: jsc.JSValueRef,
-	// The microtask shim's `dispatch` (js/bootstrap/microtasks.js), GC-protected: every
-	// event-loop callback runs through it (invoke_user_callback), so its stack shows the
-	// same one frame of the runtime whatever scheduled it.
-	dispatch_fn:       jsc.JSValueRef,
-	// The same shim's dispatchCleanups (GC-protected): runs one FinalizationRegistry's
-	// due cleanups as one task (deferred.odin).
-	dispatch_cleanups: jsc.JSValueRef,
-	// Symbol.toPrimitive, read before user code on a `.Web` context (install_globals),
-	// GC-protected: web_to_primitive's key for the WebIDL ToNumber of a timer id. A
-	// well-known symbol cannot be replaced, but globalThis.Symbol can, so it is not
-	// read at call time.
-	symbol_to_primitive: jsc.JSValueRef,
 	// The context this state belongs to, for a loop task that must call into it and has
 	// no JS caller to take one from (deferred.odin's cleanups, wasm.odin's jobs). Set by
 	// page_create.
@@ -70,19 +48,7 @@ Runtime_State :: struct {
 	// (deferred.odin): each value GC-protected until it runs or this state is destroyed.
 	deferred_cleanups: [dynamic]Deferred_Cleanup,
 	deferred_scheduled: bool,
-	// FinalizationRegistry's routing (deferred.odin): the engine's constructor, the
-	// module's cleanup wrapper and Reflect.construct, captured before page code and
-	// GC-protected; and the two TypeError messages the engine gives for misuse, so the
-	// native constructor throws its words.
-	fr_engine:         jsc.JSValueRef,
-	fr_wrap:           jsc.JSValueRef,
-	fr_construct:      jsc.JSValueRef,
-	// WebAssembly (wasm.odin): the engine's Module and Instance constructors, captured
-	// before page code and GC-protected, and the settlements the page is still owed.
-	wasm_module:       jsc.JSValueRef,
-	wasm_instance:     jsc.JSValueRef,
-	// WebAssembly.Module.imports, the brand check instantiate uses (wasm.odin).
-	wasm_brand:        jsc.JSValueRef,
+	// The WebAssembly settlements the page is still owed (wasm.odin).
 	wasm_jobs:         [dynamic]Wasm_Job,
 	wasm_scheduled:    bool,
 	// The page loop's watcher on the thread's RunLoop descriptor (deferred_service_page),
@@ -156,7 +122,6 @@ new_runtime_state :: proc(loop: ^eventloop.Loop, network: Page_Network = {}) -> 
 	state.loop = loop
 	// Capture the owning allocator (see the field comment).
 	state.allocator = context.allocator
-	state.error_intrinsics = make(map[string]jsc.JSValueRef)
 	state.active_fetches = make([dynamic]^Fetch_Request, state.allocator)
 	state.wasm_jobs = make([dynamic]Wasm_Job, state.allocator)
 	state.deferred_cleanups = make([dynamic]Deferred_Cleanup, state.allocator)
@@ -184,22 +149,16 @@ destroy_runtime_state :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) {
 	// which JSC reuses for a later context, so they must go while this context is still
 	// the owner.
 	host_natives_release_context(ctx, state.allocator)
-	for _, ctor in state.error_intrinsics {
+	deferred_release_cleanups(ctx, state)
+	wasm_release_jobs(ctx, state)
+
+	for value in state.roots {
+		unprotect_before_eval_exit(ctx, value)
+	}
+
+	for ctor in state.error_ctors {
 		unprotect_before_eval_exit(ctx, ctor)
 	}
-	delete(state.error_intrinsics)
-	unprotect_before_eval_exit(ctx, state.loader)
-	unprotect_before_eval_exit(ctx, state.rejection_handler)
-	unprotect_before_eval_exit(ctx, state.error_reporter)
-	unprotect_before_eval_exit(ctx, state.rejection_reporter)
-	unprotect_before_eval_exit(ctx, state.dispatch_fn)
-	unprotect_before_eval_exit(ctx, state.dispatch_cleanups)
-	unprotect_before_eval_exit(ctx, state.symbol_to_primitive)
-	deferred_release_cleanups(ctx, state)
-	unprotect_before_eval_exit(ctx, state.fr_engine)
-	unprotect_before_eval_exit(ctx, state.fr_wrap)
-	unprotect_before_eval_exit(ctx, state.fr_construct)
-	wasm_release_jobs(ctx, state)
 
 	// The page's transfers are over: page_close closed its loop before this.
 	if state.session == &state.own_session {
@@ -218,7 +177,7 @@ destroy_runtime_state :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) {
 	// release_global_context_after_eval evaluates nothing), so this is defence in
 	// depth, not a live bug — one C-API call at teardown for that.
 	jsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(ctx), nil)
-	free(state)
+	free(state, state.allocator)
 }
 
 // unprotect_before_eval_exit drops a GC root held by Runtime_State — except on
@@ -420,10 +379,10 @@ js_callback_dispose :: proc(user_data: rawptr) {
 //   n/a — Chrome 158, tests/dom/cases/dom-error-events.page: a script's, a microtask's
 //   and a listener's throw each reach window.onerror; one it cancels is not logged.
 report_uncaught :: proc(ctx: jsc.JSContextRef, exception: jsc.JSValueRef) -> (handled: bool) {
-	if state := get_state_from_ctx(ctx); state != nil && state.error_reporter != nil {
+	if state := get_state_from_ctx(ctx); state != nil && state.roots[.Error_Reporter] != nil {
 		args := [1]jsc.JSValueRef{exception}
 		thrown: jsc.JSValueRef
-		reporter := cast(jsc.JSObjectRef)state.error_reporter
+		reporter := cast(jsc.JSObjectRef)state.roots[.Error_Reporter]
 		result := jsc.JSObjectCallAsFunction(ctx, reporter, nil, 1, raw_data(args[:]), &thrown)
 
 		// A throw out of the reporter itself (a limit's termination) leaves the error
@@ -478,9 +437,9 @@ unhandled_rejection_cb :: proc "c" (
 
 	// The window's `unhandledrejection` first (internal/error_event); one a handler
 	// canceled is the page's to have handled: not printed, not a failure.
-	if state := get_state_from_ctx(ctx); state != nil && state.rejection_reporter != nil && argument_count >= 2 {
+	if state := get_state_from_ctx(ctx); state != nil && state.roots[.Rejection_Reporter] != nil && argument_count >= 2 {
 		thrown: jsc.JSValueRef
-		reporter := cast(jsc.JSObjectRef)state.rejection_reporter
+		reporter := cast(jsc.JSObjectRef)state.roots[.Rejection_Reporter]
 		result := jsc.JSObjectCallAsFunction(ctx, reporter, nil, 2, arguments, &thrown)
 
 		if thrown == nil && result != nil && jsc.JSValueToBoolean(ctx, result) {
@@ -509,10 +468,8 @@ install_rejection_tracker :: proc(ctx: jsc.JSContextRef) {
 		return
 	}
 
-	jsc.JSValueProtect(ctx, cast(jsc.JSValueRef)handler)
-
 	if state := get_state_from_ctx(ctx); state != nil {
-		state.rejection_handler = cast(jsc.JSValueRef)handler
+		state_root_set(ctx, state, .Rejection_Handler, cast(jsc.JSValueRef)handler)
 	}
 
 	jsc.JSGlobalContextSetUnhandledRejectionCallback(cast(jsc.JSGlobalContextRef)ctx, handler, nil)
@@ -547,7 +504,7 @@ callback_arg :: proc(ctx: jsc.JSContextRef, value: jsc.JSValueRef) -> jsc.JSObje
 	return obj
 }
 
-// make_js_error / make_js_named_error and the Node ERR_* helpers live in
+// make_native_error and make_js_error live in
 // errors.odin (the single source of truth for native error construction).
 
 // --- Timer / scheduling callbacks ---
@@ -844,8 +801,8 @@ web_to_primitive :: proc(
 	thrown: jsc.JSValueRef
 	state := get_state_from_ctx(ctx)
 
-	if state != nil && state.symbol_to_primitive != nil {
-		exotic := jsc.JSObjectGetPropertyForKey(ctx, obj, state.symbol_to_primitive, &thrown)
+	if state != nil && state.roots[.Symbol_To_Primitive] != nil {
+		exotic := jsc.JSObjectGetPropertyForKey(ctx, obj, state.roots[.Symbol_To_Primitive], &thrown)
 
 		if thrown != nil {
 			return nil, web_rethrow(thrown, exception)
@@ -905,7 +862,7 @@ web_throw_type_error :: proc(ctx: jsc.JSContextRef, op, detail: string, exceptio
 	if exception != nil {
 		message := strings.concatenate({"Failed to execute '", op, "' on 'Window': ", detail})
 		defer delete(message)
-		exception^ = make_js_named_error(ctx, "TypeError", message)
+		exception^ = make_native_error(ctx, .Type_Error, message)
 	}
 
 	return false
@@ -919,7 +876,7 @@ web_throw_type_error :: proc(ctx: jsc.JSContextRef, op, detail: string, exceptio
 capture_symbol_to_primitive :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectRef) {
 	state := get_state_from_ctx(ctx)
 
-	if state == nil || state.symbol_to_primitive != nil {
+	if state == nil || state.roots[.Symbol_To_Primitive] != nil {
 		return
 	}
 
@@ -935,8 +892,7 @@ capture_symbol_to_primitive :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectR
 		return
 	}
 
-	jsc.JSValueProtect(ctx, key)
-	state.symbol_to_primitive = key
+	state_root_set(ctx, state, .Symbol_To_Primitive, key)
 }
 
 // web_rethrow passes a page-thrown error through unchanged and returns false.
@@ -1231,8 +1187,8 @@ install_microtasks :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectRef) {
 	// module resolver, which no user code reaches; undefined without the loader.
 	native_shape := jsc.JSValueMakeUndefined(ctx)
 
-	if rs := get_state_from_ctx(ctx); rs != nil && rs.loader != nil {
-		if shape := get_named(ctx, cast(jsc.JSObjectRef)rs.loader, "nativeShape"); shape != nil {
+	if rs := get_state_from_ctx(ctx); rs != nil && rs.roots[.Loader] != nil {
+		if shape := get_named(ctx, cast(jsc.JSObjectRef)rs.roots[.Loader], "nativeShape"); shape != nil {
 			native_shape = shape
 		}
 	}
@@ -1262,15 +1218,12 @@ install_microtasks :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectRef) {
 	cleanups := get_named(ctx, cast(jsc.JSObjectRef)exports, "dispatchCleanups")
 
 	if cleanups != nil && jsc.JSValueIsObject(ctx, cleanups) {
-		jsc.JSValueProtect(ctx, cleanups)
-		state.dispatch_cleanups = cleanups
+		state_root_set(ctx, state, .Dispatch_Cleanups, cleanups)
 	}
 
 	if dispatch != nil && jsc.JSValueIsObject(ctx, dispatch) {
-		jsc.JSValueProtect(ctx, dispatch)
-		state.dispatch_fn = dispatch
+		state_root_set(ctx, state, .Dispatch, dispatch)
 	}
-
 }
 
 // invoke_user_callback runs a user JS callback at an event-loop boundary (timer /
@@ -1296,7 +1249,7 @@ invoke_user_callback :: proc(
 		return jsc.JSValueMakeUndefined(ctx)
 	}
 
-	if state == nil || state.dispatch_fn == nil {
+	if state == nil || state.roots[.Dispatch] == nil {
 		result := jsc.JSObjectCallAsFunction(ctx, fn, nil, argc, args, exception)
 
 		if state != nil {
@@ -1315,7 +1268,7 @@ invoke_user_callback :: proc(
 	}
 	result := jsc.JSObjectCallAsFunction(
 		ctx,
-		cast(jsc.JSObjectRef)state.dispatch_fn,
+		cast(jsc.JSObjectRef)state.roots[.Dispatch],
 		nil,
 		c.size_t(n),
 		raw_data(dispatch_args),
@@ -1507,8 +1460,7 @@ install_internal_modules :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectRef)
 		return
 	}
 
-	jsc.JSValueProtect(ctx, handle)
-	state.loader = handle
+	state_root_set(ctx, state, .Loader, handle)
 }
 
 // never_optimize_cb is the loader's `neverOptimize(...fns)`: it keeps JSC's optimizing

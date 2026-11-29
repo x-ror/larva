@@ -80,12 +80,12 @@ make_module_bindings :: proc(ctx: jsc.JSContextRef) -> jsc.JSObjectRef {
 // Chrome:
 //   Chrome 158, tests/dom/cases/dom-script-module.page.
 page_run_module_script :: proc(page: ^Page, source, url, name: string) -> (ok: bool, ended: bool) {
-	if page.finished || page.ctx == nil || page.state == nil || page.state.loader == nil {
+	if page.finished || page.ctx == nil || page.state == nil || page.state.roots[.Loader] == nil {
 		return false, true
 	}
 
 	ctx := cast(jsc.JSContextRef)page.ctx
-	run := get_named(ctx, cast(jsc.JSObjectRef)page.state.loader, "runModule")
+	run := get_named(ctx, cast(jsc.JSObjectRef)page.state.roots[.Loader], "runModule")
 
 	if run == nil || !jsc.JSValueIsObject(ctx, run) {
 		return false, false
@@ -545,13 +545,13 @@ module_fetch_done :: proc(response: http.Response, user_data: rawptr) {
 // Returns:
 //   The resolved URLs, owned (Page_Scripts.allocator, module_urls_free); nil for none.
 module_scan :: proc(page: ^Page, source, base: string) -> []string {
-	if !page_dom_live(page) || page.ctx == nil || page.state.loader == nil {
+	if !page_dom_live(page) || page.ctx == nil || page.state.roots[.Loader] == nil {
 		return nil
 	}
 
 	s := &page.state.dom.scripts
 	ctx := cast(jsc.JSContextRef)page.ctx
-	scan := get_named(ctx, cast(jsc.JSObjectRef)page.state.loader, "moduleRequests")
+	scan := get_named(ctx, cast(jsc.JSObjectRef)page.state.roots[.Loader], "moduleRequests")
 
 	if scan == nil || !jsc.JSValueIsObject(ctx, scan) {
 		return nil
@@ -613,7 +613,7 @@ module_urls_free :: proc(s: ^Page_Scripts, urls: []string) {
 @(private = "file")
 module_fetch_settled :: proc(page: ^Page) {
 	ctx := cast(jsc.JSContextRef)page.ctx
-	settled := get_named(ctx, cast(jsc.JSObjectRef)page.state.loader, "moduleFetched")
+	settled := get_named(ctx, cast(jsc.JSObjectRef)page.state.roots[.Loader], "moduleFetched")
 
 	if settled != nil && jsc.JSValueIsObject(ctx, settled) {
 		exception: jsc.JSValueRef

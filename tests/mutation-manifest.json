@@ -2551,6 +2551,33 @@
       "expect_detail": "the kill was reported as an install failure"
     },
     {
+      "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when destroy_runtime_state keeps the state's roots",
+      "why": "The loader, the reporters and the captured constructors of every closed page would stay protected in the VM, and each holds its page's realm alive.",
+      "source": "pkg/runtime/globals.odin",
+      "find": "\tfor value in state.roots {\n\t\tunprotect_before_eval_exit(ctx, value)\n\t}\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
+      "expect_detail": "left the VM's protect count"
+    },
+    {
+      "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when destroy_runtime_state keeps the captured error constructors",
+      "why": "Three constructors a page would stay protected in the VM, each holding its page's realm alive.",
+      "source": "pkg/runtime/globals.odin",
+      "find": "\tfor ctor in state.error_ctors {\n\t\tunprotect_before_eval_exit(ctx, ctor)\n\t}\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
+      "expect_detail": "left the VM's protect count"
+    },
+    {
+      "name": "state_is_freed_through_its_own_allocator dies when the free takes the ambient one",
+      "why": "A page closed under another allocator than it was created with is a bad free.",
+      "source": "pkg/runtime/globals.odin",
+      "find": "\tfree(state, state.allocator)\n",
+      "replace": "\tfree(state)\n",
+      "gate": "odin:pkg/runtime:lava_runtime.state_is_freed_through_its_own_allocator",
+      "expect_detail": "bytes of the state's allocator still live"
+    },
+    {
       "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when a cancelled timer keeps its roots",
       "why": "A timer or interval the loop drops without firing (a cleared interval, a killed or exited page) would leave its callback protected in the VM for every later page.",
       "source": "pkg/runtime/globals.odin",
@@ -2935,7 +2962,7 @@
       "name": "runner_churn_of_mixed_fates_frees_everything_it_allocates dies when destroy_runtime_state keeps the Runtime_State",
       "why": "Every page's Runtime_State is new'd through the runner allocator; without the free each closed page leaks it, whatever its fate.",
       "source": "pkg/runtime/globals.odin",
-      "find": "\tjsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(ctx), nil)\n\tfree(state)\n",
+      "find": "\tjsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(ctx), nil)\n\tfree(state, state.allocator)\n",
       "replace": "\tjsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(ctx), nil)\n",
       "gate": "odin:pkg/runtime:lava_runtime.runner_churn_of_mixed_fates_frees_everything_it_allocates",
       "expect_detail": "runner allocator leaked"
@@ -3007,7 +3034,7 @@
       "name": "timers-clear-id-forms dies when Symbol.toPrimitive is not captured",
       "why": "Without the captured key ToPrimitive skips the exotic method, so a non-callable Symbol.toPrimitive converts quietly instead of throwing, and a callable one is never called.",
       "source": "pkg/runtime/globals.odin",
-      "find": "\tjsc.JSValueProtect(ctx, key)\n\tstate.symbol_to_primitive = key\n",
+      "find": "\tstate_root_set(ctx, state, .Symbol_To_Primitive, key)\n",
       "replace": "",
       "gate": "web:timers-clear-id-forms",
       "expect_detail": "got:  \"bad toPrimitive: fired\""
@@ -3381,8 +3408,8 @@
       "name": "finalization-shape dies when FinalizationRegistry's native constructor drops new.target",
       "why": "Constructing the engine registry with its own new.target gives a subclass instance, or one made through Reflect.construct, FinalizationRegistry.prototype instead of its own prototype.",
       "source": "pkg/runtime/deferred.odin",
-      "find": "\t\t\targs := [3]jsc.JSValueRef{state.fr_engine, cast(jsc.JSValueRef)list, new_target}",
-      "replace": "\t\t\targs := [3]jsc.JSValueRef{state.fr_engine, cast(jsc.JSValueRef)list, state.fr_engine}",
+      "find": "\t\t\targs := [3]jsc.JSValueRef{state.roots[.FR_Engine], cast(jsc.JSValueRef)list, new_target}",
+      "replace": "\t\t\targs := [3]jsc.JSValueRef{state.roots[.FR_Engine], cast(jsc.JSValueRef)list, state.roots[.FR_Engine]}",
       "gate": "web:finalization-shape",
       "expect_detail": "FAIL finalization-shape"
     },
@@ -3408,7 +3435,7 @@
       "name": "wasm-errors dies when a non-buffer source rejects with the engine's TypeError",
       "why": "JSC words it 'first argument must be an ArrayBufferView or an ArrayBuffer'; a page on Chrome reads 'WebAssembly.compile(): Argument 0 must be a buffer source'.",
       "source": "pkg/runtime/wasm.odin",
-      "find": "\t\treturn nil, make_native_error(ctx, \"TypeError\", message), nil",
+      "find": "\t\treturn nil, make_native_error(ctx, .Type_Error, message), nil",
       "replace": "\t\treturn nil, exc, nil",
       "gate": "web:wasm-errors",
       "expect_detail": "FAIL wasm-errors"
@@ -3472,7 +3499,7 @@
       "why": "instanceof runs a page's WebAssembly.Module[Symbol.hasInstance], which Chrome never calls, and lets the page pass bytes off as a Module (oracle N4).",
       "source": "pkg/runtime/wasm.odin",
       "find": "\t\tis_module = brand_exc == nil",
-      "replace": "\t\tis_module = jsc.JSValueIsInstanceOfConstructor(ctx, source, cast(jsc.JSObjectRef)state.wasm_module, nil)",
+      "replace": "\t\tis_module = jsc.JSValueIsInstanceOfConstructor(ctx, source, cast(jsc.JSObjectRef)state.roots[.Wasm_Module], nil)",
       "gate": "web:wasm-async",
       "expect_detail": "FAIL wasm-async"
     },
@@ -3507,8 +3534,8 @@
       "name": "deferred_enqueue_refuses_a_closed_page dies when enqueue does not check for a destroyed state",
       "why": "JSC may run a closed realm's cleanup shim any time after the close; without the check the native reads a Runtime_State that is gone (round 2 safety fact 1).",
       "source": "pkg/runtime/deferred.odin",
-      "find": "\tif state == nil || state.loop == nil || state.loop.destroyed || state.fr_engine == nil {",
-      "replace": "\tif state.loop == nil || state.loop.destroyed || state.fr_engine == nil {",
+      "find": "\tif state == nil || state.loop == nil || state.loop.destroyed || state.roots[.FR_Engine] == nil {",
+      "replace": "\tif state.loop == nil || state.loop.destroyed || state.roots[.FR_Engine] == nil {",
       "gate": "odin:pkg/runtime:lava_runtime.deferred_enqueue_refuses_a_closed_page",
       "expect_detail": "exited"
     },
@@ -5411,8 +5438,8 @@
       "name": "error_events_decide_the_exit_code dies when an unhandled rejection skips the unhandledrejection event",
       "why": "unhandled_rejection_cb must fire the window's unhandledrejection before printing; without it a page that called preventDefault() still fails with exit code 1.",
       "source": "pkg/runtime/globals.odin",
-      "find": "state.rejection_reporter != nil && argument_count >= 2 {",
-      "replace": "state.rejection_reporter == nil && argument_count >= 2 {",
+      "find": "state.roots[.Rejection_Reporter] != nil && argument_count >= 2 {",
+      "replace": "state.roots[.Rejection_Reporter] == nil && argument_count >= 2 {",
       "gate": "odin:pkg/runtime:lava_runtime.error_events_decide_the_exit_code",
       "expect_detail": "first canceled rejection"
     },

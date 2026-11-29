@@ -96,7 +96,7 @@ deferred_set_reporters_cb :: proc "c" (
 	context = runtime.default_context()
 	state := get_state_from_ctx(ctx)
 
-	if state == nil || state.error_reporter != nil || argument_count < 2 {
+	if state == nil || state.roots[.Error_Reporter] != nil || argument_count < 2 {
 		return jsc.JSValueMakeUndefined(ctx)
 	}
 
@@ -104,10 +104,8 @@ deferred_set_reporters_cb :: proc "c" (
 		return jsc.JSValueMakeUndefined(ctx)
 	}
 
-	jsc.JSValueProtect(ctx, arguments[0])
-	jsc.JSValueProtect(ctx, arguments[1])
-	state.error_reporter = arguments[0]
-	state.rejection_reporter = arguments[1]
+	state_root_set(ctx, state, .Error_Reporter, arguments[0])
+	state_root_set(ctx, state, .Rejection_Reporter, arguments[1])
 	return jsc.JSValueMakeUndefined(ctx)
 }
 
@@ -151,11 +149,11 @@ deferred_fail_closed :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) {
 
 	global := jsc.JSContextGetGlobalObject(ctx)
 
-	if state.fr_engine == nil {
+	if state.roots[.FR_Engine] == nil {
 		delete_named(ctx, global, "FinalizationRegistry")
 	}
 
-	if state.wasm_module == nil {
+	if state.roots[.Wasm_Module] == nil {
 		if wasm := get_named(ctx, global, "WebAssembly"); wasm != nil && jsc.JSValueIsObject(ctx, wasm) {
 			delete_named(ctx, cast(jsc.JSObjectRef)wasm, "compile")
 			delete_named(ctx, cast(jsc.JSObjectRef)wasm, "instantiate")
@@ -239,7 +237,7 @@ deferred_wake :: proc(loop: ^eventloop.Loop, user_data: rawptr) {}
 deferred_page_alive :: proc(ctx: jsc.JSContextRef) -> ^Runtime_State {
 	state := get_state_from_ctx(ctx)
 
-	if state == nil || state.loop == nil || state.loop.destroyed || state.fr_engine == nil {
+	if state == nil || state.loop == nil || state.loop.destroyed || state.roots[.FR_Engine] == nil {
 		return nil
 	}
 
@@ -323,7 +321,7 @@ deferred_cleanup_task :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 		deferred_schedule(state)
 	}
 
-	if page_stop_if_killed(state) || state.dispatch_cleanups == nil {
+	if page_stop_if_killed(state) || state.roots[.Dispatch_Cleanups] == nil {
 		return
 	}
 
@@ -339,7 +337,7 @@ deferred_cleanup_task :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 		jsc.JSValueMakeNumber(ctx, f64(end)),
 	}
 	exc: jsc.JSValueRef
-	jsc.JSObjectCallAsFunction(ctx, cast(jsc.JSObjectRef)state.dispatch_cleanups, nil, 3, raw_data(args[:]), &exc)
+	jsc.JSObjectCallAsFunction(ctx, cast(jsc.JSObjectRef)state.roots[.Dispatch_Cleanups], nil, 3, raw_data(args[:]), &exc)
 
 	if page_checkpoint(state, &exc) {
 		return
@@ -398,7 +396,7 @@ deferred_install_registry_cb :: proc "c" (
 	context = runtime.default_context()
 	state := get_state_from_ctx(ctx)
 
-	if state == nil || state.fr_engine != nil || argument_count < 1 || !is_function(ctx, arguments[0]) {
+	if state == nil || state.roots[.FR_Engine] != nil || argument_count < 1 || !is_function(ctx, arguments[0]) {
 		return jsc.JSValueMakeUndefined(ctx)
 	}
 
@@ -428,12 +426,9 @@ deferred_install_registry_cb :: proc "c" (
 		return jsc.JSValueMakeUndefined(ctx)
 	}
 
-	jsc.JSValueProtect(ctx, engine)
-	jsc.JSValueProtect(ctx, arguments[0])
-	jsc.JSValueProtect(ctx, construct)
-	state.fr_engine = engine
-	state.fr_wrap = arguments[0]
-	state.fr_construct = construct
+	state_root_set(ctx, state, .FR_Engine, engine)
+	state_root_set(ctx, state, .FR_Wrap, arguments[0])
+	state_root_set(ctx, state, .FR_Construct, construct)
 
 	// The engine's attributes: `prototype` is non-writable, non-enumerable and
 	// non-configurable on the constructor; the two properties overwritten below are
@@ -451,7 +446,7 @@ deferred_install_registry_cb :: proc "c" (
 fr_call_host :: proc "c" (global: rawptr, cf: [^]u64) -> i64 {
 	context = runtime.default_context()
 	ctx := jsc.JSContextRef(global)
-	err := make_native_error(ctx, "TypeError", FR_WITHOUT_NEW)
+	err := make_native_error(ctx, .Type_Error, FR_WITHOUT_NEW)
 	jsc.host_throw(ctx, err)
 	return transmute(i64)err
 }
@@ -468,28 +463,28 @@ fr_construct_host :: proc "c" (global: rawptr, cf: [^]u64) -> i64 {
 	new_target := jsc.JSValueRef(uintptr(cf[jsc.CALL_FRAME_THIS_SLOT]))
 
 	if !is_function(ctx, cleanup) {
-		err := make_native_error(ctx, "TypeError", FR_NOT_CALLABLE)
+		err := make_native_error(ctx, .Type_Error, FR_NOT_CALLABLE)
 		jsc.host_throw(ctx, err)
 		return transmute(i64)err
 	}
 
 	// A closed page: nothing of its realm runs any more, so any object will do.
-	if state == nil || state.fr_engine == nil {
+	if state == nil || state.roots[.FR_Engine] == nil {
 		return transmute(i64)jsc.JSObjectMake(ctx, nil, nil)
 	}
 
 	exc: jsc.JSValueRef
 	wrap_args := [1]jsc.JSValueRef{cleanup}
-	shim := jsc.JSObjectCallAsFunction(ctx, cast(jsc.JSObjectRef)state.fr_wrap, nil, 1, raw_data(wrap_args[:]), &exc)
+	shim := jsc.JSObjectCallAsFunction(ctx, cast(jsc.JSObjectRef)state.roots[.FR_Wrap], nil, 1, raw_data(wrap_args[:]), &exc)
 
 	if exc == nil {
 		list := jsc.JSObjectMakeArray(ctx, 1, &shim, &exc)
 
 		if exc == nil {
-			args := [3]jsc.JSValueRef{state.fr_engine, cast(jsc.JSValueRef)list, new_target}
+			args := [3]jsc.JSValueRef{state.roots[.FR_Engine], cast(jsc.JSValueRef)list, new_target}
 			result := jsc.JSObjectCallAsFunction(
 				ctx,
-				cast(jsc.JSObjectRef)state.fr_construct,
+				cast(jsc.JSObjectRef)state.roots[.FR_Construct],
 				nil,
 				3,
 				raw_data(args[:]),

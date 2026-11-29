@@ -275,7 +275,7 @@ never_optimize_keeps_install_helpers_out_of_the_dfg :: proc(t: ^testing.T) {
 	testing.expectf(t, n == 0, "a function marked never-optimize was DFG-compiled %v times", n)
 
 	// The page's own helper, reached through the loader's handle (never page code).
-	shape := get_named(ctx, cast(jsc.JSObjectRef)page.state.loader, "nativeShape")
+	shape := get_named(ctx, cast(jsc.JSObjectRef)page.state.roots[.Loader], "nativeShape")
 	wrap := cast(jsc.JSObjectRef)get_named(ctx, cast(jsc.JSObjectRef)shape, "wrapOperation")
 	fresh := cast(jsc.JSObjectRef)get_named(ctx, global, "control")
 	_, ok = page_eval(&page, `globalThis.control2 = function (x) { return x * 3 + 1; };`)

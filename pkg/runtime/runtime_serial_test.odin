@@ -398,7 +398,7 @@ dispatcher_init_failure_leaves_nothing_behind :: proc(t: ^testing.T) {
 //
 // On a fresh thread, so the VM is cold: the install then costs ~31 ms of thread CPU
 // (-o:none test build, first page on a fresh thread, two runs; ~8-10 ms warm) against a
-// spent budget's 1 ms watchdog floor. `state.loader == nil` proves the cut landed inside
+// spent budget's 1 ms watchdog floor. `state.roots[.Loader] == nil` proves the cut landed inside
 // the install, so a machine fast enough to finish it under the floor fails the case
 // instead of passing it on an uncut install.
 @(test)
@@ -430,7 +430,7 @@ cpu_budget_spent_in_the_install_is_reported_by_the_result_alone :: proc(t: ^test
 		page: Page
 		loop := eventloop.init(real_time = true)
 		live := page_create(&page, "<install-kill>", &loop, limits = {cpu_budget = 1e-6})
-		loader_reached := page.state != nil && page.state.loader != nil
+		loader_reached := page.state != nil && page.state.roots[.Loader] != nil
 		result, _ := page_close(&page)
 		defer result_destroy(&result)
 

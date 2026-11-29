@@ -202,7 +202,7 @@ g_dom_classes_error: string
 //   `window === globalThis` and `document` as a page's realm has them; the interfaces are
 //   internal/dom.js's.
 dom_install :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) -> string {
-	if state == nil || state.loader == nil {
+	if state == nil || state.roots[.Loader] == nil {
 		return "the page has no runtime to install a DOM into"
 	}
 
@@ -234,7 +234,7 @@ dom_install :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) -> string {
 	dom.class = g_dom_root_class
 	dom.classes = &g_dom_classes
 
-	install := get_named(ctx, cast(jsc.JSObjectRef)state.loader, "installDom")
+	install := get_named(ctx, cast(jsc.JSObjectRef)state.roots[.Loader], "installDom")
 
 	if install == nil || !jsc.JSValueIsObject(ctx, install) {
 		return "the module loader has no installDom"
@@ -753,7 +753,7 @@ dom_enter :: proc(
 		}
 	}
 
-	exception^ = make_native_error(ctx, "TypeError", "Illegal invocation")
+	exception^ = make_native_error(ctx, .Type_Error, "Illegal invocation")
 	return {}, false
 }
 
@@ -860,7 +860,7 @@ dom_document_cb :: proc "c" (
 	state := get_state_from_ctx(ctx)
 
 	if state == nil || state.dom == nil {
-		exception^ = make_native_error(ctx, "TypeError", "Illegal invocation")
+		exception^ = make_native_error(ctx, .Type_Error, "Illegal invocation")
 		return dom_undefined(ctx)
 	}
 
@@ -1115,7 +1115,7 @@ dom_set_text_content_cb :: proc "c" (
 	}
 
 	if !html.set_text_content(call.node, dom_arg_string(call, 0)) {
-		exception^ = make_native_error(ctx, "RangeError", "Failed to set 'textContent': out of memory.")
+		exception^ = make_native_error(ctx, .Range_Error, "Failed to set 'textContent': out of memory.")
 		return dom_undefined(ctx)
 	}
 
@@ -1357,7 +1357,7 @@ dom_clone_cb :: proc "c" (
 	copied := html.clone(call.node, deep)
 
 	if copied == nil {
-		exception^ = make_native_error(ctx, "RangeError", "Failed to execute 'cloneNode' on 'Node': out of memory.")
+		exception^ = make_native_error(ctx, .Range_Error, "Failed to execute 'cloneNode' on 'Node': out of memory.")
 		return dom_undefined(ctx)
 	}
 
@@ -1489,7 +1489,7 @@ dom_set_attribute_cb :: proc "c" (
 	_, had_src := html.attr_view(call.node, "src")
 
 	if !html.set_attr(call.node, name, dom_arg_string(call, 1)) {
-		exception^ = make_native_error(ctx, "RangeError", "Failed to execute 'setAttribute' on 'Element': out of memory.")
+		exception^ = make_native_error(ctx, .Range_Error, "Failed to execute 'setAttribute' on 'Element': out of memory.")
 		return dom_undefined(ctx)
 	}
 
@@ -1562,7 +1562,7 @@ dom_inner_html_cb :: proc "c" (
 	markup, serialized := html.inner_html(call.node, context.temp_allocator)
 
 	if !serialized {
-		exception^ = make_native_error(ctx, "RangeError", "Failed to read 'innerHTML': out of memory.")
+		exception^ = make_native_error(ctx, .Range_Error, "Failed to read 'innerHTML': out of memory.")
 		return dom_undefined(ctx)
 	}
 
@@ -1589,7 +1589,7 @@ dom_set_inner_html_cb :: proc "c" (
 	if !html.set_inner_html(call.node, dom_arg_string(call, 0)) {
 		exception^ = make_native_error(
 			ctx,
-			"RangeError",
+			.Range_Error,
 			"Failed to set 'innerHTML': the fragment could not be parsed.",
 		)
 		return dom_undefined(ctx)
@@ -1621,7 +1621,7 @@ dom_outer_html_cb :: proc "c" (
 	markup, serialized := html.outer_html(call.node, context.temp_allocator)
 
 	if !serialized {
-		exception^ = make_native_error(ctx, "RangeError", "Failed to read 'outerHTML': out of memory.")
+		exception^ = make_native_error(ctx, .Range_Error, "Failed to read 'outerHTML': out of memory.")
 		return dom_undefined(ctx)
 	}
 
@@ -1929,7 +1929,7 @@ dom_write_cb :: proc "c" (
 @(private = "file")
 dom_created :: proc(call: Dom_Call, exception: ^jsc.JSValueRef, node: html.Node, op: string) -> jsc.JSValueRef {
 	if node == nil {
-		exception^ = make_native_error(call.ctx, "TypeError", "Illegal invocation")
+		exception^ = make_native_error(call.ctx, .Type_Error, "Illegal invocation")
 		return dom_undefined(call.ctx)
 	}
 

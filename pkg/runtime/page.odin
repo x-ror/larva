@@ -283,7 +283,7 @@ page_create :: proc(
 	// a script that later overwrites globalThis.RangeError/TypeError/etc. cannot
 	// intercept or reshape a native error (matches Node, whose internal errors never
 	// route through user-patched globals). See errors.odin.
-	capture_error_intrinsics(cast(jsc.JSContextRef)ctx, state)
+	capture_error_ctors(cast(jsc.JSContextRef)ctx, state)
 	// Same window, same reason: the typed-array cell probe learns which view modes
 	// have a fixed length by constructing views through the global Uint8Array and
 	// ArrayBuffer, so it must run before user code can replace them.

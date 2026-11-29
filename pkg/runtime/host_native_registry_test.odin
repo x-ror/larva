@@ -145,11 +145,11 @@ host_native_sweep_is_scoped_to_its_context :: proc(t: ^testing.T) {
 
 	state_a := new_runtime_state(nil)
 	jsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(a.ctx), cast(rawptr)state_a)
-	capture_error_intrinsics(a.ctx, state_a)
+	capture_error_ctors(a.ctx, state_a)
 
 	state_b := new_runtime_state(nil)
 	jsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(b.ctx), cast(rawptr)state_b)
-	capture_error_intrinsics(b.ctx, state_b)
+	capture_error_ctors(b.ctx, state_b)
 	defer destroy_runtime_state(b.ctx, state_b)
 
 	inject_native_function(a.ctx, jsc.JSContextGetGlobalObject(a.ctx), "probe", answer_cb)
@@ -166,6 +166,42 @@ host_native_sweep_is_scoped_to_its_context :: proc(t: ^testing.T) {
 
 	after, ok_after := eval_text(b.ctx, "String(probe())")
 	testing.expectf(t, ok_after && after == "42", "tearing down context A broke context B's registry: %q", after)
+}
+
+// destroy_runtime_state frees the state through the allocator it was made with, whatever
+// the caller's is by then.
+@(test)
+state_is_freed_through_its_own_allocator :: proc(t: ^testing.T) {
+	c, ok := make_context()
+	testing.expect(t, ok, "could not create a JSC global context")
+
+	if !ok {
+		return
+	}
+
+	defer destroy_context(c)
+
+	owner, other: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&owner, context.allocator)
+	defer mem.tracking_allocator_destroy(&owner)
+	mem.tracking_allocator_init(&other, context.allocator)
+	defer mem.tracking_allocator_destroy(&other)
+	other.bad_free_callback = mem.tracking_allocator_bad_free_callback_add_to_array
+
+	state: ^Runtime_State
+	{
+		context.allocator = mem.tracking_allocator(&owner)
+		state = new_runtime_state(nil)
+	}
+	jsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(c.ctx), cast(rawptr)state)
+	{
+		context.allocator = mem.tracking_allocator(&other)
+		destroy_runtime_state(c.ctx, state)
+	}
+
+	live := owner.current_memory_allocated
+	testing.expectf(t, live == 0, "%d bytes of the state's allocator still live", live)
+	testing.expect_value(t, len(other.bad_free_array), 0)
 }
 
 // The cache exists so per-instance injections (the fs.Stats methods) reuse one
