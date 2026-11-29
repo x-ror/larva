@@ -32,20 +32,7 @@ async function main() {
     (e) => print('revoked fetch rejected ' + e.constructor.name),
   );
 
-  for (const bad of [{}, 'str', 123, undefined, null]) {
-    try {
-      URL.createObjectURL(bad);
-      print('createObjectURL(' + String(bad) + ') did not throw');
-    } catch (e) {
-      print('createObjectURL(' + String(bad) + ') threw ' + e.constructor.name + ' code ' + e.code);
-    }
-  }
-  try {
-    URL.revokeObjectURL();
-    print('revokeObjectURL() did not throw');
-  } catch (e) {
-    print('revokeObjectURL() threw ' + e.constructor.name + ' code ' + e.code);
-  }
+  // What createObjectURL and revokeObjectURL throw, with Blink's text, is blob-errors'.
   print('junk revokes ' + [URL.revokeObjectURL(123), URL.revokeObjectURL('blah')].join(','));
 }
 main().catch((e) => print('FAILED ' + e));

@@ -7329,6 +7329,16 @@
       "replace": "if resp.error == .None && resp.status >= 200 {",
       "gate": "odin:pkg/runtime:lava_runtime.page_network_script_404_fires_error",
       "expect_detail": "data-r=\"ran,load gone\""
+    },
+    {
+      "name": "timers-long-chain dies when the page drive stops after a fixed number of turns",
+      "why": "A page whose timers chain past the bound would be cut off mid-run and report success with its later callbacks never run; Chrome drives a page's loop until it is idle.",
+      "class": "parity",
+      "source": "pkg/runtime/runtime.odin",
+      "find": "\t\t\tfor {\n\t\t\t\talive, _ := page_tick(&page)",
+      "replace": "\t\t\tfor _ in 0 ..< 1024 {\n\t\t\t\talive, _ := page_tick(&page)",
+      "gate": "web:timers-long-chain",
+      "expect_detail": "got:  \"\""
     }
   ]
 }

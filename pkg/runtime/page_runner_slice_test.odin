@@ -45,8 +45,9 @@ SLICED_CASES := [?]struct {
 // then reads the order; a broken loop that drops an event still fails, with the events
 // it did see.
 
-// WEB_DUE_MID_CALLBACK is tests/web/cases/timers-due-mid-callback.js: Chrome prints A,C,B
-// when B (210 ms) is not due as A's turn begins.
+// WEB_DUE_MID_CALLBACK restates the timers-due-mid-callback web case: Chrome 158 printed
+// A,C,B when B (210 ms) is not due as A's turn begins. The case left tests/web (every
+// mutant it failed also fails timers-ready-order); its recording is in git history.
 @(private = "file")
 WEB_DUE_MID_CALLBACK :: `
 const ev = [];

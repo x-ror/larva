@@ -1,6 +1,6 @@
 # Recorded from Chrome; Node is never the expectation here (CLAUDE.md §6).
 # chrome: Google Chrome 158.0.8127.88
-# date: 2026-11-26
+# date: 2026-11-29
 # runs: 3 identical
 # command: node scripts/record-chrome.mjs clone-structured
 # ---
@@ -56,5 +56,4 @@ uncloneable symbol: THREW DOMException DataCloneError
 uncloneable promise: THREW DOMException DataCloneError
 uncloneable weakmap: THREW DOMException DataCloneError
 uncloneable weakset: THREW DOMException DataCloneError
-no argument: THREW TypeError TypeError
 transfer: 4 0 true

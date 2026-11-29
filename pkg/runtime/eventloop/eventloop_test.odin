@@ -257,7 +257,8 @@ spin_400_then_zero_timer :: proc(loop: ^Loop, user_data: rawptr) {
 // A 0 ms timer created while another timer's callback runs fires BEFORE an older timer
 // that fell due during that callback: C is queued when it is created, B only when the
 // loop next looks for a task, after A returns. Chrome prints A,C,B
-// (tests/web/cases/timers-due-mid-callback); ordering by deadline gave A,B,C.
+// (the timers-due-mid-callback web case, since folded into timers-ready-order, which
+// fails under the same mutants); ordering by deadline gave A,B,C.
 @(test)
 zero_delay_timer_runs_before_a_timer_that_fell_due_during_its_creator :: proc(t: ^testing.T) {
 	loop := init()
