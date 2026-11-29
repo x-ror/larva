@@ -6001,6 +6001,16 @@
       "gate": "node-test:scripts/lib/smoke.test.mjs",
       "test": "run collects the exit status and both streams as bytes",
       "expect_detail": "run lost the exit status"
+    },
+    {
+      "name": "route-gates dies when the smoke helper stops routing the smokes",
+      "why": "scripts/lib/smoke.mjs is imported by three smokes; unrouted, a change to it is gated by node:test alone and a broken smoke ships green.",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('scripts/lib/smoke.mjs'),",
+      "replace": "    re: globToRe('scripts/lib/smoke.mjs.unrouted'),",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the smoke helper routes every smoke that imports it",
+      "expect_detail": "scripts/lib/smoke.mjs does not route make test-fetch-html-smoke"
     }
   ]
 }

@@ -159,6 +159,23 @@ test('pkg/adapters and page_crawl route the serve smoke and test-bench-pages-smo
   }
 });
 
+// The smokes share scripts/lib/smoke.mjs, so a change there is a change to each of them;
+// and each smoke script routes its own target, as the serve and h2 ones already did.
+test('the smoke helper routes every smoke that imports it', () => {
+  const t = routePaths(['scripts/lib/smoke.mjs']).targets;
+  for (const smoke of [
+    'make test-fetch-html-smoke',
+    'make test-page-fetch-h2-smoke',
+    'make test-serve-smoke',
+  ]) {
+    assert.ok(t.includes(smoke), `scripts/lib/smoke.mjs does not route ${smoke}`);
+  }
+  assert.ok(
+    routePaths(['scripts/run-fetch-html-smoke.mjs']).targets.includes('make test-fetch-html-smoke'),
+    'scripts/run-fetch-html-smoke.mjs does not route its own smoke',
+  );
+});
+
 test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefile', () => {
   const makefile = readFileSync(join(ROOT, 'Makefile'), 'utf8');
   const makeTargets = new Set(
