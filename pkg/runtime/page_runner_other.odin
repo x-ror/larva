@@ -36,6 +36,14 @@ page_runner_open :: proc(
 	user_data: rawptr = nil,
 ) {}
 
+// As page_runner_open.
+page_runner_open_driven :: proc(
+	runner: ^Page_Runner,
+	driver: Page_Driver,
+	limits: Page_Limits,
+	user_data: rawptr = nil,
+) {}
+
 page_runner_live :: proc(runner: ^Page_Runner) -> int {return 0}
 
 page_runner_run :: proc(runner: ^Page_Runner) {}

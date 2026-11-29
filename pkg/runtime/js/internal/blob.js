@@ -7,7 +7,7 @@
  * statics onto the URL class when it replaces the stub.
  *
  * Strings are encoded and text() decoded by the UTF-8 natives the loader hands in as
- * the factory's fourth argument (pkg/runtime/globals.odin make_blob_bindings).
+ * the factory's fourth argument (pkg/runtime/loader.odin make_blob_bindings).
  *
  * Errors are Chrome's: the WebIDL conversions in Blink's order — the `sequence<BlobPart>` (iterated through
  * its @@iterator, each part converted as it comes), then the BlobPropertyBag members

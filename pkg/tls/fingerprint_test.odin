@@ -9,6 +9,7 @@ import "core:slice"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
+import profile "lava:pkg/profile"
 
 // Larva's ClientHello against Chrome 158's (#6). The oracle is Chrome's own ClientHello,
 // recorded raw by scripts/record-tls-hello.mjs (a local TCP echo, Chrome for Testing
@@ -221,7 +222,7 @@ larva_hello :: proc(t: ^testing.T, host: string) -> (rec: []u8, ok: bool) {
 	defer posix.close(fds[1])
 	// Non-blocking, so SSL_connect writes the ClientHello and returns WANT_READ.
 	posix.fcntl(fds[0], .SETFL, posix.O_NONBLOCK)
-	ssl := tls_new_client(uintptr(fds[0]), host)
+	ssl := tls_new_client(uintptr(fds[0]), host, &profile.default_profile().tls)
 
 	if !testing.expect(t, ssl != nil, "tls_new_client failed") {
 		return

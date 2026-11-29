@@ -49,7 +49,7 @@ host_native_dispatch_miss_fails_closed :: proc(t: ^testing.T) {
 
 	state := new_runtime_state(nil)
 	jsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(c.ctx), cast(rawptr)state)
-	capture_error_intrinsics(c.ctx, state)
+	capture_error_ctors(c.ctx, state)
 	defer destroy_runtime_state(c.ctx, state)
 
 	inject_native_function(c.ctx, jsc.JSContextGetGlobalObject(c.ctx), "probe", answer_cb)

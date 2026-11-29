@@ -2,8 +2,8 @@
 package lava_runtime
 
 import "core:testing"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // Page JS cannot cancel a runtime-internal handle by guessing its id (#92). Handle ids
 // come from one per-loop counter shared by the JS timer globals and the runtime's own
@@ -52,16 +52,28 @@ setTimeout(() => { if (ran) throw new Error('a JS timer survived clearTimeout of
 
 @(test)
 js_clear_globals_cannot_cancel_native_handles :: proc(t: ^testing.T) {
-	loop := eventloop.init()
-	timeout, immediate: Native_Handle
-	eventloop.set_timeout(&loop, native_handle_fire, 10, &timeout, native_handle_dispose)
-	eventloop.set_immediate(&loop, native_handle_fire, &immediate, native_handle_dispose)
+	page: Page
 
-	// eval consumes (destroys) the loop on every path; do not destroy it here.
-	result := eval(CLEAR_EVERY_ID_SCRIPT, "<js-clear-timer-owner>", &loop)
+	if !page_create(&page, "<js-clear-timer-owner>", {clock = .Virtual}) {
+		testing.fail_now(t, "page_create refused the page")
+	}
+
+	timeout, immediate: Native_Handle
+	eventloop.set_timeout(page.loop, native_handle_fire, 10, &timeout, native_handle_dispose)
+	eventloop.set_immediate(page.loop, native_handle_fire, &immediate, native_handle_dispose)
+
+	if page_run_script(&page, CLEAR_EVERY_ID_SCRIPT, "<js-clear-timer-owner>") {
+		for {
+			if alive, _ := page_tick(&page); !alive {
+				break
+			}
+		}
+	}
+
+	result := page_close(&page)
 	defer result_destroy(&result)
 
-	testing.expectf(t, result.status == .Ok, "eval: status=%v message=%q", result.status, result.message)
+	testing.expectf(t, result.status == .Ok, "page: status=%v message=%q", result.status, result.message)
 	testing.expectf(t, timeout.fired == 1 && timeout.disposed == 0, "native timeout: %v", timeout)
 	testing.expectf(t, immediate.fired == 1 && immediate.disposed == 0, "native immediate: %v", immediate)
 }
@@ -104,14 +116,13 @@ clear_id_forms_report :: proc(
 	allocated: bool,
 ) {
 	page: Page
-	loop := eventloop.init(real_time = true)
 
-	if first_id != 0 {
-		loop.next_timer_id = first_id
+	if !page_create(&page, "<js-clear-id-forms>", {clock = .Real_Time}, limits = {cpu_budget = 30}) {
+		testing.fail_now(t, "page_create refused the page")
 	}
 
-	if !page_create(&page, "<js-clear-id-forms>", &loop, limits = {cpu_budget = 30}) {
-		testing.fail_now(t, "page_create refused the page")
+	if first_id != 0 {
+		page.loop.next_timer_id = first_id
 	}
 
 	if page_run_script(&page, script, "<js-clear-id-forms>") {
@@ -128,12 +139,7 @@ clear_id_forms_report :: proc(
 		report, allocated = value_to_string(cast(jsc.JSContextRef)page.ctx, v)
 	}
 
-	result, busy := page_close(&page)
+	result := page_close(&page)
 	result_destroy(&result)
-
-	if busy != nil {
-		eventloop.close_finish(busy)
-	}
-
 	return
 }

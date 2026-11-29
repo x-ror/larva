@@ -2,7 +2,7 @@
 set -eu
 
 # Compile the vendored C dependencies that Odin links into the runtime. Today that is
-# just picohttpparser (pkg/runtime/picohttpparser); the Odin `foreign import` there
+# just picohttpparser (pkg/picohttpparser); the Odin `foreign import` there
 # expects libpicohttpparser.a next to the source. Idempotent: each archive is rebuilt
 # only when its source/header is newer, so it is cheap to run before every build/test
 # (build.sh, run-tests.sh, and the test-odin make target all invoke it).
@@ -31,7 +31,7 @@ build_archive() {
 	printf 'built %s\n' "${lib#$ROOT_DIR/}"
 }
 
-build_archive "$ROOT_DIR/pkg/runtime/picohttpparser" picohttpparser
+build_archive "$ROOT_DIR/pkg/picohttpparser" picohttpparser
 
 # lexbor + the pkg/html shim (pinned source build into .deps/; see the script).
 "$ROOT_DIR/scripts/build-lexbor.sh"

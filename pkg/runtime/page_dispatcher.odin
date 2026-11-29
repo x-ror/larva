@@ -58,6 +58,7 @@ Dispatch_Done_Proc :: proc(d: ^Page_Dispatcher, user_data: rawptr, result: Resul
 
 // Dispatcher_State: a zero Page_Dispatcher is Closed, so one that was never
 // initialised, or whose init failed, refuses every page.
+@(private = "file")
 Dispatcher_State :: enum {
 	Closed,
 	Open,

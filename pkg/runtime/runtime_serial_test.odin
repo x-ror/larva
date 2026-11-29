@@ -19,7 +19,6 @@ import "core:sync"
 import "core:sys/linux"
 import "core:testing"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 import testutil "lava:pkg/testutil"
 
 // The census half of repeated_eval_reuses_pooled_vm (vm_pool_test.odin, which keeps the
@@ -32,8 +31,7 @@ repeated_eval_reuses_pooled_vm_census :: proc(t: ^testing.T) {
 		return
 	}
 	run_one :: proc(t: ^testing.T) {
-		loop := eventloop.init()
-		result := eval("globalThis.x = [1, 2, 3].map(n => n * 2).join(',');", "<vm-pool-test>", &loop, false)
+		result := eval("globalThis.x = [1, 2, 3].map(n => n * 2).join(',');", "<vm-pool-test>", .Virtual, false)
 		defer result_destroy(&result)
 		testing.expect_value(t, result.status, Status.Ok)
 	}
@@ -398,7 +396,7 @@ dispatcher_init_failure_leaves_nothing_behind :: proc(t: ^testing.T) {
 //
 // On a fresh thread, so the VM is cold: the install then costs ~31 ms of thread CPU
 // (-o:none test build, first page on a fresh thread, two runs; ~8-10 ms warm) against a
-// spent budget's 1 ms watchdog floor. `state.loader == nil` proves the cut landed inside
+// spent budget's 1 ms watchdog floor. `state.roots[.Loader] == nil` proves the cut landed inside
 // the install, so a machine fast enough to finish it under the floor fails the case
 // instead of passing it on an uncut install.
 @(test)
@@ -428,10 +426,9 @@ cpu_budget_spent_in_the_install_is_reported_by_the_result_alone :: proc(t: ^test
 		linux.dup2(capture, 2)
 
 		page: Page
-		loop := eventloop.init(real_time = true)
-		live := page_create(&page, "<install-kill>", &loop, limits = {cpu_budget = 1e-6})
-		loader_reached := page.state != nil && page.state.loader != nil
-		result, _ := page_close(&page)
+		live := page_create(&page, "<install-kill>", {clock = .Real_Time}, limits = {cpu_budget = 1e-6})
+		loader_reached := page.state != nil && page.state.roots[.Loader] != nil
+		result := page_close(&page)
 		defer result_destroy(&result)
 
 		linux.dup2(saved, 2)

@@ -3,7 +3,6 @@ package lava_runtime
 import "core:strings"
 import html "lava:pkg/html"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // Html_View is what run_html_page hands back of the document once the page is idle.
 Html_View :: enum {
@@ -32,9 +31,9 @@ Html_View :: enum {
 //                resolves against and is read beside; "" for none.
 //   origin       The page's origin or URL (`location`). When it is an http(s) URL, a
 //                `src` that names no local file is resolved against it and fetched over
-//                the network on `loop` (page_script.odin); otherwise such a script fails
+//                the network on the page's loop (page_script.odin); otherwise such a script fails
 //                its fetch (its `error`).
-//   loop         Consumed on every path, as by eval.
+//   clock        As eval's.
 //   report       eval's Result_Hook, fired by page_close.
 // Returns:
 //   result  The page's Result: .Ok and exit code 0, or 1 when a script threw (each throw
@@ -56,7 +55,7 @@ Html_View :: enum {
 run_html_page :: proc(
 	data: []byte,
 	source_name: string,
-	loop: ^eventloop.Loop = nil,
+	clock: Page_Clock = .None,
 	view: Html_View = .Serialize,
 	report: Result_Hook = nil,
 	report_data: rawptr = nil,
@@ -72,18 +71,11 @@ run_html_page :: proc(
 
 	page: Page
 
-	if page_create(&page, source_name, loop, origin = origin) {
+	if page_create(&page, source_name, {clock = clock}, origin = origin) {
 		output = html_page_run(&page, data, source_name, document_path, origin, view)
 	}
 
-	busy_loop: ^eventloop.Loop
-	result, busy_loop = page_close(&page, report = report, report_data = report_data)
-
-	// One page on its own thread, as eval: it waits for blocking pool work.
-	if busy_loop != nil {
-		eventloop.close_finish(busy_loop)
-	}
-
+	result = page_close(&page, report = report, report_data = report_data)
 	return result, output
 }
 
@@ -114,7 +106,7 @@ html_page_run :: proc(
 // html_page_begin is the HTML page's start, up to and including DOMContentLoaded: the
 // DOM installed, `data` parsed with its classic scripts run as the parser reaches each,
 // `interactive`, the defer scripts, then DOMContentLoaded (html_page_continue). Shared
-// by run_html_page and the crawl driver (page_crawl.odin), which tick the loop between
+// by run_html_page and the crawl driver (page_driver.odin), which tick the loop between
 // the steps themselves.
 //
 // A script fetched over the network pauses that sequence instead of blocking the

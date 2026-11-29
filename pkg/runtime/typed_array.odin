@@ -2,7 +2,6 @@ package lava_runtime
 
 import "base:runtime"
 import "core:c"
-import "core:mem"
 import jsc "lava:pkg/jsc"
 
 // Shared JavaScriptCore <-> Odin TypedArray marshalling helpers.
@@ -125,6 +124,7 @@ typed_array_view :: proc(ctx: jsc.JSContextRef, value: jsc.JSValueRef) -> ([]byt
 // of its own, so it frees through the heap allocator — and the bytes must come from
 // runtime.heap_allocator(), not whatever context.allocator a caller happens to run
 // under: a page runner installs its own allocator for everything a tick does.
+@(private = "file")
 jsc_buffer_deallocator :: proc "c" (bytes: rawptr, deallocator_context: rawptr) {
 	context = runtime.default_context()
 
@@ -148,39 +148,10 @@ make_uint8_array :: proc(ctx: jsc.JSContextRef, data: []byte) -> jsc.JSValueRef 
 		n = 0
 	}
 
-	// No free on a nil return: JSC already ran jsc_buffer_deallocator (see
-	// make_uint8_array_uninit).
+	// No free on a nil return: JSC already ran jsc_buffer_deallocator. JSTypedArray.h
+	// documents for JSObjectMakeTypedArrayWithBytesNoCopy that "If an exception is thrown
+	// during this function the bytesDeallocator will always be called" (MacOSX.sdk
+	// JavaScriptCore Headers/JSTypedArray.h:61), so deleting again is a double free.
 	array := jsc.make_uint8_nocopy_locked(ctx, ptr, c.size_t(n), jsc_buffer_deallocator)
 	return cast(jsc.JSValueRef)array
-}
-
-MAX_UNINIT_ALLOC :: 0x7fff_ffff // 2^31 - 1 bytes
-
-// make_uint8_array_uninit allocates `size` uninitialized bytes on runtime.heap_allocator()
-// (matching jsc_buffer_deallocator) and hands them to JavaScriptCore as a NoCopy Uint8Array.
-// A nil return needs no free here: JSTypedArray.h documents for
-// JSObjectMakeTypedArrayWithBytesNoCopy that "If an exception is thrown during this
-// function the bytesDeallocator will always be called" (MacOSX.sdk JavaScriptCore
-// Headers/JSTypedArray.h:61) — the bytes are wrapped in ArrayBuffer::createFromBytes
-// with the deallocator as its destructor before the typed array is created, so a
-// failed create drops that buffer and frees them. Deleting again is a double free.
-make_uint8_array_uninit :: proc(ctx: jsc.JSContextRef, size: int) -> (jsc.JSValueRef, bool) {
-	if size <= 0 || size > MAX_UNINIT_ALLOC {
-		return nil, false
-	}
-
-	heap := runtime.heap_allocator()
-	data, err := mem.alloc_bytes_non_zeroed(size, mem.DEFAULT_ALIGNMENT, heap)
-
-	if err != nil || len(data) != size {
-		return nil, false
-	}
-
-	array := jsc.make_uint8_nocopy_locked(ctx, raw_data(data), c.size_t(size), jsc_buffer_deallocator)
-
-	if array == nil {
-		return nil, false
-	}
-
-	return cast(jsc.JSValueRef)array, true
 }

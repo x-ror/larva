@@ -66,7 +66,7 @@ test('the package targets build exactly the leak-checked packages, each with the
 });
 
 test('a package outside the list does not', () => {
-  const argv = testOne(['T=x', 'PKG=pkg/runtime/eventloop']);
-  assert.match(argv, /^test pkg\/runtime\/eventloop /);
+  const argv = testOne(['T=x', 'PKG=pkg/eventloop']);
+  assert.match(argv, /^test pkg\/eventloop /);
   assert.ok(!argv.includes(LEAK), `unexpected ${LEAK} in: ${argv}`);
 });

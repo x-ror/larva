@@ -1,12 +1,13 @@
 #+build linux
-package lava_runtime
+package larva_adapters
 
 import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
+import lava "lava:pkg/runtime"
 
 // A crawl job's page actions (#15's actions DSL, cut to an MVP; the wire shape is
-// pkg/adapters/serve_contract.odin's `actions`): an ordered list run after the job's
+// serve_contract.odin's `actions`): an ordered list run after the job's
 // `load` (and network-idle) wait and before its selector wait, each on a page that has
 // settled from the one before.
 //
@@ -49,7 +50,9 @@ import "core:strings"
 //   that checks isTrusted rejects. Pinned by pkg/adapters/serve_actions_test.odin.
 
 // How long waitFor waits when the action names no timeout, and how often it looks.
+@(private = "file")
 CRAWL_WAIT_FOR_DEFAULT_MS :: 10_000
+@(private = "file")
 CRAWL_WAIT_FOR_POLL_MS :: 25
 
 // Actions_Reply is what one call of the control function said.
@@ -87,7 +90,7 @@ CRAWL_ACTIONS_TAIL :: `
   const AsyncFunction = (async () => {}).constructor;
   class Unsupported { constructor(m) { this.message = m; } toString() { return this.message; } }
   const describe = (e) => { try { return String(e); } catch { return 'the action threw a value String() rejects'; } };
-  const ascii = (s) => s.replace(/[\u007f-￿]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  const ascii = (s) => s.replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
   const delay = (ms) => new Promise((r) => setTimeout(r, ms));
   const find = (sel) => sel.startsWith('xpath=')
     ? document.evaluate(sel.slice(6), document, null, 9, null).singleNodeValue
@@ -205,12 +208,12 @@ CRAWL_ACTIONS_TAIL :: `
   };
 })()`
 
-// crawl_actions_begin evaluates the wrapped actions; the control function stays in
-// page.eval_value (protected until the custom script's eval replaces it, or page_close).
+// crawl_actions_begin evaluates the wrapped actions; the control function stays
+// with the page for lava.page_call_eval_value, until the custom script's eval replaces it.
 // Returns false when the job ended: the page was killed, or the wrapper failed to
 // evaluate.
 @(private)
-crawl_actions_begin :: proc(job: ^Crawl_Job, page: ^Page) -> bool {
+crawl_actions_begin :: proc(job: ^Crawl_Job, page: ^lava.Page) -> bool {
 	literal, err := json.marshal(job.actions, allocator = context.temp_allocator)
 
 	if err != nil {
@@ -233,9 +236,9 @@ crawl_actions_begin :: proc(job: ^Crawl_Job, page: ^Page) -> bool {
 		},
 		context.temp_allocator,
 	)
-	_, ok := page_eval(page, source, job.url)
+	_, ok := lava.page_eval(page, source, job.url)
 
-	if page.finished {
+	if lava.page_is_finished(page) {
 		return false
 	}
 
@@ -251,8 +254,8 @@ crawl_actions_begin :: proc(job: ^Crawl_Job, page: ^Page) -> bool {
 // `results` (job.allocator) is the results JSON and `message` (job.allocator) the failed
 // action's error.
 @(private)
-crawl_actions_step :: proc(job: ^Crawl_Job, page: ^Page) -> (reply: Actions_Reply, results: string, message: string) {
-	raw, threw := crawl_probe_call(job, page)
+crawl_actions_step :: proc(job: ^Crawl_Job, page: ^lava.Page) -> (reply: Actions_Reply, results: string, message: string) {
+	raw, threw := lava.page_call_eval_value(page, job.allocator)
 
 	if threw {
 		delete(raw, job.allocator)

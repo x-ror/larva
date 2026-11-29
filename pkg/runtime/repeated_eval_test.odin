@@ -6,7 +6,6 @@ package lava_runtime
 
 import "core:testing"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // Proves that a thread can run many lava.eval calls in a row and that each one gives
 // back everything it rooted. A Lava-only test: it is about our own JSC context
@@ -71,9 +70,7 @@ repeated_eval_stays_correct :: proc(t: ^testing.T) {
 	// reading is taken after it and every later eval must leave the count where it was.
 	before: int
 	for i in 0 ..< 12 {
-		loop := eventloop.init()
-		// eval consumes (destroys) the loop on every path; do not destroy it here.
-		result := eval(REPEATED_EVAL_SOURCE, "<repeated-eval-test>", &loop, false)
+		result := eval(REPEATED_EVAL_SOURCE, "<repeated-eval-test>", .Virtual, false)
 		defer result_destroy(&result)
 
 		testing.expectf(

@@ -6,7 +6,6 @@ package lava_runtime
 import "core:fmt"
 import "core:strings"
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // An aborted fetch() ends its transfer (fetch.odin fetch_cancel_fn_cb): the connection
 // goes away, rather than the request running on to its answer with nobody left to read
@@ -43,9 +42,7 @@ setTimeout(() => {
 		},
 		context.temp_allocator,
 	)
-	loop := eventloop.init(real_time = true)
-	// eval consumes (destroys) the loop on every path; do not destroy it here.
-	result := eval(src, "<fetch-abort-cancels>", &loop, false)
+	result := eval(src, "<fetch-abort-cancels>", .Real_Time, false)
 	defer result_destroy(&result)
 
 	testing.expectf(

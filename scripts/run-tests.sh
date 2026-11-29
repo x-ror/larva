@@ -26,7 +26,7 @@ printf '%s\n' '== Odin tests =='
 # disagreed with the Makefile about how the suite is meant to run. (It is not a
 # race fix — the stale-wakeup defect this suite caught reproduces at one thread
 # too — it just stops CI from contradicting the documented requirement.)
-"$ODIN" test "$ROOT_DIR/pkg/runtime/eventloop" -define:ODIN_TEST_THREADS=1
+"$ODIN" test "$ROOT_DIR/pkg/eventloop" -define:ODIN_TEST_THREADS=1
 # pkg/runtime unit tests (links JSC like cmd/lava).
 "$ODIN" test "$ROOT_DIR/pkg/runtime" -collection:lava="$ROOT_DIR"
 # pkg/html links lexbor, which is built for Linux only (pkg/html/lexbor.odin). pkg/http's

@@ -1,8 +1,8 @@
 package lava_runtime
 
 import "core:strings"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // setup_page_environment installs the Window globals on a fresh page context: the
 // timers, console, queueMicrotask, performance and every Web API global the module

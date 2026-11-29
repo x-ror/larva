@@ -5,7 +5,6 @@ import "base:runtime"
 import "core:mem"
 import "core:sync"
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // A page's fetch() request (pkg/runtime/fetch.odin's Fetch_Request) is made inside a
 // `proc "c"` native, whose ambient allocator is runtime.default_context()'s heap, and is
@@ -57,12 +56,11 @@ eval_fetch_requests_free_through_the_runtime_allocator :: proc(t: ^testing.T) {
 	}
 	context.allocator = mem.Allocator{counting_allocator_proc, &counting}
 
-	loop := eventloop.init()
 	src := `fetch('http://127.0.0.1:1/').then(() => {}, () => {});
 const ac = new AbortController();
 fetch('http://127.0.0.1:1/aborted', { signal: ac.signal }).catch(() => {});
 ac.abort();`
-	result := eval(src, "<fetch-alloc-test>", &loop, false)
+	result := eval(src, "<fetch-alloc-test>", .Virtual, false)
 	testing.expectf(t, result.status == .Ok, "eval: %v %s", result.status, result.message)
 	result_destroy(&result)
 

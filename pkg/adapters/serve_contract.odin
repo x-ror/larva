@@ -31,29 +31,36 @@ import proxy "lava:pkg/http/proxy"
 //   idle_ms   the quiet window a network-idle wait needs, in ms (default
 //             DEFAULT_IDLE_MS); only with a network-idle `wait`.
 //   selector  a CSS selector list to wait for after `load`.
-//   script    a custom script, run after the selector wait (Crawl_Job.script).
+//   script    a custom script, run after the selector wait (Crawl_Config.script).
 //   result    `html` (the default: the serialized document) or `script` (the JSON
 //             value the script resolved with; needs `script`).
 //   timeout   the hard per-request kill timeout in ms, navigation included
 //             (Server_Config.default_timeout_ms when absent, at most max_timeout_ms).
 //   token     must equal Server_Config.token when one is configured.
 //   session   an id (1-128 printable ASCII bytes, no space) naming a session: every
-//             request with the same id shares one cookie jar — the document fetch and
+//             request with the same id shares one network session — its cookies, its
+//             TLS sessions and its proxy (see `proxy`) — the document fetch and
 //             the page's own fetch/XMLHttpRequest/document.cookie alike — so a login or
 //             a pagination flow carries its cookies from one request to the next (#9).
 //             A session unused for Server_Config.session_ttl_ms is forgotten, and past
-//             max_sessions the least recently used goes. Without `session` the request
-//             has a jar of its own, empty at the start and gone at the end.
+//             max_sessions the least recently used idle one goes. Without `session` the
+//             request is a session of its own, empty at the start and gone at the end.
 //   cookies   seed cookies, stored in the request's jar before navigation as if the
 //             target URL had set them: `name=value; name2=value2`, or a JSON array of
 //             set-cookie-strings (`["a=1; Domain=example.com; HttpOnly"]`) when they
-//             need attributes. A cookie the jar refuses is a bad_request.
+//             need attributes. A cookie the jar refuses is a bad_request, which makes no
+//             session and leaves an existing one as it was.
 //   proxy     `http://[user:password@]host[:port]`: the navigation and the page's own
 //             fetch/XMLHttpRequest go through this HTTP proxy — absolute-form for http
 //             targets, a CONNECT tunnel for https, Basic Proxy-Authorization from the
 //             credentials (pkg/http/proxy). A proxy that cannot be reached, refuses the
 //             tunnel or answers 407 fails the request with `proxy_failed`; a page's own
 //             request through a failing proxy rejects as a network error would.
+//             With `session`, the request that first names the session fixes its proxy
+//             (or none) for the session's life: later requests without `proxy` use it. A
+//             later request with another one is an override for that request and its
+//             page alone: it shares the session's cookies, but not its TLS sessions, so
+//             that a site cannot link the two exit addresses by a resumed handshake.
 //   actions   a JSON array of page actions (#15's actions DSL, cut to an MVP), run in
 //             order after the `wait` condition and before the selector wait, the script
 //             and the capture — #15's production order. Each is an object with `type`
@@ -74,7 +81,7 @@ import proxy "lava:pkg/http/proxy"
 //             action did is HEADER_ACTIONS. The first action that fails ends the list
 //             and the request: `action_failed`, or `unsupported` for a click that would
 //             navigate (a link off the page, a form's submit), which this stage cannot
-//             follow — the caller takes such a page to Chrome. See page_crawl_actions.odin
+//             follow — the caller takes such a page to Chrome. See crawl_actions.odin
 //             for what each action dispatches. A list that is not this shape is
 //             `actions_invalid` before any navigation; a `type` not listed (#15's Hover,
 //             NavigateTo, IfElementExists…) is `unsupported`.
@@ -137,7 +144,8 @@ Error_Code :: enum {
 	Selector_Not_Found,
 	// The page was killed by its CPU budget (or another per-page limit).
 	Page_Killed,
-	// The document could not be captured (serialized).
+	// The document could not be captured (serialized). Not an emptied one: that is a 200
+	// with an empty body.
 	Capture_Failed,
 	// An action failed: no element matched, a waitFor timed out, an eval threw.
 	// HEADER_ACTIONS says which.

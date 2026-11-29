@@ -7,7 +7,6 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // JSC's WTF::RunLoop, driven (#91): FinalizationRegistry cleanups run, each in its own
 // page's tick. What no oracle can see is pinned here: which thread adopts the drive, that
@@ -156,8 +155,7 @@ let links = 0;
 @(test)
 eval_runs_a_finalization_cleanup :: proc(t: ^testing.T) {
 	on_fresh_thread(t, proc(t: ^testing.T) {
-		loop := eventloop.init(real_time = true)
-		result := eval(EVAL_FR_PAGE, "<fr-eval>", &loop, false, collect_before_the_loop, t)
+		result := eval(EVAL_FR_PAGE, "<fr-eval>", .Real_Time, false, collect_before_the_loop, t)
 		defer result_destroy(&result)
 		testing.expectf(
 			t,
@@ -489,11 +487,10 @@ cond_reported :: proc(page: ^Page, user_data: rawptr) -> bool {
 page_sees_finalization_cleanups_as_chrome_does :: proc(t: ^testing.T) {
 	on_fresh_thread(t, proc(t: ^testing.T) {
 		page: Page
-		loop := eventloop.init(real_time = true)
 
-		if !page_create(&page, "<deferred-chrome>", &loop, limits = DRIVE_LIMITS) {
+		if !page_create(&page, "<deferred-chrome>", {clock = .Real_Time}, limits = DRIVE_LIMITS) {
 			testing.expect(t, false, "page_create refused the page")
-			result, _ := page_close(&page)
+			result := page_close(&page)
 			result_destroy(&result)
 			return
 		}
@@ -528,7 +525,7 @@ page_sees_finalization_cleanups_as_chrome_does :: proc(t: ^testing.T) {
 			testing.expect(t, false, "could not read the report")
 		}
 
-		result, _ := page_close(&page)
+		result := page_close(&page)
 		result_destroy(&result)
 	})
 }
@@ -579,11 +576,10 @@ runloop_page_without_its_replacements_keeps_no_engine_original :: proc(t: ^testi
 deferred_enqueue_refuses_a_closed_page :: proc(t: ^testing.T) {
 	on_fresh_thread(t, proc(t: ^testing.T) {
 		page: Page
-		loop := eventloop.init(real_time = true)
 
-		if !page_create(&page, "<closed-enqueue>", &loop, limits = DRIVE_LIMITS) {
+		if !page_create(&page, "<closed-enqueue>", {clock = .Real_Time}, limits = DRIVE_LIMITS) {
 			testing.expect(t, false, "page_create refused the page")
-			result, _ := page_close(&page)
+			result := page_close(&page)
 			result_destroy(&result)
 			return
 		}
@@ -603,7 +599,7 @@ deferred_enqueue_refuses_a_closed_page :: proc(t: ^testing.T) {
 
 		live := jsc.JSObjectCallAsFunction(ctx, cast(jsc.JSObjectRef)enqueue, nil, 3, raw_data(args[:]), nil)
 		testing.expect(t, live != nil && jsc.JSValueToBoolean(ctx, live), "a live page's enqueue refused")
-		result, _ := page_close(&page)
+		result := page_close(&page)
 		result_destroy(&result)
 
 		closed := jsc.JSObjectCallAsFunction(ctx, cast(jsc.JSObjectRef)enqueue, nil, 3, raw_data(args[:]), nil)

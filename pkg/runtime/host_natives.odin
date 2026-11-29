@@ -86,27 +86,6 @@ host_cell_object :: proc "contextless" (bits: u64) -> jsc.JSObjectRef {
 	return jsc.JSObjectRef(uintptr(bits))
 }
 
-// js_int_arg reads an integer argument without a C-API call when it is an
-// immediate int32 (the common case for offsets/lengths from the JS layer).
-js_int_arg :: proc(ctx: jsc.JSContextRef, v: jsc.JSValueRef) -> int {
-	if x, ok := jsc.value_int32(ctx, v); ok {
-		return int(x)
-	}
-
-	return int(jsc.JSValueToNumber(ctx, v, nil))
-}
-
-// js_int_value encodes an integer result without a C-API call when possible.
-js_int_value :: proc(ctx: jsc.JSContextRef, v: int) -> jsc.JSValueRef {
-	if v >= -2147483648 && v <= 2147483647 {
-		if r, ok := jsc.make_int32(ctx, i32(v)); ok {
-			return r
-		}
-	}
-
-	return jsc.JSValueMakeNumber(ctx, f64(v))
-}
-
 @(private = "file")
 Host_Native_Key :: struct {
 	ctx:  rawptr,
@@ -141,7 +120,7 @@ Host_Native_Key :: struct {
 // runner (a per-test tracking allocator over a rollback stack that is
 // free_all'd between tests) or an embedder's per-eval arena, every later insert
 // writes through a reclaimed backing and corrupts whatever now occupies it.
-// Same rule Runtime_State.module_cache already follows (globals.odin).
+// Same rule new_runtime_state follows for Runtime_State.active_fetches (runtime_state.odin).
 @(private = "file", thread_local)
 g_host_native_fns: map[Host_Native_Key]jsc.JSObjectRef
 @(private = "file", thread_local)
@@ -432,8 +411,8 @@ host_natives_release_context :: proc(ctx: jsc.JSContextRef, alloc: mem.Allocator
 // `arity` is the function's `.length`. It defaults to 1 because that is right for
 // almost every `native.*` binding, which JS-internal code reaches through the
 // factory's fourth argument where `.length` is unobservable. It matters for the
-// few natives injected onto globalThis (setTimeout & co, globals.odin), where
-// `.length` IS user-visible and Node is the oracle.
+// few natives injected onto globalThis (setTimeout & co, timers.odin), where
+// `.length` IS user-visible and Chrome is the oracle.
 //
 // THE TWO CREATION PATHS ARE NOT OBSERVABLY EQUIVALENT, which earlier comments
 // left the reader to assume. Measured on setTimeout (2026-07-28; node row re-probed

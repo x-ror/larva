@@ -39,7 +39,7 @@ changed paths require. -->
 - [ ] `make test`
 - [ ] `make test-web`
 - [ ] `make test-dom`
-- [ ] `make test-adapters-odin` and `make test-serve-smoke` (if `pkg/adapters` or `page_crawl.odin` changed)
+- [ ] `make test-adapters-odin` and `make test-serve-smoke` (if `pkg/adapters` or `page_driver.odin` changed)
 - [ ] `make test-fetch-html-smoke` (if `pkg/http` / `pkg/html` / `pkg/tls` changed)
 - [ ] `make bench` (if perf claimed)
 

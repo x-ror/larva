@@ -7,12 +7,13 @@ import "core:c"
 import "core:fmt"
 import "core:net"
 import "core:strings"
+import "core:sync"
 import "core:sys/posix"
 import "core:testing"
 import "core:thread"
-import cookie "lava:pkg/http/cookie"
+import eventloop "lava:pkg/eventloop"
 import proxy "lava:pkg/http/proxy"
-import eventloop "lava:pkg/runtime/eventloop"
+import net_session "lava:pkg/session"
 import openssl "lava:pkg/tls"
 
 // fetch() over HTTP/2 end to end (#7): an in-process TLS server (BoringSSL, the archives
@@ -72,6 +73,7 @@ foreign boringssl_server {
 	SSL_CTX_use_PrivateKey_file :: proc(ctx: openssl.SSL_CTX, file: cstring, type: c.int) -> c.int ---
 	SSL_CTX_set_alpn_select_cb :: proc(ctx: openssl.SSL_CTX, cb: Alpn_Select_Proc, arg: rawptr) ---
 	SSL_accept :: proc(ssl: openssl.SSL) -> c.int ---
+	SSL_session_reused :: proc(ssl: openssl.SSL) -> c.int ---
 	SSL_has_application_settings :: proc(ssl: openssl.SSL) -> c.int ---
 	SSL_get0_peer_application_settings :: proc(ssl: openssl.SSL, out_data: ^[^]u8, out_len: ^c.size_t) ---
 }
@@ -114,6 +116,10 @@ H2_Server :: struct {
 	alps:     bool,
 	alps_hex: [256]byte,
 	alps_len: int,
+	// Whether the last connection resumed a TLS session, and how many were accepted: the
+	// count is written after the flag, so a test that reads it first sees that flag.
+	resumed:  bool,
+	accepted: int,
 }
 
 // One HTTP/2 connection's server state; one request stream at a time is all the client
@@ -157,7 +163,8 @@ keep :: proc(resp: Response, user_data: rawptr) {
 
 @(private = "file")
 run_fetch :: proc(req: Request) -> (resp: Response, err: Error) {
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 	err = fetch(&loop, req, keep, &resp)
 	eventloop.run(&loop)
 	eventloop.destroy(&loop)
@@ -277,6 +284,8 @@ serve_conn :: proc(s: ^H2_Server, client: net.TCP_Socket) {
 		return
 	}
 
+	s.resumed = SSL_session_reused(ssl) == 1
+	sync.atomic_add(&s.accepted, 1)
 	buf: [16 * 1024]byte
 	s.alps = SSL_has_application_settings(ssl) == 1
 
@@ -513,9 +522,9 @@ h2_fetch_follows_a_redirect_with_its_cookie :: proc(t: ^testing.T) {
 		return
 	}
 
-	jar: cookie.Jar
-	cookie.jar_init(&jar)
-	defer cookie.jar_destroy(&jar)
+	shared: net_session.Session
+	net_session.init(&shared)
+	defer net_session.destroy(&shared)
 	url := fmt.tprintf("https://127.0.0.1:%d/redirect", s.port)
 	caller := []Header {
 		{"X-Test", "1"},
@@ -525,7 +534,7 @@ h2_fetch_follows_a_redirect_with_its_cookie :: proc(t: ^testing.T) {
 		{"Upgrade", "websocket"},
 		{"TE", "gzip"},
 	}
-	resp, err := run_fetch({url = url, cookie_jar = &jar, headers = caller})
+	resp, err := run_fetch({url = url, session = &shared, headers = caller})
 	defer response_destroy(&resp)
 	testing.expect_value(t, err, Error.None)
 
@@ -685,28 +694,19 @@ h2_fetch_through_a_connect_tunnel :: proc(t: ^testing.T) {
 		return
 	}
 
-	listener, err := net.listen_tcp({net.IP4_Loopback, 0})
+	tunnel: Tunnel
 
-	if !testing.expectf(t, err == nil, "listen: %v", err) {
+	if !tunnel_start(t, &tunnel) {
 		return
 	}
 
-	endpoint, _ := net.bound_endpoint(listener)
-	tunnel := Tunnel {
-		listener = listener,
-	}
-	tunnel_thread := thread.create_and_start_with_poly_data(&tunnel, serve_one_tunnel)
-	p, parsed := proxy.parse(fmt.tprintf("http://127.0.0.1:%d", endpoint.port))
-	defer proxy.destroy(&p)
-	testing.expect(t, parsed, "proxy.parse")
-	resp, _ := run_fetch({url = fmt.tprintf("https://127.0.0.1:%d/headers", s.port), proxy = p, timeout_ms = 5_000})
+	resp, _ := run_fetch(
+		{url = fmt.tprintf("https://127.0.0.1:%d/headers", s.port), proxy_override = tunnel.proxy, timeout_ms = 5_000},
+	)
 	defer response_destroy(&resp)
 	// The fetch's loop is gone, so its connection is closed and the relay has returned;
 	// a tunnel that was never used is still in accept, which the shutdown ends.
-	net.shutdown(listener, .Both)
-	thread.join(tunnel_thread)
-	thread.destroy(tunnel_thread)
-	net.close(listener)
+	tunnel_stop(&tunnel)
 
 	testing.expectf(
 		t,
@@ -728,17 +728,115 @@ h2_fetch_through_a_connect_tunnel :: proc(t: ^testing.T) {
 	testing.expect(t, strings.has_prefix(string(resp.body[:]), ":method: GET\n"), "the request did not arrive as HTTP/2")
 }
 
-// One CONNECT proxy connection, as serve_one_tunnel saw it. Written by the tunnel thread
-// only, read by the test only after joining it.
+// A TLS session a request was issued is resumed by the same Larva session's next request
+// to that host and by nothing else (docs/LARVA.md decision 3): not another session's, not
+// a sessionless request's, and not one that goes through a proxy of its own — which does
+// not leave its own behind either. A server that issues tickets is the witness: it says
+// whether each handshake resumed.
+@(test)
+tls_sessions_stay_in_their_session :: proc(t: ^testing.T) {
+	s, ok := h2_server_start(t)
+	defer h2_server_stop(s)
+
+	if !ok {
+		return
+	}
+
+	// localhost, not 127.0.0.1: an IP literal has no SNI, and nothing is cached for it.
+	// On the heap: each loop's tick frees the temp arena.
+	url := fmt.aprintf("https://localhost:%d/headers", s.port)
+	defer delete(url)
+	a, b, c: net_session.Session
+	for session in ([]^net_session.Session{&a, &b, &c}) {
+		net_session.init(session)
+	}
+	defer for session in ([]^net_session.Session{&a, &b, &c}) {
+		net_session.destroy(session)
+	}
+
+	Step :: struct {
+		what:     string,
+		session:  ^net_session.Session,
+		override: bool,
+		resumed:  bool,
+	}
+	steps := [?]Step {
+		{"a's first request", &a, false, false},
+		{"a's second request", &a, false, true},
+		{"another session's request", &b, false, false},
+		{"a sessionless request", nil, false, false},
+		{"another sessionless request", nil, false, false},
+		{"a's request through a proxy of its own", &a, true, false},
+		{"c's first request, through a proxy of its own", &c, true, false},
+		{"c's next request, direct", &c, false, false},
+	}
+
+	for step, i in steps {
+		req := Request {
+			url        = url,
+			session    = step.session,
+			timeout_ms = 5_000,
+		}
+		tunnel: Tunnel
+
+		if step.override {
+			if !tunnel_start(t, &tunnel) {
+				return
+			}
+
+			req.proxy_override = tunnel.proxy
+		}
+
+		resp, err := run_fetch(req)
+		testing.expectf(t, err == .None && resp.error == .None, "%s: %v, %v", step.what, err, resp.error)
+		response_destroy(&resp)
+		testing.expect_value(t, sync.atomic_load(&s.accepted), i + 1)
+		testing.expectf(t, s.resumed == step.resumed, "%s: resumed=%v", step.what, s.resumed)
+
+		if step.override {
+			tunnel_stop(&tunnel)
+		}
+	}
+}
+
+// Tunnel is a CONNECT proxy for one connection, on a thread of its own, and what that
+// connection did. The thread alone writes the latter; a test reads it after tunnel_stop.
 @(private = "file")
 Tunnel :: struct {
 	listener:    net.TCP_Socket,
+	thread:      ^thread.Thread,
+	proxy:       proxy.Proxy,
 	// The request line of the CONNECT head, without its CRLF.
 	connect:     [128]byte,
 	connect_len: int,
 	// Bytes copied each way once the tunnel was up.
 	to_origin:   int,
 	to_client:   int,
+}
+
+@(private = "file")
+tunnel_start :: proc(t: ^testing.T, tunnel: ^Tunnel) -> bool {
+	listener, err := net.listen_tcp({net.IP4_Loopback, 0})
+
+	if !testing.expectf(t, err == nil, "listen: %v", err) {
+		return false
+	}
+
+	endpoint, _ := net.bound_endpoint(listener)
+	parsed: bool
+	tunnel.listener = listener
+	tunnel.thread = thread.create_and_start_with_poly_data(tunnel, serve_one_tunnel)
+	tunnel.proxy, parsed = proxy.parse(fmt.tprintf("http://127.0.0.1:%d", endpoint.port))
+	return testing.expect(t, parsed, "proxy.parse")
+}
+
+@(private = "file")
+tunnel_stop :: proc(tunnel: ^Tunnel) {
+	net.shutdown(tunnel.listener, .Both)
+	thread.join(tunnel.thread)
+	thread.destroy(tunnel.thread)
+	net.close(tunnel.listener)
+	proxy.destroy(&tunnel.proxy)
 }
 
 // serve_one_tunnel is a CONNECT proxy for one connection: it reads the CONNECT head,
@@ -768,7 +866,8 @@ serve_one_tunnel :: proc(tunnel: ^Tunnel) {
 	// "CONNECT 127.0.0.1:<port> HTTP/1.1"
 	line := strings.truncate_to_byte(string(head[:n]), '\r')
 	tunnel.connect_len = copy(tunnel.connect[:], line)
-	target := strings.split(line, " ", context.temp_allocator)[1]
+	authority := strings.split(line, " ", context.temp_allocator)[1]
+	target, _ := strings.replace(authority, "localhost", "127.0.0.1", 1, context.temp_allocator)
 	ep, ep_ok := net.parse_endpoint(target)
 
 	if !ep_ok {

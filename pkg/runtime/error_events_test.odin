@@ -1,10 +1,9 @@
 package lava_runtime
 
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // The page's error reporting (pkg/runtime/js/internal/error_event.js, report_uncaught and
-// unhandled_rejection_cb in pkg/runtime/globals.odin): an uncaught error is the window's
+// unhandled_rejection_cb in pkg/runtime/uncaught.odin): an uncaught error is the window's
 // `error`, a rejection nobody handled its `unhandledrejection`, and one a handler
 // canceled is not the page's failure (exit code 0). Lava-only for two reasons. Chrome
 // fires `unhandledrejection` in a task after the rejecting one, so no recorded page case
@@ -51,9 +50,7 @@ setTimeout(function () { throw 't'; });
 @(test)
 error_events_decide_the_exit_code :: proc(t: ^testing.T) {
 	run :: proc(t: ^testing.T, source: string, want: int, what: string) {
-		loop := eventloop.init()
-		// eval consumes (destroys) the loop on every path.
-		result := eval(source, "<error-events-test>", &loop, false)
+		result := eval(source, "<error-events-test>", .Virtual, false)
 		defer result_destroy(&result)
 		testing.expectf(
 			t,

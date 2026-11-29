@@ -7,19 +7,24 @@ before any structural change.
 
 Layering (never blur it):
 
-| Layer                    | Path                    | Holds                                                     |
-| ------------------------ | ----------------------- | --------------------------------------------------------- |
-| CLI                      | `cmd/lava`              | argv → loop / `serve` → `runtime.eval/run_file`           |
-| Runtime orchestration    | `pkg/runtime`           | globals, internal modules, natives, page lifecycle        |
-| Embedded spec surface    | `pkg/runtime/js/**.js`  | `fetch`, streams, `URL`, Blob, DOM, encoding…             |
-| Engine FFI / private ABI | `pkg/jsc`               | JSC C API, string/view/host ABI, probes                   |
-| Event loop               | `pkg/runtime/eventloop` | phases, timers, io_uring/epoll, threadpool                |
-| HTML parser              | `pkg/html`              | lexbor FFI + C shim, incremental `Parser`, DOM, layout    |
-| HTTP client              | `pkg/http`              | HTTP/1.1 over the event loop, cookies, proxy, no JS       |
-| TLS (BoringSSL bindings) | `pkg/tls`               | client SSL with Chrome ClientHello, shared by both stacks |
-| Client profiles          | `pkg/profile`           | browser UA, headers, and TLS ClientHello profiles         |
-| Server adapter           | `pkg/adapters`          | `lava serve` HTTP crawling adapter                        |
-| Test helpers             | `pkg/testutil`          | what several packages' Odin tests share; tests import it  |
+| Layer                    | Path                   | Holds                                                       |
+| ------------------------ | ---------------------- | ----------------------------------------------------------- |
+| CLI                      | `cmd/lava`             | argv → loop / `serve` → `runtime.eval/run_file`             |
+| Runtime orchestration    | `pkg/runtime`          | globals, internal modules, natives, page lifecycle          |
+| Embedded spec surface    | `pkg/runtime/js/**.js` | `fetch`, streams, `URL`, Blob, DOM, encoding…               |
+| Engine FFI / private ABI | `pkg/jsc`              | JSC C API, string/view/host ABI, probes                     |
+| Event loop               | `pkg/eventloop`        | phases, timers, io_uring/epoll, threadpool                  |
+| HTML parser              | `pkg/html`             | lexbor FFI + C shim, incremental `Parser`, DOM, layout      |
+| HTTP client              | `pkg/http`             | HTTP/1.1 over the event loop, cookies, proxy, no JS         |
+| TLS (BoringSSL bindings) | `pkg/tls`              | client SSL with Chrome ClientHello, shared by both stacks   |
+| Network session          | `pkg/session`          | cookie jar, proxy, TLS sessions and profile one client uses |
+| Client profiles          | `pkg/profile`          | browser UA, headers, and TLS ClientHello profiles           |
+| Server adapter           | `pkg/adapters`         | `lava serve` HTTP crawling adapter                          |
+| Test helpers             | `pkg/testutil`         | what several packages' Odin tests share; tests import it    |
+
+Which package may import which is `LAYERS` in `scripts/lib/odin-graph-check.mjs`;
+`make check` fails on an import outside it, and on an allowed edge nothing uses.
+Adding an edge is a structural change.
 
 ---
 
@@ -59,8 +64,8 @@ a PR that fails one of them does not merge regardless of how fast it is.
 Before writing new low-level code, prove nothing already implements it. Search in
 this order and stop at the first real fit:
 
-1. **In-repo** — `pkg/runtime/*.odin`, `pkg/jsc`, `pkg/runtime/eventloop`,
-   `pkg/runtime/picohttpparser`. Duplicating our own helper is the most common
+1. **In-repo** — `pkg/runtime/*.odin`, `pkg/jsc`, `pkg/eventloop`,
+   `pkg/picohttpparser`. Duplicating our own helper is the most common
    defect in this codebase.
 2. **Odin `core:`** — the SDK is large and already covers most of what a runtime
    needs (`core:net`, `core:crypto/*`, `core:encoding/*`, `core:sys/linux/uring`,
@@ -105,7 +110,7 @@ its own, with the `make sdk-diff` report in its body.
 ```sh
 make env              # pinned Odin vs local compiler/SDK, C libs, node, cores — read first
 make sdk-diff         # SDK additions/breaks vs the pin (TO=<rev>, default the SDK checkout's HEAD)
-make check            # Odin type-check (incl. windows/darwin cross-target front-end)
+make check            # package layers + Odin type-check (incl. windows/darwin cross-target front-end)
 make check-js         # bun fmt --check + JS module graph + node:test over scripts/ + primordials ratchet
 make check-md         # bun fmt + markdownlint over the repo's docs (make fix-md auto-fixes)
 make check-actions    # actionlint over .github/workflows

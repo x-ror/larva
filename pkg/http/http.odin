@@ -2,11 +2,11 @@ package larva_http
 
 import "base:runtime"
 import "core:strings"
+import eventloop "lava:pkg/eventloop"
 import cookie "lava:pkg/http/cookie"
 import proxy "lava:pkg/http/proxy"
 import profile "lava:pkg/profile"
-import eventloop "lava:pkg/runtime/eventloop"
-import pico "lava:pkg/runtime/picohttpparser"
+import net_session "lava:pkg/session"
 
 // The Fetch standard's redirect limit.
 MAX_REDIRECTS :: 20
@@ -24,9 +24,13 @@ MAX_HEAD_BYTES :: 64 * 1024
 @(private)
 Ascii_Set :: bit_set[byte(0) ..< 128;u128]
 
-// The parser's {name, value} pair, reused rather than declared twice. Headers in a
-// Request or Response are owned copies, not views into a parse buffer.
-Header :: pico.Header
+// Headers in a Request or Response are owned copies, not views into a parse buffer. The
+// response-head parser has its own pair of the same layout (picohttpparser.Header), so
+// that only the transport, which parses, links the parser.
+Header :: struct {
+	name:  string,
+	value: string,
+}
 
 // What a request fetches; it picks the header set the profile sends (pkg/profile).
 Destination :: profile.Destination
@@ -63,16 +67,21 @@ Request :: struct {
 	body:           []byte,
 	timeout_ms:     int, // the whole transfer, redirects included; 0 is DEFAULT_TIMEOUT_MS
 	max_body_bytes: int, // 0 is DEFAULT_MAX_BODY_BYTES
-	// The session's cookies (pkg/http/cookie), or nil to send and keep none. Every hop of
-	// the transfer, redirects included, stores the Set-Cookie it answers with before
-	// following it, and sends the Cookie header the jar then holds for its URL — unless
-	// `headers` carries a Cookie of its own, which wins on every hop that keeps it. The
-	// jar is borrowed: it must outlive on_done, and only the loop thread may touch it
-	// while the transfer runs.
-	cookie_jar:     ^cookie.Jar,
-	// The proxy every hop goes through (pkg/http/proxy), or the zero value for none.
-	// Copied by fetch.
-	proxy:          proxy.Proxy,
+	// The session the request belongs to (pkg/session): the cookies it sends and stores,
+	// the proxy every hop goes through, the TLS sessions it resumes and the client it
+	// says it is. nil for none of them: no cookies, a direct connection, a full handshake,
+	// the default profile. Borrowed: it must outlive on_done. Every hop of the transfer,
+	// redirects included, stores the Set-Cookie it answers with before following it, and
+	// sends the Cookie header the jar then holds for its URL — unless `headers` carries a
+	// Cookie of its own, which wins on every hop that keeps it.
+	session:        ^net_session.Session,
+	// The caller sends and stores the session's cookies itself.
+	own_cookies:    bool,
+	// A proxy for this request alone, instead of the session's; the zero value for the
+	// session's. Copied by fetch. The request then neither resumes the session's TLS
+	// sessions nor adds to them: a site that issued one to the session's exit address
+	// would see it come back from another, and link the two.
+	proxy_override: proxy.Proxy,
 	// What the request fetches, and in which mode: they pick the profile's header set and
 	// the Sec-Fetch-* values. The zero values are a navigation.
 	destination:    Destination,

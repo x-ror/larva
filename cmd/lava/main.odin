@@ -5,11 +5,11 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 import adapters "lava:pkg/adapters"
+import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import http "lava:pkg/http"
-import cookie "lava:pkg/http/cookie"
 import lava_runtime "lava:pkg/runtime"
-import eventloop "lava:pkg/runtime/eventloop"
+import session "lava:pkg/session"
 
 VERSION :: "0.1.0-dev"
 
@@ -96,14 +96,10 @@ eval_command :: proc(args: []string) {
 		os.exit(2)
 	}
 
-	loop := eventloop.init(real_time = true)
-	// eval tears the loop down before its JS context is released (it owns both); see
-	// the destroy call there. Calling destroy here instead would run the handles'
-	// dispose hooks against an already-freed context. print_result is eval's report
-	// hook rather than a call after it returns: the teardown joins the loop's pool
-	// workers, and a worker blocked without bound would otherwise hold back the report
+	// print_result is eval's report hook rather than a call after it returns: the
+	// teardown joins the loop's pool workers, and a worker blocked without bound would otherwise hold back the report
 	// of a top-level throw (see lava_runtime.Result_Hook).
-	result := lava_runtime.eval(args[0], "<eval>", &loop, true, report = print_result)
+	result := lava_runtime.eval(args[0], "<eval>", .Real_Time, true, report = print_result)
 	exit_code := result.exit_code
 	lava_runtime.result_destroy(&result)
 	os.exit(exit_code)
@@ -169,10 +165,9 @@ run_command :: proc(raw_args: []string) {
 		os.exit(2)
 	}
 
-	loop := eventloop.init(real_time = true)
-	// run_file forwards to eval, which tears the loop down before releasing its JS
-	// context and reports through print_result before that teardown (see eval_command).
-	result := lava_runtime.run_file(args[0], &loop, report = print_result, origin = opts.origin)
+	// run_file forwards to eval, which reports through print_result before its teardown
+	// (see eval_command).
+	result := lava_runtime.run_file(args[0], .Real_Time, report = print_result, origin = opts.origin)
 	exit_code := result.exit_code
 	lava_runtime.result_destroy(&result)
 	os.exit(exit_code)
@@ -193,7 +188,7 @@ workers_env_error :: proc(raw: string, set: bool) -> string {
 }
 
 // print_result routes through lava_runtime.process_write rather than fmt.println for the
-// reason globals.odin states about itself: fmt goes to core:os directly, which abandons
+// reason stdio.odin states about itself: fmt goes to core:os directly, which abandons
 // its write loop on the first errno, so `lava eval` output and the synchronous throw
 // report truncated to one pipe buffer and exited 0 on a non-blocking stdout. Measured
 // before this change: `lava eval "'x'.repeat(300000)"` delivered 65536 bytes where node -p
@@ -459,11 +454,10 @@ page_command :: proc(args: []string) {
 		os.exit(1)
 	}
 
-	loop := eventloop.init(real_time = true)
 	result, output := lava_runtime.run_html_page(
 		data,
 		path,
-		&loop,
+		.Real_Time,
 		view,
 		report = print_result,
 		origin = origin,
@@ -548,11 +542,12 @@ fetch_command :: proc(args: []string) {
 	}
 
 	resp: http.Response
-	jar: cookie.Jar
-	cookie.jar_init(&jar)
-	loop := eventloop.init(real_time = true)
+	net_session: session.Session
+	session.init(&net_session)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 
-	if err := http.fetch(&loop, {url = args[0], cookie_jar = &jar}, on_done, &resp); err != .None {
+	if err := http.fetch(&loop, {url = args[0], session = &net_session}, on_done, &resp); err != .None {
 		fmt.eprintfln("lava fetch: %v", err)
 		eventloop.destroy(&loop)
 		os.exit(EXIT_USAGE)
@@ -560,7 +555,7 @@ fetch_command :: proc(args: []string) {
 
 	eventloop.run(&loop)
 	eventloop.destroy(&loop)
-	cookie.jar_destroy(&jar)
+	session.destroy(&net_session)
 	exit_code := print_fetched(&resp)
 	http.response_destroy(&resp)
 	os.exit(exit_code)

@@ -44,7 +44,7 @@ Ask of each structural change: _is there a version of this with zero new concept
 
 - **Layer**: engine/string/view/host ABI → `pkg/jsc`; Node Buffer codecs →
   `pkg/runtime/buffer*.odin`; HTTP → `http.odin` + `js/node/http.js`; loop
-  mechanics → `pkg/runtime/eventloop`; VM pooling and page/VM lifecycle →
+  mechanics → `pkg/eventloop`; VM pooling and page/VM lifecycle →
   `vm_pool.odin` and the page layer, not sprinkled through `eval`. Logic in the
   wrong package is a P1 even if it works — `environment.odin` accumulating a
   UTF-16 bridge is the standing example.

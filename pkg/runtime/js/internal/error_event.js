@@ -10,7 +10,7 @@
  * Two entries reach `report` and `reportRejection` below, and they are wired once, at this
  * module's eval, through internal/deferred's setReporters: from JS, deferred's
  * reportException (a listener's throw, dispatched before the next listener runs, as in
- * Chrome); from Odin, report_uncaught and unhandled_rejection_cb (pkg/runtime/globals.odin),
+ * Chrome); from Odin, report_uncaught and unhandled_rejection_cb (pkg/runtime/uncaught.odin),
  * which call them before they print anything.
  *
  * HTML's "error reporting mode": an error thrown while an `error` event is being

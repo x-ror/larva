@@ -75,9 +75,8 @@
   var context = webErrors.context;
 
   // The codecs this module needs are Odin natives handed in through the loader's
-  // fourth argument (pkg/runtime/globals.odin: the buffer bindings object, which is a
-  // table of natives, not the node:buffer module) and captured at module-eval. That
-  // leaves no `.call`, no `Reflect.apply` and no Buffer on any path.
+  // fourth argument (pkg/runtime/loader.odin: make_codec_bindings' table of natives) and
+  // captured at module-eval. That leaves no `.call`, no `Reflect.apply` and no Buffer on any path.
   //
   // Decoding: `Buffer.prototype.toString.call(bytes, 'utf8')` used to put a live
   // `Function.prototype.call` read on the RETURN path of decode() — replacing `.call`

@@ -8,10 +8,10 @@ import "core:slice"
 import "core:strings"
 import "core:sys/linux"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import cookie "lava:pkg/http/cookie"
 import proxy "lava:pkg/http/proxy"
-import eventloop "lava:pkg/runtime/eventloop"
-import pico "lava:pkg/runtime/picohttpparser"
+import pico "lava:pkg/picohttpparser"
 import profile "lava:pkg/profile"
 import openssl "lava:pkg/tls"
 
@@ -109,7 +109,10 @@ Transfer :: struct {
 	headers:     [dynamic]Header,
 	body:        []byte,
 	max_body:    int,
-	jar:         ^cookie.Jar, // borrowed from the Request; nil for none
+	// Borrowed from the Request's session; nil for none.
+	jar:         ^cookie.Jar,
+	tickets:     ^openssl.Session_Cache,
+	client:      ^profile.Client_Profile,
 	proxy:       proxy.Proxy, // owned; host "" for none
 	url_text:    string,
 	url:         Url,
@@ -167,8 +170,7 @@ transfer_start :: proc(
 		method = strings.clone(req.method if req.method != "" else "GET"),
 		body = slice.clone(req.body),
 		max_body = req.max_body_bytes if req.max_body_bytes > 0 else DEFAULT_MAX_BODY_BYTES,
-		jar = req.cookie_jar,
-		proxy = proxy.clone(req.proxy, allocator),
+		client = profile.default_profile(),
 		url_text = strings.clone(req.url),
 		url = url,
 		fd = -1,
@@ -178,6 +180,18 @@ transfer_start :: proc(
 		destination = req.destination,
 		req_mode = req.mode,
 		follow = req.redirect == .Follow,
+	}
+
+	if s := req.session; s != nil {
+		t.client = s.client
+		t.jar = nil if req.own_cookies else &s.jar
+	}
+
+	if req.proxy_override.host != "" {
+		t.proxy = proxy.clone(req.proxy_override, allocator)
+	} else if s := req.session; s != nil {
+		t.proxy = proxy.clone(s.proxy, allocator)
+		t.tickets = &s.tickets
 	}
 
 	if req.initiator != "" {
@@ -235,6 +249,7 @@ transfer_cancel :: proc(h: Handle) {
 request_context :: proc(t: ^Transfer) -> Request_Context {
 	return hop_context(
 		{
+			client = t.client,
 			destination = t.destination,
 			mode = t.req_mode,
 			method = t.method,
@@ -476,7 +491,7 @@ tunnel_read :: proc(t: ^Transfer) {
 
 @(private = "file")
 start_tls :: proc(t: ^Transfer) {
-	t.ssl = openssl.tls_new_client(uintptr(t.fd), t.url.host)
+	t.ssl = openssl.tls_new_client(uintptr(t.fd), t.url.host, &t.client.tls, t.tickets)
 
 	if t.ssl == nil {
 		openssl.ERR_clear_error()
@@ -561,7 +576,7 @@ start_write :: proc(t: ^Transfer) {
 // here to the stream's end.
 @(private = "file")
 start_h2 :: proc(t: ^Transfer) {
-	p := &profile.default_profile().h2
+	p := &t.client.h2
 	t.h2 = {
 		allocator = t.allocator,
 		resp      = &t.resp,
@@ -925,7 +940,10 @@ feed :: proc(t: ^Transfer, data: []byte) -> bool {
 			continue
 		}
 
-		return on_head(t, status, reason, parsed[:count], buf[consumed:])
+		// The parser's pair read as ours: the same two strings.
+		#assert(size_of(Header) == size_of(pico.Header))
+		#assert(offset_of(Header, value) == offset_of(pico.Header, value))
+		return on_head(t, status, reason, transmute([]Header)parsed[:count], buf[consumed:])
 	}
 }
 
@@ -933,7 +951,7 @@ feed :: proc(t: ^Transfer, data: []byte) -> bool {
 // redirect is followed before anything is copied out of the head, unless the head has
 // obs-fold lines, which have to be joined first.
 @(private = "file")
-on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []pico.Header, tail: []byte) -> bool {
+on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []Header, tail: []byte) -> bool {
 	// An absolute-form request's 407 is the proxy's own answer, not the site's.
 	if status == 407 && proxied(t) && !t.url.https {
 		finish(t, .Proxy)
@@ -1019,7 +1037,7 @@ on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []pico.Heade
 // name) continues the previous value; RFC 9112 §5.2 has a user agent join it with a
 // space. A fold before any header is malformed.
 @(private = "file")
-copy_headers :: proc(t: ^Transfer, headers: []pico.Header) -> bool {
+copy_headers :: proc(t: ^Transfer, headers: []Header) -> bool {
 	context.allocator = t.allocator
 	non_zero_reserve(&t.resp.headers, len(headers))
 	for &h in headers {
@@ -1170,7 +1188,7 @@ on_eof :: proc(t: ^Transfer, clean: bool) {
 // for SameSite=Strict cookies; each hop here is same-site with itself. Not recorded (the
 // fixture server has one site); stage 2's navigation work owns it.
 @(private = "file")
-store_cookies :: proc(t: ^Transfer, headers: []pico.Header) {
+store_cookies :: proc(t: ^Transfer, headers: []Header) {
 	if t.jar == nil {
 		return
 	}

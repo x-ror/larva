@@ -417,7 +417,7 @@ Stage 5 so far (#15): `lava serve [--listen ip:port] [--threads N]` (`pkg/adapte
 decision 5), an HTTP/1.1 server on one event loop in front of a page dispatcher. A
 `GET /render?url=…` request is fetched with pkg/http on the server's thread (no JS runs
 there), decoded, and handed to a dispatcher worker as a crawl job
-(`pkg/runtime/page_crawl.odin`): a page the runner ticks through a `Page_Driver` beside its
+(`pkg/adapters/crawl.odin`): a page the runner ticks through a `Page_Driver` beside its
 other pages, under its CPU budget and slicing, which parses and scripts the document, fires
 `load`, waits for an optional selector, runs an optional custom script (#15's
 `_resolve`/`_reject`/`_delay` contract, result as JSON) and serializes the DOM. The answer
@@ -436,7 +436,7 @@ or `xpath=` selectors, the page settling (and with a network-idle wait, going id
 each; every action's result is in `X-Larva-Actions`, the first failure ends the request
 with `action_failed`, and a click that would navigate (a link off the page, a form
 submit) is `unsupported`, since navigation is not followed
-(`pkg/runtime/page_crawl_actions.odin`). Not there yet: the rest of #15's actions
+(`pkg/adapters/crawl_actions.odin`). Not there yet: the rest of #15's actions
 DSL (hover, navigation, conditionals, loops, variables), the fixed body wait, cookie and network capture, proxies, identity and viewport
 parameters, gzip responses, keep-alive, a TLS listener, admission per host and capacity
 publishing, and CDP (stage 6). A served page's `src` scripts are fetched from the

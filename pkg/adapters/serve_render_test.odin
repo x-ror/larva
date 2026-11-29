@@ -438,6 +438,33 @@ serve_reports_a_page_killed_by_its_cpu_budget :: proc(t: ^testing.T) {
 	testing.expectf(t, after.status == 200, "the worker did not serve on after the kill: %s", describe(after))
 }
 
+// A document its script emptied is a document: 200 with nothing in it, not capture_failed.
+@(test)
+serve_answers_an_emptied_document :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	r := render(s.server.port, origin.port, "/empty")
+	defer reply_destroy(&r)
+	testing.expectf(
+		t,
+		r.status == 200 && reply_header(r, "Content-Length") == "0" && r.body == "",
+		"an emptied document: want 200 and no body: %s",
+		describe(r),
+	)
+}
+
 // The proxy fixture's credentials, `u:p`, as Basic.
 @(private = "file")
 PROXY_AUTH :: "Proxy-Authorization: Basic dTpw\r\n"
@@ -548,7 +575,8 @@ proxy_serve :: proc(p: ^Proxy_Fixture) {
 			text :=
 				`<!doctype html><body><p id="s">pending</p><script src="/s.js"></script>` +
 				`<p id="f">pending</p><script>fetch('http://127.0.0.1:1/data')` +
-				`.then((r) => r.text()).then((t) => { document.getElementById('f').textContent = t; })</script></body>`
+				`.then((r) => r.text()).then((t) => { document.getElementById('f').textContent = t; })` +
+				`.catch(() => {})</script></body>`
 			response = fmt.bprintf(
 				out[:],
 				"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
@@ -636,4 +664,63 @@ serve_routes_through_a_proxy :: proc(t: ^testing.T) {
 	bad := request(port, fmt.tprintf("/render?url=%s&proxy=socks5%%3A%%2F%%2Fx", doc))
 	defer reply_destroy(&bad)
 	testing.expectf(t, bad.status == 400, "a socks proxy: %s", describe(bad))
+}
+
+// The proxy of the request that first names a session is the session's for its life:
+// later requests without `proxy` go through it, their pages' own requests included. A
+// request with another one uses that for itself and its page, and changes nothing for
+// the next. A session first named without one is direct, and stays so.
+@(test)
+serve_session_keeps_its_proxy :: proc(t: ^testing.T) {
+	px, ok := proxy_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer proxy_stop(px)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+	via := proxy_param("u:p", px.port)
+	GONE :: "&proxy=http%3A%2F%2F127.0.0.1%3A1"
+	doc := net.percent_encode("http://127.0.0.1:1/doc", context.temp_allocator)
+
+	// `error` is "" for a page proxied whole: the document, its fetch() and its script.
+	steps := [?]struct {
+		extra: string,
+		error: string,
+	} {
+		{fmt.tprintf("&session=pinned%s", via), ""},
+		{"&session=pinned", ""},
+		{"&session=pinned" + GONE, "proxy_failed"},
+		{"&session=pinned", ""},
+		{"&session=direct", "navigation_failed"},
+		{fmt.tprintf("&session=direct%s", via), ""},
+		{"&session=direct", "navigation_failed"},
+	}
+
+	for step in steps {
+		r := request(port, fmt.tprintf("/render?url=%s%s", doc, step.extra))
+		defer reply_destroy(&r)
+		testing.expectf(
+			t,
+			reply_header(r, HEADER_ERROR) == step.error,
+			"%s: want %q: %s",
+			step.extra,
+			step.error,
+			describe(r),
+		)
+
+		if step.error == "" {
+			fetched := element_text(r.body, "f")
+			testing.expectf(t, fetched == "proxied http://127.0.0.1:1/data", "%s: fetch(): %s", step.extra, r.body)
+			testing.expectf(t, element_text(r.body, "s") == "proxied script", "%s: <script src>: %s", step.extra, r.body)
+		}
+	}
 }

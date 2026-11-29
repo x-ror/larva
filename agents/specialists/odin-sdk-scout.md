@@ -36,8 +36,8 @@ procedure.
 
 ## Search order (stop at the first real fit)
 
-1. **In-repo** — `pkg/runtime/*.odin`, `pkg/jsc`, `pkg/runtime/eventloop`,
-   `pkg/runtime/picohttpparser`. Duplicating an existing Lava helper is the most
+1. **In-repo** — `pkg/runtime/*.odin`, `pkg/jsc`, `pkg/eventloop`,
+   `pkg/picohttpparser`. Duplicating an existing Lava helper is the most
    frequent defect here. Grep for the _concept_, not the name the diff chose
    (`ascii`, `utf8`, `alloc8`, `host_`, `probe`, `sweep`, `parse`).
 2. **`core:`** — see `agents/prompts/odin-feature-reference/odin-sdk-map.md` for the

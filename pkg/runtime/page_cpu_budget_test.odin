@@ -7,12 +7,10 @@ package lava_runtime
 import "core:strings"
 import "core:testing"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 @(private = "file")
 eval_limited :: proc(src: string, limits: Page_Limits) -> Result {
-	loop := eventloop.init(real_time = true)
-	return eval(src, "<cpu-budget-test>", &loop, false, limits = limits)
+	return eval(src, "<cpu-budget-test>", .Real_Time, false, limits = limits)
 }
 
 // A page that never runs one long entry — thousands of 2 ms timer callbacks, ~10 s
@@ -225,8 +223,7 @@ cpu_nested_enter_charges_once :: proc(t: ^testing.T) {
 eval_after_a_killed_page_runs_unlimited :: proc(t: ^testing.T) {
 	killed := eval_limited("while (true) {}", {cpu_budget = 0.05})
 	result_destroy(&killed)
-	loop := eventloop.init(real_time = true)
-	result := eval("var x = 0; for (var i = 0; i < 3e8; i++) x = (x + i) | 0;", "<after-kill>", &loop, false)
+	result := eval("var x = 0; for (var i = 0; i < 3e8; i++) x = (x + i) | 0;", "<after-kill>", .Real_Time, false)
 	defer result_destroy(&result)
 	// The kill reason first: it names the leaked watchdog, where a bare
 	// Execution_Error could be anything.

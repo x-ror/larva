@@ -34,6 +34,15 @@ page_dispatcher_submit :: proc(
 	return false
 }
 
+page_dispatcher_submit_driven :: proc(
+	d: ^Page_Dispatcher,
+	driver: Page_Driver,
+	limits: Page_Limits,
+	user_data: rawptr = nil,
+) -> bool {
+	return false
+}
+
 page_dispatcher_shutdown :: proc(d: ^Page_Dispatcher, cancel := false) {}
 
 page_dispatcher_load :: proc(d: ^Page_Dispatcher, out: []int) -> int {return 0}

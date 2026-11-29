@@ -25,7 +25,7 @@ endif
 SOURCE ?= console.log('hello from Lava')
 FILE ?=
 
-.PHONY: test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-cli-odin test-adapters-odin test-jsc-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve-smoke test-bench-pages-smoke bench-pages bench-html
+.PHONY: test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-odin-graph check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-cli-odin test-adapters-odin test-jsc-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve-smoke test-bench-pages-smoke bench-pages bench-html
 
 help:
 	@printf '%s\n' 'Lava commands'
@@ -43,7 +43,7 @@ help:
 	@printf '%s\n' '  make clean              Remove build artifacts'
 	@printf '%s\n' ''
 	@printf '%s\n' 'Check / format'
-	@printf '%s\n' '  make check              Type-check Odin packages (incl. windows/darwin front-ends)'
+	@printf '%s\n' '  make check              Package layers + Odin type-check (incl. windows/darwin front-ends)'
 	@printf '%s\n' '  make check-cli          Type-check cmd/lava only'
 	@printf '%s\n' '  make check-runtime      Type-check runtime packages only'
 	@printf '%s\n' '  make check-js           Bun fmt + JS module graph + scripts/gates tests + primordials + global-replace'
@@ -121,7 +121,7 @@ TO ?= HEAD
 sdk-diff:
 	@ODIN=$(ODIN) node scripts/sdk-diff.mjs --to $(TO)
 
-check: check-cli check-runtime
+check: check-odin-graph check-cli check-runtime
 	$(ODIN) check pkg/jsc -no-entry-point
 	# bench/pages is report-only and nothing else compiles it; without this a runtime
 	# API change breaks it silently (#26 did, by making the CPU budget mandatory).
@@ -129,22 +129,31 @@ check: check-cli check-runtime
 	$(ODIN) check bench/html -collection:lava=.
 	$(ODIN) check bench/jsc-vm
 
+# Which package may import which (scripts/lib/odin-graph-check.mjs, LAYERS): the compiler
+# rejects an import cycle and nothing else.
+check-odin-graph:
+	node scripts/check-odin-graph.mjs
+
 check-cli:
 	$(ODIN) check cmd/lava -collection:lava=.
 
 check-runtime:
 	$(ODIN) check pkg/runtime -no-entry-point -collection:lava=.
-	$(ODIN) check pkg/runtime/eventloop -no-entry-point
-	$(ODIN) check pkg/runtime/picohttpparser -no-entry-point
+	$(ODIN) check pkg/eventloop -no-entry-point
+	$(ODIN) check pkg/picohttpparser -no-entry-point
 	# Cross-platform front-end check (no link): catches a compile/symbol regression in the
 	# non-Linux stubs (net_other.odin) and the linux,windows TLS bindings before they reach a
 	# Windows/macOS build. `odin check` doesn't link, so it can't fully prove symbol elision.
 	$(ODIN) check pkg/runtime -no-entry-point -collection:lava=. -target:windows_amd64
 	$(ODIN) check pkg/runtime -no-entry-point -collection:lava=. -target:darwin_arm64
-	$(ODIN) check pkg/runtime/eventloop -no-entry-point -target:windows_amd64
-	$(ODIN) check pkg/runtime/eventloop -no-entry-point -target:darwin_arm64
+	$(ODIN) check pkg/eventloop -no-entry-point -target:windows_amd64
+	$(ODIN) check pkg/eventloop -no-entry-point -target:darwin_arm64
 	$(ODIN) check pkg/tls -no-entry-point -collection:lava=.
 	$(ODIN) check pkg/tls -no-entry-point -collection:lava=. -target:windows_amd64
+	# tls_other.odin: pkg/session names pkg/tls's cache type on every target.
+	$(ODIN) check pkg/session -no-entry-point -collection:lava=.
+	$(ODIN) check pkg/session -no-entry-point -collection:lava=. -target:windows_amd64
+	$(ODIN) check pkg/session -no-entry-point -collection:lava=. -target:darwin_arm64
 	# pkg/http is reached from pkg/runtime (page scripts), but its !linux stubs (transfer_other.odin,
 	# content_coding_other.odin) still get their own front-end check on every target.
 	$(ODIN) check pkg/http -no-entry-point -collection:lava=.
@@ -333,7 +342,7 @@ test-odin-serial: native-deps
 # serial cost is not measurable. Note this must be -define, NOT an environment
 # variable — core/testing reads it via #config at compile time.
 test-eventloop-odin:
-	$(ODIN) test pkg/runtime/eventloop -define:ODIN_TEST_THREADS=1
+	$(ODIN) test pkg/eventloop -define:ODIN_TEST_THREADS=1
 
 test-runtime-odin: native-deps
 	$(ODIN) test pkg/runtime -collection:lava=.
@@ -418,18 +427,18 @@ ODINFMT ?= odinfmt
 # picohttpparser opts out (its own .clang-format).
 fmt:
 	@if command -v $(ODINFMT) >/dev/null 2>&1; then \
-		for d in cmd/lava pkg/jsc pkg/runtime pkg/html pkg/http pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm; do $(ODINFMT) -w $$d >/dev/null; done; \
+		for d in cmd/lava pkg/jsc pkg/runtime pkg/eventloop pkg/html pkg/http pkg/session pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm; do $(ODINFMT) -w $$d >/dev/null; done; \
 	else echo 'make fmt: odinfmt not found; set ODINFMT=/path/to/odinfmt'; fi
 	$(ODIN) strip-semicolon cmd/lava -collection:lava=.
 	$(ODIN) strip-semicolon pkg/jsc -no-entry-point
 	clang-format -i pkg/jsc/*.cpp pkg/html/shim/*.c
 	# Multi-line blocks after if/else/for and blank lines around if: no formatter does
 	# either (scripts/fmt-if.mjs). Run after odinfmt, whose convert_do makes the braces.
-	node scripts/fmt-if.mjs cmd/lava pkg/jsc pkg/runtime pkg/html pkg/http pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm
+	node scripts/fmt-if.mjs cmd/lava pkg/jsc pkg/runtime pkg/eventloop pkg/html pkg/http pkg/session pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm
 
 # `rm` isn't a Windows command and can't take the $(RUNSCRIPT) prefix (bash would treat
 # `rm` as a script), so invoke the shell explicitly: $(SHELL) is Git Bash on Windows and
 # /bin/sh on Unix, and the quotes force make to route through it instead of direct-exec.
 clean:
-	"$(SHELL)" -c "rm -rf bin build pkg/runtime/picohttpparser/*.a pkg/runtime/picohttpparser/*.o"
+	"$(SHELL)" -c "rm -rf bin build pkg/picohttpparser/*.a pkg/picohttpparser/*.o"
 

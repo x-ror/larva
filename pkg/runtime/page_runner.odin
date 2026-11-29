@@ -4,8 +4,8 @@ package lava_runtime
 import "base:runtime"
 import "core:sys/linux"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // A page runner drives many pages concurrently on the calling thread (docs/LARVA.md
 // decision 2: many VMs per thread). Each page has its own VM, from the runner's pool,
@@ -53,44 +53,16 @@ import eventloop "lava:pkg/runtime/eventloop"
 // without running.
 Page_Done_Proc :: proc(runner: ^Page_Runner, user_data: rawptr, result: Result)
 
-// Page_Driver runs a page that is not one top-level script — an HTML document a
-// crawl request loads, waits on and captures (page_crawl.odin) — beside the runner's
-// script pages, under the same limits, slicing and VM pool. The runner creates the page
-// (page_create: VM, context, Window globals) and then hands it to the driver.
-//
-// Both procs run on the runner's thread and may call page_tick, page_eval and the HTML
-// loader's steps on the page; neither may close it. `data` is the embedder's and must
-// outlive the page's on_done; so must `name` and `origin`, which page_create reads.
-Page_Driver :: struct {
-	// start runs once, right after page_create, in page_runner_open_driven. Returns
-	// whether the page goes on to be ticked; false ends it (its Result is page_close's:
-	// a kill or a failure page_fail recorded, else .Ok).
-	start:  proc(page: ^Page, data: rawptr) -> bool,
-	// tick stands in for page_tick on every round: page_tick's contract — alive false
-	// ends the page (page_close then decides the Result), did_work false lets the
-	// runner block on the page's loop descriptor, bounded by its nearest timer.
-	tick:   proc(page: ^Page, data: rawptr) -> (alive: bool, did_work: bool),
-	data:   rawptr,
-	// The page's source name (its inline scripts run under it) and origin (its
-	// `location`), as page_create takes them.
-	name:   string,
-	origin: string,
-}
-
 @(private = "file")
 Done_Page :: struct {
 	user_data: rawptr,
 	result:    Result,
 }
 
-// A live page. Its loop is on the heap, not the runner allocator: a pool worker grows
-// the loop's async_queue through loop.allocator when it posts a completion, from its
-// own thread, so that allocator must be thread-safe (eventloop.post_async), which the
-// runner's — an arena, say — need not be.
+// A live page.
 @(private = "file")
 Runner_Page :: struct {
 	page:      Page,
-	loop:      ^eventloop.Loop,
 	user_data: rawptr,
 	fd:        linux.Fd,
 	// Zero for a script page; a driven page's driver (page_runner_open_driven).
@@ -104,6 +76,7 @@ Runner_Page :: struct {
 // replaced into process-wide thread exhaustion; at the bound the runner refuses new
 // pages instead (.Reaping_Full). 32 is chosen, not measured: it keeps the threads one
 // runner can pin to what its reaping list allowed before #36 (8 loops x 4 workers).
+@(private = "file")
 RUNNER_ORPHAN_LIMIT :: 32
 
 // RUNNER_SLICE_US is the default CPU quantum of one page tick (Page_Runner.slice_us,
@@ -118,6 +91,7 @@ RUNNER_ORPHAN_LIMIT :: 32
 // 100k timers took 348.38 ms with no quantum and 345.26 ms at 1 ms (`sibling 100000 0`).
 // 1000 is chosen, not measured to be best: 250 µs bought nothing more there and costs
 // four times the resume ticks.
+@(private = "file")
 RUNNER_SLICE_US :: 1000
 
 // RUNNER_RUNLOOP_SYNC_INTERVAL bounds how often a busy runner re-reads the RunLoop's
@@ -127,6 +101,7 @@ RUNNER_SLICE_US :: 1000
 // and q6), so once per millisecond costs a busy runner at most ~0.7% of its thread at 100
 // VMs. Chosen from that bound, not tuned; a blocking runner syncs before every block, as
 // before, and pays nothing more.
+@(private = "file")
 RUNNER_RUNLOOP_SYNC_INTERVAL :: time.Millisecond
 
 Page_Runner :: struct {
@@ -169,9 +144,9 @@ Page_Runner :: struct {
 
 // page_runner_init prepares a runner that can hold up to `capacity` live pages (one
 // VM each). `allocator` owns the runner's bookkeeping, every page's runtime state and
-// the Results handed to on_done; it must outlive the runner (CLAUDE.md §4). Page loops
-// and the worker pool are the exception: they are on the heap (Runner_Page and
-// Page_Runner.workers say why).
+// the Results handed to on_done; it must outlive the runner (CLAUDE.md §4). What a page
+// loop allocates and the worker pool are the exception: they are on the heap
+// (runner_page_loop and Page_Runner.workers say why).
 // The runner's entry points install it as context.allocator themselves, so pages are
 // created and freed through it whatever context the caller runs them under.
 //
@@ -282,11 +257,10 @@ page_runner_open :: proc(
 		&rp.page,
 		source,
 		source_name,
-		rp.loop,
+		runner_page_loop(runner),
 		false,
 		limits,
 		&runner.pool,
-		runner_page = true,
 	) {
 		runner_finish(runner, index, deliver = false)
 		return
@@ -323,11 +297,11 @@ page_runner_open_driven :: proc(
 	if !page_create(
 		&rp.page,
 		driver.name,
-		rp.loop,
+		runner_page_loop(runner),
 		limits,
 		&runner.pool,
-		runner_page = true,
 		origin = driver.origin,
+		network = driver.network,
 	) {
 		runner_finish(runner, index, deliver = false)
 		return
@@ -343,7 +317,7 @@ page_runner_open_driven :: proc(
 
 // runner_page_admit is the part of an open that comes before the page exists: the
 // refusals (a closing runner, no CPU budget, orphans at their bound), each queued for
-// on_done, then the Runner_Page with its loop, appended live. Returns nil when refused.
+// on_done, then the Runner_Page, appended live. Returns nil when refused.
 @(private = "file")
 runner_page_admit :: proc(runner: ^Page_Runner, limits: Page_Limits, user_data: rawptr) -> (^Runner_Page, int) {
 	if runner.closing {
@@ -375,18 +349,22 @@ runner_page_admit :: proc(runner: ^Page_Runner, limits: Page_Limits, user_data: 
 	rp := new(Runner_Page, runner.allocator)
 	rp.user_data = user_data
 	rp.fd = -1
-	rp.loop = new(eventloop.Loop, runtime.heap_allocator())
-	rp.loop^ = eventloop.init(runtime.heap_allocator(), real_time = true)
-	rp.loop.never_block = true
-
-	// Always set on a runner init made usable; a loop left unattached would still run,
-	// on a private pool of its own.
-	if runner.workers != nil {
-		eventloop.pool_attach(rp.loop, runner.workers)
-	}
-
 	append(&runner.pages, rp)
 	return rp, len(runner.pages) - 1
+}
+
+// runner_page_loop is the loop every page of the runner makes. It allocates on the heap,
+// not from the runner allocator: a pool worker grows the loop's async_queue through
+// loop.allocator when it posts a completion, from its own thread, so that allocator must
+// be thread-safe (eventloop.post_async), which the runner's — an arena, say — need not be.
+@(private = "file")
+runner_page_loop :: proc(runner: ^Page_Runner) -> Page_Loop {
+	return {
+		clock = .Real_Time,
+		never_block = true,
+		workers = runner.workers,
+		allocator = runtime.heap_allocator(),
+	}
 }
 
 // runner_page_join is the part of an open that comes after the page's first entry: its
@@ -403,7 +381,7 @@ runner_page_join :: proc(runner: ^Page_Runner, rp: ^Runner_Page) {
 	// Edge-triggered: a CQE or watched fd the page's own tick is not going to reap
 	// (an I/O-free page waiting on a timer, say) must not keep the runner's wait
 	// returning at once; a new arrival still wakes it.
-	if fd, ok := eventloop.backend_fd(rp.loop); ok {
+	if fd, ok := eventloop.backend_fd(rp.page.loop); ok {
 		ev := linux.EPoll_Event {
 			events = {.IN, .ET},
 		}
@@ -556,7 +534,7 @@ runner_wait :: proc(runner: ^Page_Runner) {
 			timeout = 1
 		}
 
-		hint := eventloop.wait_hint_ms(rp.loop)
+		hint := eventloop.wait_hint_ms(rp.page.loop)
 
 		if hint == 0 {
 			return
@@ -594,8 +572,7 @@ runner_wait :: proc(runner: ^Page_Runner) {
 // runner_finish closes page `index`, removes it, and reports its Result — now, or,
 // with `deliver` false (inside page_runner_open), from the run loop. The page's loop
 // descriptor leaves the runner's epoll set before the loop closes it. page_close
-// closes the loop whatever its pool jobs are doing — a client of the shared pool is
-// never handed back busy — so only its struct is left to free.
+// closes the loop whatever its pool jobs are doing, and waits for none of them.
 @(private = "file")
 runner_finish :: proc(runner: ^Page_Runner, index: int, deliver := true) {
 	rp := runner.pages[index]
@@ -605,10 +582,7 @@ runner_finish :: proc(runner: ^Page_Runner, index: int, deliver := true) {
 		linux.epoll_ctl(runner.epfd, .DEL, rp.fd, nil)
 	}
 
-	result, busy_loop := page_close(&rp.page, runner.heap_sample_every)
-	assert(busy_loop == nil, "a page loop attached to the runner's pool was handed back busy")
-	free(rp.loop, runtime.heap_allocator())
-
+	result := page_close(&rp.page, runner.heap_sample_every)
 	user_data := rp.user_data
 	free(rp, runner.allocator)
 

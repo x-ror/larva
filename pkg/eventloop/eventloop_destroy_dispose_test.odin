@@ -65,7 +65,8 @@ dispose_reentering_the_loop_during_destroy_runs_each_dispose_once :: proc(t: ^te
 	N :: 16
 	rec: Destroy_Rec
 	slots: [N]Destroy_Slot
-	loop := init(context.allocator)
+	loop: Loop
+	init(&loop, context.allocator)
 	rec.loop = &loop
 
 	ids: [N]Timer_ID

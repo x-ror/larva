@@ -46,3 +46,16 @@ parse_accepts_http_proxies_only :: proc(t: ^testing.T) {
 		"CONNECT [::1]:443 HTTP/1.1\r\nHost: [::1]:443\r\nProxy-Authorization: Basic dTpw\r\n\r\n",
 	)
 }
+
+// One hop is the same authority with the same credentials; each of the three tells two
+// proxies apart.
+@(test)
+equal_compares_authority_and_credentials :: proc(t: ^testing.T) {
+	a := Proxy{"h", 1, "Basic dTpw"}
+	testing.expect(t, equal(a, Proxy{"h", 1, "Basic dTpw"}), "a proxy differs from itself")
+	testing.expect(t, equal({}, {}), "no proxy differs from no proxy")
+	others := [?]Proxy{{"g", 1, "Basic dTpw"}, {"h", 2, "Basic dTpw"}, {"h", 1, "Basic dTp4"}, {"h", 1, ""}, {}}
+	for b in others {
+		testing.expectf(t, !equal(a, b), "equal took %v for %v", b, a)
+	}
+}

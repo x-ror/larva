@@ -4,7 +4,6 @@ package lava_runtime
 
 import "core:testing"
 import "core:time"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // WebAssembly.compile/instantiate run page code — an instantiate's start function and
 // imports, a `then` getter a page puts on WebAssembly.Module.prototype, a species
@@ -231,7 +230,6 @@ runner_holds_a_page_until_its_wasm_settles :: proc(t: ^testing.T) {
 @(test)
 eval_settles_a_chain_of_wasm_compiles :: proc(t: ^testing.T) {
 	on_fresh_thread(t, proc(t: ^testing.T) {
-		loop := eventloop.init(real_time = true)
 		start := time.tick_now()
 		result := eval(
 			"const bytes = " +
@@ -246,7 +244,7 @@ eval_settles_a_chain_of_wasm_compiles :: proc(t: ^testing.T) {
 				});
 			})();`,
 			"<wasm-eval>",
-			&loop,
+			.Real_Time,
 			limits = {entry_limit = 1, cpu_budget = 30},
 		)
 		defer result_destroy(&result)

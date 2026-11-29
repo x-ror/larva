@@ -8,7 +8,6 @@ import "core:mem"
 import "core:strings"
 import "core:testing"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 @(private = "file")
 eval_source :: proc(ctx: jsc.JSContextRef, src: cstring) -> (ok: bool) {
@@ -26,8 +25,7 @@ eval_source :: proc(ctx: jsc.JSContextRef, src: cstring) -> (ok: bool) {
 @(test)
 repeated_eval_reuses_pooled_vm :: proc(t: ^testing.T) {
 	run_one :: proc(t: ^testing.T) {
-		loop := eventloop.init()
-		result := eval("globalThis.x = [1, 2, 3].map(n => n * 2).join(',');", "<vm-pool-test>", &loop, false)
+		result := eval("globalThis.x = [1, 2, 3].map(n => n * 2).join(',');", "<vm-pool-test>", .Virtual, false)
 		defer result_destroy(&result)
 		testing.expect_value(t, result.status, Status.Ok)
 	}
@@ -177,8 +175,7 @@ eval_reports_exhausted_vm_pool :: proc(t: ^testing.T) {
 		testing.expect_value(t, busy, 0)
 	}
 
-	loop := eventloop.init()
-	result := eval("1", "<vm-pool-exhausted-test>", &loop, false)
+	result := eval("1", "<vm-pool-exhausted-test>", .Virtual, false)
 	defer result_destroy(&result)
 	testing.expect(t, result.status != .Ok, "eval ran with every pooled VM busy")
 	testing.expectf(t, strings.contains(result.message, "VM pool exhausted"), "unexpected message: %q", result.message)
@@ -187,6 +184,20 @@ eval_reports_exhausted_vm_pool :: proc(t: ^testing.T) {
 		!strings.contains(result.message, "JavaScriptCoreGTK"),
 		"pool exhaustion reported as a missing runtime",
 	)
+
+	// A page refused for want of a VM has no context to close a loop with: page_close
+	// must find none, and none of its descriptors may have been opened.
+	page: Page
+	testing.expect(t, !page_create(&page, loop = {clock = .Real_Time}), "a page was made with every pooled VM busy")
+	testing.expectf(
+		t,
+		page.loop == nil && page.own_loop.backend == .Unavailable,
+		"the refused page made a loop: %v, backend %v",
+		page.loop,
+		page.own_loop.backend,
+	)
+	refused := page_close(&page)
+	result_destroy(&refused)
 }
 
 // JSC's job queue belongs to the VM, not the context. When the watchdog cuts an

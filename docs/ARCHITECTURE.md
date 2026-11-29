@@ -50,7 +50,8 @@ Two design decisions shape the whole system:
 │   page.odin         page open/tick/close: context lifecycle, drains    │
 │   page_runner.odin  many pages (VM + loop each) on one thread          │
 │   page_dispatcher   pages over N threads, one page runner per thread   │
-│   globals.odin      global surface, Runtime_State, JS↔loop callbacks   │
+│   globals.odin      global surface; runtime_state, loader, timers,     │
+│                     callbacks, uncaught, webidl, stdio, performance    │
 │   require.odin      CommonJS loader (cache, .js/.cjs/.mjs/.json)        │
 │   module_resolution native resolver (file/dir/node_modules/main)       │
 │   buffer / crypto / stdio / fetch*  native primitives                  │
@@ -61,7 +62,7 @@ Two design decisions shape the whole system:
 └───────────────┬───────────────────────────────────┬──────────────────┘
                 │                                     │
 ┌───────────────▼─────────────┐      ┌────────────────▼─────────────────┐
-│  pkg/jsc  (engine FFI)       │      │  pkg/runtime/eventloop            │
+│  pkg/jsc  (engine FFI)       │      │  pkg/eventloop                    │
 │   bindings_{linux,darwin,    │      │   loop.odin   timers, poll,       │
 │     windows}.odin            │      │     immediates, async handoff     │
 │   jsc_init* (Windows bring-  │      │   loop_{linux,darwin,windows}     │
@@ -73,7 +74,7 @@ Two design decisions shape the whole system:
 
 ## 3. Component architecture
 
-### 3.1 The event loop (`pkg/runtime/eventloop`)
+### 3.1 The event loop (`pkg/eventloop`)
 
 The strongest part of the system, and the right thing to have gotten right first.
 
@@ -115,7 +116,7 @@ The strongest part of the system, and the right thing to have gotten right first
 Thin, per-platform `foreign` declarations of JSC's C API. Highlights:
 
 - The global object is created from a custom `LavaGlobal` JSClass whose private
-  slot stores `Runtime_State` (`make_global_class`, `globals.odin`), so the loop pointer and module
+  slot stores `Runtime_State` (`g_lava_global_class`, `runtime_state.odin`), so the loop pointer and module
   cache are **unreachable from user JavaScript** — no writable `__loop_ptr__`.
 - `jsc_init.odin` carries a Windows-only bring-up shim (`JSC::initialize` +
   disabling a broken baseline-JIT tier in the bun-webkit build) and a
@@ -167,7 +168,7 @@ layout under `pkg/runtime/js` is the module table — there is no second list of
 | `internal/`  | helpers (`primordials`, `fetch`, `mime`) | `internal/<name>`; only the factories' own `require` reaches them    |
 | `bootstrap/` | loader, microtasks, `esm.js`, console    | not modules — evaluated standalone by Odin through explicit `#load`s |
 
-`globals.odin` embeds each module directory whole with `#load_directory`
+`loader.odin` embeds each module directory whole with `#load_directory`
 (`EMBEDDED_JS_DIRS`, one row per directory because the directive is not recursive) and
 derives the id and the JSC source name from directory + basename: stack frames read
 `node:buffer`, `node:stream/web`, `node:internal/encoding`. The public resolver answers
@@ -178,7 +179,7 @@ cycle. Each factory receives `(require, module, exports,
 native)`; the native fourth argument carries Odin-backed bindings (crypto, buffer,
 fetch, stdio — four since the Node-only subsystems were deleted, see
 `install_internal_modules`) so **nothing transient lands on `globalThis`**
-(`install_internal_modules`, `globals.odin`). This is an elegant boundary:
+(`install_internal_modules`, `loader.odin`). This is an elegant boundary:
 the spec surface is readable JS, the sharp edges are native, and the seam is one
 well-defined argument.
 
@@ -280,18 +281,10 @@ native codec at every size. Removed rather than left as folklore steering review
   dead code silently disagreeing with the live one. Circular requires terminate via a pre-registered partial-exports
   entry (`__lava_precache`), and a module that throws while loading is _removed_
   from the cache so a later require re-runs it (Node parity).
-- `.mjs`/static `import`/`export` are handled by a **source transform**
-  (`js/bootstrap/esm.js`) that rewrites ESM onto the CommonJS `require`, not by JSC's native
-  module records (the classic C API only runs script-goal source). This is
-  pragmatic and works, with documented divergences (named imports from CJS).
-  Its output is _executed source_, which is why it is the one internal file the
-  runtime hands `primordials` as a factory argument: it lives in `bootstrap/`, which
-  no `#load_directory` reads, so it is never a requireable module (user code cannot
-  reach the transform),
-  and that also denies it a `require`, so `loader.js` exposes the already-built
-  table on the resolver object and `globals.odin` passes it in — failing closed if
-  it is absent, since a forged match group here is code injection into the module
-  body rather than a wrong answer.
+- A page's module scripts are handled by a **source transform**
+  (`js/internal/module_loader.js`, natives in `page_module.odin`), not by JSC's native
+  module records (the C API only runs script-goal source; the survey is in
+  `page_module.odin`). A source named `*.mjs` is refused (`page_preflight`, `page.odin`).
 - Resolution (`module_resolution.odin`) covers file probes, directory `main`/
   `index`, and `node_modules` walking. **`package.json` `"exports"` conditional
   resolution is not yet implemented** — a real gap for modern packages.
@@ -411,21 +404,25 @@ commit, and configure the ClientHello from the client profile's `tls` section
 reads as Chrome 158's; `pkg/tls/fingerprint_test.odin` compares it with Chrome's
 recorded ClientHello.
 
-Cookies live in `pkg/http/cookie`, a jar with no I/O that both stacks share: a
-`Request.cookie_jar` makes every hop of a transfer store its Set-Cookie before a
-redirect is followed and send the jar's Cookie for its own URL (`lava fetch` runs with
-one jar per run), and the runtime gives each page a jar of its own
-(`Runtime_State.cookie_jar`, `pkg/runtime/cookie.odin`) that fetch(), XMLHttpRequest
-and `document.cookie` reach through `internal/cookie`. Parsing, matching, SameSite,
+A request belongs to a network session (`pkg/session`, decision 3): its cookie jar, its
+proxy, the TLS sessions it resumes and the client profile. A page is its own session
+by default, `lava fetch` is one per run, and a `lava serve` session outlives its pages;
+a session's proxy is fixed when it is made. Nothing of one reaches another: the
+`SSL_CTX` is process-wide, the tickets are not. A request may go through a proxy of its
+own, and then neither resumes the session's TLS sessions nor adds to them.
+
+Cookies live in `pkg/http/cookie`, a jar with no I/O: a request's session makes every
+hop of a transfer store its Set-Cookie before a redirect is followed and send the jar's
+Cookie for its own URL; a page's jar (`Runtime_State.session`,
+`pkg/runtime/cookie.odin`) is what fetch(), XMLHttpRequest and `document.cookie` reach through `internal/cookie`. Parsing, matching, SameSite,
 the name prefixes and Chrome's size limits follow Chrome 158, recorded in
-`tests/dom/cases/cookie-document-*.page` and `tests/web/cases/cookie-*`. A jar is
-per page because there is no session object yet (decision 3 gives the jar to one);
-in memory only. Domain= and the site key (per-site limits, SameSite) follow Mozilla's
+`tests/dom/cases/cookie-document-*.page` and `tests/web/cases/cookie-*`. In memory
+only. Domain= and the site key (per-site limits, SameSite) follow Mozilla's
 Public Suffix List as Chrome consults it (`pkg/http/cookie/psl.odin`): the vendored
 list is compiled by `scripts/gen-psl.mjs` into a sorted table embedded in the binary.
 
 What it does not do yet, all stage 2 (docs/LARVA.md decision 3): connection reuse and
-HTTP/2 multiplexing, sessions that outlive a page, and client profiles beyond the one
+HTTP/2 multiplexing, and client profiles beyond the one
 default. Linux only; elsewhere `fetch` returns `.No_Transport`.
 
 ---
@@ -517,16 +514,11 @@ are gone. This closes the consistency issue.
 ### 4.4 Error handling
 
 `pkg/runtime/errors.odin` is the single source of truth for native error
-construction. `make_native_error(ctx, ctor_name, message, code)` builds a **real**
-instance of the named JS error constructor (so `err instanceof TypeError` holds, as
-in Node — not just `err.name`), attaches Node's `err.code`, and falls back to a
-base Error with an overridden name only when the constructor is unreachable.
-`make_js_error` / `make_js_named_error` and the typed `ERR_*` helpers
-(`err_out_of_range`, `err_invalid_arg_type`, …) all route through it; the ad-hoc
-"base Error + manual `name`/`code` patch" sites (process.exit, sqlite, module
-resolution) were migrated. The JS layer builds its coded errors through
-`js/internal/errors.js` (§3.3); growing the `ERR_*` helper list lets native sites adopt
-the same codes as they need them.
+construction. `make_native_error(ctx, kind, message)` builds a **real** instance of the
+page's own constructor (`Error_Kind`, captured before page code), so
+`err instanceof TypeError` holds, and falls back to a base Error with an overridden
+name only in a context with no `Runtime_State`. `make_js_error` routes through it. The
+JS layer builds its errors through `internal/web_errors`.
 
 ### 4.5 Primordials in the JS layer
 

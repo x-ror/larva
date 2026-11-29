@@ -55,10 +55,10 @@ export const CANARIES = {
 // the ODIN_TEST_THREADS define it reads, or testutil's RUNNER_THREADS mirror of it, with
 // any operator — `!= 1` skips, `== 1` asserts only on one thread, `> 1` likewise.
 // Exempt: a package whose whole suite runs on one thread anyway (`make test-eventloop-odin`
-// builds pkg/runtime/eventloop with -define:ODIN_TEST_THREADS=1), so its guards never skip.
+// builds pkg/eventloop with -define:ODIN_TEST_THREADS=1), so its guards never skip.
 const GUARD_RE =
   /^\s*(?:when|if)\b[^\n{]*\b(?:\w+\.)?(?:RUNNER_THREADS|ODIN_TEST_THREADS|TEST_THREADS)\s*(?:[!=]=|[<>]=?)\s*\d/m;
-export const WHOLLY_SERIAL = ['pkg/runtime/eventloop'];
+export const WHOLLY_SERIAL = ['pkg/eventloop'];
 
 const TEST_RE = /^@\(test\)\n([A-Za-z_][A-Za-z0-9_]*) :: proc/gm;
 

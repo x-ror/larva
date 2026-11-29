@@ -81,7 +81,7 @@ wait_started :: proc(job: ^Blocking_Job) -> bool {
 @(private = "file")
 heap_loop :: proc() -> ^Loop {
 	loop := new(Loop, runtime.heap_allocator())
-	loop^ = init(runtime.heap_allocator())
+	init(loop, runtime.heap_allocator())
 	return loop
 }
 

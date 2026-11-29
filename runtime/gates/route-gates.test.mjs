@@ -154,7 +154,11 @@ test('invalid **.js style is not required — **/* works', () => {
 });
 
 test('TLS, picohttpparser, and profile route http tests, smokes, and serve/web', () => {
-  for (const p of ['pkg/runtime/picohttpparser/picohttpparser.odin', 'pkg/tls/tls.odin']) {
+  for (const p of [
+    'pkg/picohttpparser/picohttpparser.odin',
+    'pkg/session/session.odin',
+    'pkg/tls/tls.odin',
+  ]) {
     const t = routePaths([p]).targets;
     for (const g of [
       'make test-http-odin',
@@ -204,10 +208,10 @@ test('pkg/http routes its own Odin tests and fetch smokes', () => {
   }
 });
 
-test('pkg/adapters and page_crawl route the serve smoke and test-bench-pages-smoke', () => {
+test('pkg/adapters and page_driver route the serve smoke and test-bench-pages-smoke', () => {
   for (const p of [
     'pkg/adapters/serve.odin',
-    'pkg/runtime/page_crawl.odin',
+    'pkg/runtime/page_driver.odin',
     'pkg/adapters/serve_lifecycle_test.odin',
     'scripts/run-serve-smoke.mjs',
   ]) {
@@ -215,7 +219,7 @@ test('pkg/adapters and page_crawl route the serve smoke and test-bench-pages-smo
     assert.ok(t.includes('make test-serve-smoke'), p);
     assert.ok(t.includes('make test-odin'), p);
   }
-  for (const p of ['pkg/runtime/page_crawl.odin', 'pkg/runtime/page.odin', 'bench/pages/main.odin']) {
+  for (const p of ['pkg/runtime/page_driver.odin', 'pkg/runtime/page.odin', 'bench/pages/main.odin']) {
     const pt = routePaths([p]).targets;
     assert.ok(pt.includes('make test-bench-pages-smoke'), p);
     assert.ok(pt.includes('make test-dom'), p);
@@ -252,14 +256,14 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
     'pkg/runtime/buffer.odin',
     'pkg/runtime/typed_array.odin',
     'pkg/jsc/bindings.odin',
-    'pkg/runtime/picohttpparser/picohttpparser.odin',
+    'pkg/picohttpparser/picohttpparser.odin',
     'pkg/tls/tls.odin',
     'pkg/runtime/fetch.odin',
     'pkg/runtime/js/internal/fetch.js',
     'pkg/runtime/js/internal/fetch/headers.js',
     'pkg/runtime/js/internal/xhr.js',
     'scripts/run-page-fetch-h2-smoke.mjs',
-    'pkg/runtime/eventloop/loop.odin',
+    'pkg/eventloop/loop.odin',
     'pkg/runtime/crypto.odin',
     'pkg/runtime/js/internal/crypto/random.js',
     'pkg/runtime/js/internal/url.js',
@@ -278,8 +282,8 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
     'scripts/run-dom-oracle.mjs',
     'pkg/http/http.odin',
     'pkg/adapters/serve.odin',
-    'pkg/runtime/page_crawl.odin',
-    'pkg/runtime/typed_array_test.odin',
+    'pkg/runtime/page_driver.odin',
+    'pkg/runtime/vm_pool_test.odin',
     'pkg/profile/profile.odin',
     'README.md',
   ];

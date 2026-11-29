@@ -2,7 +2,7 @@ package lava_runtime
 
 import "core:time"
 
-// Per-page network activity, for a network-idle wait (page_crawl.odin, #13): every
+// Per-page network activity, for a network-idle wait (page_driver.odin, #13): every
 // request the page makes over the network brackets itself with page_net_begin and
 // page_net_end, and the state keeps how many are in flight and when one last began or
 // ended. fetch() and XMLHttpRequest — which rides fetch's transport — do so through
