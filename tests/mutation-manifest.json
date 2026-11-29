@@ -3118,6 +3118,66 @@
       "expect_detail": "a known gap whose Lava output drifts fails"
     },
     {
+      "name": "the oracle runners' pool never runs more than its width at once",
+      "why": "WEB_ORACLE_JOBS / DOM_ORACLE_JOBS bound how many lava processes share the machine; a pool that ignores the bound starts every case at once, which on CI's 4 cores turns the real-time timer cases into load tests.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "  await Promise.all(Array.from({ length: Math.min(jobs, items.length) }, worker));",
+      "replace": "  await Promise.all(Array.from({ length: items.length }, worker));",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "mapPool runs at most `jobs` tasks at once, and reaches that width",
+      "expect_detail": "tasks ran at once with jobs = 3"
+    },
+    {
+      "name": "the oracle runners' pool answers in case order, not completion order",
+      "why": "Both reports are read in case order (CI logs, the mutation gate's expect_detail, a diff between two runs); a pool that collects as runs finish reorders the report with the machine's load.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "  const out = new Array(items.length);\n  let next = 0;\n  const worker = async () => {\n    while (next < items.length) {\n      const i = next++;\n      out[i] = await fn(items[i], i);",
+      "replace": "  const out = [];\n  let next = 0;\n  const worker = async () => {\n    while (next < items.length) {\n      const i = next++;\n      out.push(await fn(items[i], i));",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "mapPool answers in item order whatever order the tasks finish in",
+      "expect_detail": "the results are not in item order"
+    },
+    {
+      "name": "the oracle runners refuse a malformed *_JOBS width",
+      "why": "A typo in WEB_ORACLE_JOBS (CI, a bisect script) must stop the run, not run it at a width nobody asked for.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "  if (!/^[1-9]\\d*$/.test(value)) throw",
+      "replace": "  if (false) throw",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "jobsFrom takes a positive integer, falls back when unset, and refuses anything else",
+      "expect_detail": "jobsFrom accepted"
+    },
+    {
+      "name": "the web oracle runner runs WEB_ORACLE_JOBS cases at once",
+      "why": "The width is the runner's only speed lever (make test-web went from serial to pooled); a runner that drops it back to one case at a time is a silent 3x slowdown on every PR.",
+      "source": "scripts/run-web-oracle.mjs",
+      "find": "  const byName = new Map((await mapPool(start, JOBS, runCase)).map((r) => [r.name, r]));",
+      "replace": "  const byName = new Map((await mapPool(start, 1, runCase)).map((r) => [r.name, r]));",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "WEB_ORACLE_JOBS sets the runner's width, and the report stays in case order",
+      "expect_detail": "widths seen"
+    },
+    {
+      "name": "the web oracle runner starts a `// web-oracle: slow` case first",
+      "why": "The slow cases are the pool's critical path: started in name order, timers-long-chain (4.4 s alone) begins late and the suite waits for it; starting it first is what holds make test-web to its slowest case.",
+      "source": "scripts/run-web-oracle.mjs",
+      "find": "const start = [...selected.filter(isSlow), ...selected.filter((n) => !isSlow(n))];",
+      "replace": "const start = selected;",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "a slow case starts first, and the report stays in case order",
+      "expect_detail": "the slow case did not start first"
+    },
+    {
+      "name": "the web oracle runner reports in case order, not start order",
+      "why": "Starting the slow cases first must not reorder the report: CI logs, diffs between runs and the mutation gate read it in case order.",
+      "source": "scripts/run-web-oracle.mjs",
+      "find": "  results = selected.map((n) => byName.get(n));",
+      "replace": "  results = [...byName.values()];",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "a slow case starts first, and the report stays in case order",
+      "expect_detail": "the FAIL lines are not in case order"
+    },
+    {
       "name": "the web oracle runner exits non-zero on a failing case",
       "why": "make test-web is read by its exit status (CI, make gates); a summary that prints fails and exits 0 is a green gate.",
       "source": "scripts/run-web-oracle.mjs",

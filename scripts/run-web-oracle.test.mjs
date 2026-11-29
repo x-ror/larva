@@ -25,7 +25,9 @@ import {
   formatExpected,
   formatSnapshot,
   judge,
+  jobsFrom,
   lavaPrelude,
+  mapPool,
   parseExpected,
   parseKnown,
   readSink,
@@ -186,11 +188,17 @@ test('the Lava prelude is one line, so a case keeps its own line numbers', () =>
   assert.match(p, /var ORIGIN = "http:\/\/127\.0\.0\.1:1"/);
 });
 
-test('caseOptions reads the real-time directive and defaults to virtual time', () => {
+test('caseOptions reads the real-time and slow directives and defaults to neither', () => {
   assert.deepEqual(caseOptions('// x\n// web-oracle: real-time 1500\ncode();\n'), {
     realTimeMs: 1500,
+    slow: false,
   });
-  assert.deepEqual(caseOptions('code();\n'), { realTimeMs: 0 });
+  assert.deepEqual(caseOptions('// web-oracle: slow\ncode();\n'), { realTimeMs: 0, slow: true });
+  assert.deepEqual(caseOptions('code(); // web-oracle: slow later\n'), {
+    realTimeMs: 0,
+    slow: false,
+  });
+  assert.deepEqual(caseOptions('code();\n'), { realTimeMs: 0, slow: false });
 });
 
 test('suiteProblems reports orphans: a gap with no case, a recording or pin with no case', () => {
@@ -235,6 +243,60 @@ test('the runner exits non-zero when a case does not match its recording', () =>
     assert.match(r.stdout, /0 pass, 0 known, 1 fail/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- the worker pool both oracle runners share ---------------------------------------
+
+// A task that holds its slot until `release` is called, so the test decides when each
+// one finishes instead of racing a timer against the pool.
+function gate() {
+  let release;
+  const done = new Promise((r) => (release = r));
+  return { done, release };
+}
+
+test('mapPool runs at most `jobs` tasks at once, and reaches that width', async () => {
+  const gates = Array.from({ length: 7 }, gate);
+  let running = 0;
+  let widest = 0;
+  const pool = mapPool([0, 1, 2, 3, 4, 5, 6], 3, async (i) => {
+    running++;
+    widest = Math.max(widest, running);
+    await gates[i].done;
+    running--;
+    return i;
+  });
+  // Let every task that can start, start; then release them one at a time.
+  for (const g of gates) {
+    await new Promise((r) => setImmediate(r));
+    assert.ok(running <= 3, `${running} tasks ran at once with jobs = 3`);
+    g.release();
+  }
+  await pool;
+  assert.equal(widest, 3, 'the pool never ran 3 tasks at once');
+});
+
+test('mapPool answers in item order whatever order the tasks finish in', async () => {
+  const gates = Array.from({ length: 5 }, gate);
+  const pool = mapPool(['a', 'b', 'c', 'd', 'e'], 5, async (x, i) => {
+    await gates[i].done;
+    return x + i;
+  });
+  // Finish last-first: a pool that collects in completion order answers e4..a0.
+  for (let i = gates.length - 1; i >= 0; i--) {
+    await new Promise((r) => setImmediate(r));
+    gates[i].release();
+  }
+  assert.deepEqual(await pool, ['a0', 'b1', 'c2', 'd3', 'e4'], 'the results are not in item order');
+});
+
+test('jobsFrom takes a positive integer, falls back when unset, and refuses anything else', () => {
+  assert.equal(jobsFrom(undefined, 6), 6);
+  assert.equal(jobsFrom('', 6), 6);
+  assert.equal(jobsFrom('3', 6), 3);
+  for (const bad of ['0', '-1', '2.5', 'many', '4x']) {
+    assert.throws(() => jobsFrom(bad, 6), /a positive integer/, `jobsFrom accepted '${bad}'`);
   }
 });
 
@@ -386,6 +448,74 @@ test('a long failing run reaches a pipe whole: every FAIL line and the summary',
     assert.match(r.stdout, new RegExp(`^FAIL t-${i}$`, 'm'));
   }
   assert.match(r.stdout, new RegExp(`web oracle: 0 pass, 0 known, ${FLOOR} fail\\n$`));
+});
+
+// WEB_ORACLE_JOBS reaches the runner, and the report stays in case order: each run of
+// the stand-in lava marks itself running in a directory, records how many were running
+// at its start, and the cases sort so that the FIRST holds its slot longest — a runner
+// that printed in completion order would list it last.
+test("WEB_ORACLE_JOBS sets the runner's width, and the report stays in case order", () => {
+  const lava = [
+    '#!/bin/sh',
+    'f=$(basename "$3" .js)',
+    'touch "$POOL_DIR/run.$f"',
+    'ls "$POOL_DIR" | grep -c "^run\\." >> "$POOL_DIR/widths"',
+    'case $f in t-0) sleep 0.5 ;; *) sleep 0.1 ;; esac',
+    'rm "$POOL_DIR/run.$f"',
+    "printf 'y\\n'",
+    '',
+  ].join('\n');
+  const { dir, env } = makeSuite(FLOOR, null, lava);
+  const pool = join(dir, 'pool');
+  mkdirSync(pool);
+  let r;
+  try {
+    r = spawnSync(process.execPath, [join(ROOT, 'scripts/run-web-oracle.mjs')], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...env, WEB_ORACLE_JOBS: '4', POOL_DIR: pool },
+      timeout: 60_000,
+    });
+    const widths = readFileSync(join(pool, 'widths'), 'utf8').trim().split('\n').map(Number);
+    assert.equal(Math.max(...widths), 4, `widths seen: ${widths}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(r.status, 1, r.stderr);
+  const order = [...r.stdout.matchAll(/^FAIL (t-\d+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(order, [...order].sort(), 'the FAIL lines are not in case order');
+  assert.equal(order[0], 't-0');
+});
+
+// A `// web-oracle: slow` case starts before the rest, so the pool's wall time is
+// not its start plus its length: the stand-in lava logs the order runs START in, at
+// width 1 so that order is exact, and the report is still in case order.
+test('a slow case starts first, and the report stays in case order', () => {
+  const lava = '#!/bin/sh\nbasename "$3" .js >> "$START_LOG"\nprintf \'y\\n\'\n';
+  const { dir, env } = makeSuite(
+    FLOOR,
+    (d) => writeFileSync(join(d, 'cases', 't-7.js'), "// web-oracle: slow\nprint('x');\n"),
+    lava,
+  );
+  const log = join(dir, 'starts');
+  let r;
+  let starts;
+  try {
+    r = spawnSync(process.execPath, [join(ROOT, 'scripts/run-web-oracle.mjs')], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...env, WEB_ORACLE_JOBS: '1', START_LOG: log },
+      timeout: 60_000,
+    });
+    starts = readFileSync(log, 'utf8').trim().split('\n');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(starts[0], 't-7', `the slow case did not start first: ${starts.slice(0, 3)}`);
+  const order = [...r.stdout.matchAll(/^FAIL (t-\d+)$/gm)].map((m) => m[1]);
+  assert.equal(order.length, FLOOR);
+  assert.deepEqual(order, [...order].sort(), 'the FAIL lines are not in case order');
 });
 
 test('an orphaned pin fails the run even when every case passes', () => {

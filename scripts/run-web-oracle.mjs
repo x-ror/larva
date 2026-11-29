@@ -12,12 +12,17 @@
 // its whole duration. LAVA_BIN overrides the binary, CASE_TIMEOUT_SEC (default 30)
 // bounds one case.
 //
+// Cases run WEB_ORACLE_JOBS at a time (default: DEFAULT_JOBS below), each its own
+// `lava run` against the one fixture server, which keeps no state between requests.
+// The `// web-oracle: slow` cases start first (lib caseOptions says what that buys);
+// the report is in case order whatever order they start or finish in.
+//
 // The case is written to a temp file as the one-line prelude (print, ORIGIN) followed
 // by the case's own bytes, so a stack line number is the case's own, as in Chrome.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   CASES_DIR,
@@ -26,10 +31,13 @@ import {
   ROOT,
   areaOf,
   caseFloor,
+  caseOptions,
   formatSnapshot,
+  jobsFrom,
   judge,
   lavaPrelude,
   listCases,
+  mapPool,
   parseExpected,
   parseKnown,
   startServer,
@@ -45,6 +53,16 @@ for (const a of names) if (a.startsWith('-')) die(`unknown option ${a}`);
 const LAVA = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
 const TIMEOUT_MS = Number(process.env.CASE_TIMEOUT_SEC || 30) * 1000;
 if (!existsSync(LAVA)) die(`${LAVA} does not exist; run make build`);
+// Measured: the whole suite, 3 runs per width, 16-core box: 1 job 14.4 s, 2 8.5 s,
+// 4 5.8 s, 8 5.1 s, 16 4.9 s; under `taskset -c 0-3` (CI's 4 cores) 8 and 16 both
+// 5.5 s. Past 8 the suite waits on its slowest case, not on cores.
+const DEFAULT_JOBS = Math.min(availableParallelism(), 8);
+let JOBS;
+try {
+  JOBS = jobsFrom(process.env.WEB_ORACLE_JOBS, DEFAULT_JOBS);
+} catch (e) {
+  die(`WEB_ORACLE_JOBS: ${e.message}`);
+}
 
 const all = listCases();
 // The floor on the case count (lib caseFloor): a deleted case must not turn the
@@ -61,11 +79,13 @@ const problems = suiteProblems(all, known);
 
 const tmp = mkdtempSync(join(tmpdir(), 'larva-web-'));
 const server = await startServer();
-const results = [];
+const selected = names.length ? names : all;
+const isSlow = (name) => caseOptions(readFileSync(join(CASES_DIR, `${name}.js`), 'utf8')).slow;
+const start = [...selected.filter(isSlow), ...selected.filter((n) => !isSlow(n))];
+let results;
 try {
-  for (const name of names.length ? names : all) {
-    results.push(await runCase(name));
-  }
+  const byName = new Map((await mapPool(start, JOBS, runCase)).map((r) => [r.name, r]));
+  results = selected.map((n) => byName.get(n));
 } finally {
   await server.close();
   rmSync(tmp, { recursive: true, force: true });
