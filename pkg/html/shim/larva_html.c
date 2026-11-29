@@ -44,6 +44,19 @@ enum {
 	LARVA_ENC_DEFAULT = 4,
 };
 
+// The namespace of a fragment's context element; pkg/html/parser.odin's Fragment_Namespace
+// mirrors the values.
+enum {
+	LARVA_FRAG_HTML = 0,
+	LARVA_FRAG_SVG = 1,
+	LARVA_FRAG_MATH = 2,
+};
+
+// Exported by lexbor but declared in no public header; lexbor's own foreign-content
+// insertion mode (html/tree/insertion_mode/foreign_content.c) declares it the same way.
+lxb_status_t lxb_dom_element_qualified_name_set(lxb_dom_element_t *element, const lxb_char_t *prefix, size_t prefix_len,
+												const lxb_char_t *lname, size_t lname_len);
+
 // Receives decoded UTF-8; returns false to stop the decode (the sink could not grow).
 typedef bool (*larva_html_write_f)(void *ctx, const lxb_char_t *data, size_t len);
 
@@ -371,11 +384,36 @@ const lxb_char_t *larva_html_doctype_part(lxb_dom_node_t *node, int part, size_t
 	return s != NULL ? s : (const lxb_char_t *)"";
 }
 
-// Parses `html` as the children of an HTML `context` element (the fragment parsing
-// algorithm, as innerHTML runs it) into `doc`, a fresh document no chunked parse has
-// begun on. Returns the context element, owned by `doc`, holding the fragment's nodes
-// as innerHTML leaves them: as its children, or as its content for a template; NULL on
-// failure.
+// An element named `name` in namespace `ns_link`, whose qualified name keeps the case
+// `name` was given in; NULL when lexbor cannot allocate it.
+static lxb_dom_element_t *larva_foreign_element(lxb_dom_document_t *doc, const lxb_char_t *name, size_t len,
+												const lxb_char_t *ns_link) {
+	lxb_dom_element_t *el =
+		lxb_dom_element_create(doc, name, len, ns_link, strlen((const char *)ns_link), NULL, 0, NULL, 0, false);
+
+	if (el == NULL) {
+		return NULL;
+	}
+
+	size_t qlen;
+	const lxb_char_t *q = lxb_dom_element_qualified_name(el, &qlen);
+
+	if (q != NULL && qlen == len && memcmp(q, name, len) == 0) {
+		return el;
+	}
+
+	if (lxb_dom_element_qualified_name_set(el, NULL, 0, name, len) != LXB_STATUS_OK) {
+		return NULL;
+	}
+
+	return el;
+}
+
+// Parses `html` as the children of a `context` element in namespace `ns` (a
+// LARVA_FRAG_* value; the fragment parsing algorithm, as innerHTML runs it) into `doc`, a
+// fresh document no chunked parse has begun on. Returns the context element, owned by
+// `doc`, holding the fragment's nodes as innerHTML leaves them: as its children, or as
+// its content for a template; NULL on failure.
 //
 // lexbor parses under a root `html` element of its own and returns that. The nodes are
 // moved to the context element because their parent is observable: the serializer
@@ -383,10 +421,28 @@ const lxb_char_t *larva_html_doctype_part(lxb_dom_node_t *node, int part, size_t
 // the text's parent is that element (tests/dom html5lib-tests4-004.frag-style). The
 // moves go through lexbor's `_wo_events` list operations: this document has no
 // mutation observers, and nothing is destroyed (docs/LARVA.md D2).
-lxb_dom_node_t *larva_html_parse_fragment(lxb_html_document_t *doc, const lxb_char_t *context, size_t context_len,
-										  const lxb_char_t *html, size_t len) {
-	lxb_dom_element_t *ctx =
-		lxb_dom_document_create_element(lxb_dom_interface_document(doc), context, context_len, NULL);
+//
+// A foreign context is made as createElementNS makes one: lexbor keys the element by the
+// lowercased tag id, which is what its tree builder's integration-point checks read
+// (`foreignObject`, `annotation-xml`), and the caller's spelling becomes the qualified
+// name when it differs — the same call lexbor's foreign-content insertion makes to give
+// a parsed `foreignObject` its case.
+lxb_dom_node_t *larva_html_parse_fragment(lxb_html_document_t *doc, int ns, const lxb_char_t *context,
+										  size_t context_len, const lxb_char_t *html, size_t len) {
+	lxb_dom_document_t *d = lxb_dom_interface_document(doc);
+	lxb_dom_element_t *ctx = NULL;
+
+	switch (ns) {
+	case LARVA_FRAG_HTML:
+		ctx = lxb_dom_document_create_element(d, context, context_len, NULL);
+		break;
+	case LARVA_FRAG_SVG:
+		ctx = larva_foreign_element(d, context, context_len, (const lxb_char_t *)"http://www.w3.org/2000/svg");
+		break;
+	case LARVA_FRAG_MATH:
+		ctx = larva_foreign_element(d, context, context_len, (const lxb_char_t *)"http://www.w3.org/1998/Math/MathML");
+		break;
+	}
 
 	if (ctx == NULL) {
 		return NULL;
