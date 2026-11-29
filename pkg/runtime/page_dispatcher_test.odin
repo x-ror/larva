@@ -24,15 +24,16 @@ import "core:time"
 // A page's limits when they are not the subject: a budget far above anything a
 // passing page spends, so reaching it is itself a failure.
 @(private)
-LIMITS :: Page_Limits {
+DISPATCH_LIMITS :: Page_Limits {
 	cpu_budget = 30,
 }
 
-// Tally is shared by every page of a test; Rec is one page's own record. on_done runs
-// on worker threads, so every field the test thread reads is either atomic or written
-// under `mutex`.
+// Dispatch_Tally is shared by every page of a test; Dispatch_Rec is one page's own
+// record. on_done runs on worker threads, so every field the test thread reads is either
+// atomic or written under `mutex`. Package scope, as are the helpers below, because
+// runtime_serial_test.odin's dispatcher tests use them too.
 @(private)
-Tally :: struct {
+Dispatch_Tally :: struct {
 	mutex:        sync.Mutex,
 	done:         int,
 	submitter:    int,
@@ -49,8 +50,8 @@ Tally :: struct {
 // async error, which its Result carries as status .Ok with exit code 1. The Window
 // surface has no process.exitCode, and a page that never got there ends with exit 0.
 @(private)
-Rec :: struct {
-	tally:   ^Tally,
+Dispatch_Rec :: struct {
+	tally:   ^Dispatch_Tally,
 	reports: int,
 	status:  Status,
 	kill:    Kill_Reason,
@@ -61,15 +62,15 @@ Rec :: struct {
 }
 
 @(private)
-tally_init :: proc(tally: ^Tally) {
+dispatch_tally_init :: proc(tally: ^Dispatch_Tally) {
 	tally^ = {}
 	tally.submitter = sync.current_thread_id()
 }
 
 @(private)
-record :: proc(d: ^Page_Dispatcher, user_data: rawptr, result: Result) {
+dispatch_record :: proc(d: ^Page_Dispatcher, user_data: rawptr, result: Result) {
 	result := result
-	rec := cast(^Rec)user_data
+	rec := cast(^Dispatch_Rec)user_data
 	tid := sync.current_thread_id()
 	rec.status = result.status
 	rec.kill = result.kill
@@ -104,9 +105,9 @@ record :: proc(d: ^Page_Dispatcher, user_data: rawptr, result: Result) {
 	sync.atomic_add(&tally.done, 1)
 }
 
-// wait_done polls until `want` pages are reported or `seconds` pass.
+// dispatch_wait_done polls until `want` pages are reported or `seconds` pass.
 @(private)
-wait_done :: proc(tally: ^Tally, want: int, seconds: f64) -> bool {
+dispatch_wait_done :: proc(tally: ^Dispatch_Tally, want: int, seconds: f64) -> bool {
 	deadline := time.tick_now()
 	for sync.atomic_load(&tally.done) < want {
 		if time.duration_seconds(time.tick_since(deadline)) > seconds {
@@ -119,8 +120,8 @@ wait_done :: proc(tally: ^Tally, want: int, seconds: f64) -> bool {
 }
 
 @(private)
-init_or_fail :: proc(t: ^testing.T, d: ^Page_Dispatcher, threads, slots: int, allocator: runtime.Allocator = {}) {
-	if !page_dispatcher_init(d, threads, slots, record, allocator = allocator) {
+dispatch_init_or_fail :: proc(t: ^testing.T, d: ^Page_Dispatcher, threads, slots: int, allocator: runtime.Allocator = {}) {
+	if !page_dispatcher_init(d, threads, slots, dispatch_record, allocator = allocator) {
 		testing.fail_now(t, "page_dispatcher_init failed")
 	}
 }
@@ -129,23 +130,23 @@ init_or_fail :: proc(t: ^testing.T, d: ^Page_Dispatcher, threads, slots: int, al
 // worker, and no on_done runs on the submitting thread.
 @(test)
 dispatcher_spreads_pages_over_workers :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 4, 2)
-	recs: [16]Rec
+	dispatch_init_or_fail(t, &d, 4, 2)
+	recs: [16]Dispatch_Rec
 	for &r in recs {
 		r.tally = &tally
 		ok := page_dispatcher_submit(
 			&d,
 			"const s = Date.now(); while (Date.now() - s < 100) {} setTimeout(() => { throw 7; });",
 			"<busy>",
-			LIMITS,
+			DISPATCH_LIMITS,
 			&r,
 		)
 		testing.expect(t, ok, "submit refused on an open dispatcher")
 	}
-	testing.expect(t, wait_done(&tally, len(recs), 30), "pages never finished")
+	testing.expect(t, dispatch_wait_done(&tally, len(recs), 30), "pages never finished")
 	page_dispatcher_shutdown(&d)
 	for r, i in recs {
 		testing.expectf(t, r.reports == 1 && r.status == .Ok && r.exit == 1, "page %d: %v", i, r)
@@ -160,20 +161,20 @@ dispatcher_spreads_pages_over_workers :: proc(t: ^testing.T) {
 // would hand the pinned worker a second page and leave one idle.
 @(test)
 dispatcher_picks_the_least_loaded_worker :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 3, 4)
-	recs: [5]Rec
+	dispatch_init_or_fail(t, &d, 3, 4)
+	recs: [5]Dispatch_Rec
 	for &r in recs {
 		r.tally = &tally
 	}
 	LONG :: "setTimeout(() => { throw 7; }, 5000);"
 	SHORT :: "setTimeout(() => { throw 7; }, 20);"
-	page_dispatcher_submit(&d, LONG, "<long>", LIMITS, &recs[0])
-	page_dispatcher_submit(&d, SHORT, "<short>", LIMITS, &recs[1])
-	page_dispatcher_submit(&d, SHORT, "<short>", LIMITS, &recs[2])
-	testing.expect(t, wait_done(&tally, 2, 10), "short pages never finished")
+	page_dispatcher_submit(&d, LONG, "<long>", DISPATCH_LIMITS, &recs[0])
+	page_dispatcher_submit(&d, SHORT, "<short>", DISPATCH_LIMITS, &recs[1])
+	page_dispatcher_submit(&d, SHORT, "<short>", DISPATCH_LIMITS, &recs[2])
+	testing.expect(t, dispatch_wait_done(&tally, 2, 10), "short pages never finished")
 	load: [3]int
 	testing.expect_value(t, page_dispatcher_load(&d, load[:]), 3)
 	pinned := -1
@@ -183,8 +184,8 @@ dispatcher_picks_the_least_loaded_worker :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expectf(t, pinned >= 0 && load[0] + load[1] + load[2] == 1, "loads with one long page running: %v", load)
-	page_dispatcher_submit(&d, LONG, "<long>", LIMITS, &recs[3])
-	page_dispatcher_submit(&d, LONG, "<long>", LIMITS, &recs[4])
+	page_dispatcher_submit(&d, LONG, "<long>", DISPATCH_LIMITS, &recs[3])
+	page_dispatcher_submit(&d, LONG, "<long>", DISPATCH_LIMITS, &recs[4])
 	page_dispatcher_load(&d, load[:])
 	for l, i in load {
 		testing.expectf(
@@ -218,18 +219,18 @@ dispatcher_picks_the_least_loaded_worker :: proc(t: ^testing.T) {
 // to the spinner's worker waits out the whole spin and is reported after it.
 @(test)
 dispatcher_busy_page_does_not_hold_other_workers :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 2, 2)
-	spinner := Rec {
+	dispatch_init_or_fail(t, &d, 2, 2)
+	spinner := Dispatch_Rec {
 		tally = &tally,
 	}
 	page_dispatcher_submit(&d, "while (true) {}", "<spinner>", {entry_limit = 2, cpu_budget = 30}, &spinner)
-	short: [5]Rec
+	short: [5]Dispatch_Rec
 	for &r, i in short {
 		r.tally = &tally
-		page_dispatcher_submit(&d, "setTimeout(() => { throw 3; }, 10);", "<short>", LIMITS, &r)
+		page_dispatcher_submit(&d, "setTimeout(() => { throw 3; }, 10);", "<short>", DISPATCH_LIMITS, &r)
 		// A hang guard, not a bound: on the spinner's worker this page waits out the spin.
 		deadline := time.tick_now()
 		for sync.atomic_load(&r.reports) == 0 && time.duration_seconds(time.tick_since(deadline)) < 30 {
@@ -257,10 +258,10 @@ dispatcher_busy_page_does_not_hold_other_workers :: proc(t: ^testing.T) {
 // for any default the spinner would run its whole ~10 s and end .Ok.
 @(test)
 dispatcher_runaway_page_is_killed_alone :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 2, 4)
+	dispatch_init_or_fail(t, &d, 2, 4)
 	SPINNER :: `
 	let n = 0;
 	function spin() {
@@ -277,16 +278,16 @@ dispatcher_runaway_page_is_killed_alone :: proc(t: ^testing.T) {
 	}
 	setTimeout(step, 0);
 	`
-	bad := Rec {
+	bad := Dispatch_Rec {
 		tally = &tally,
 	}
-	good: [6]Rec
+	good: [6]Dispatch_Rec
 	page_dispatcher_submit(&d, SPINNER, "<spinner>", {entry_limit = 1, cpu_budget = 0.2}, &bad)
 	for &r in good {
 		r.tally = &tally
 		page_dispatcher_submit(&d, STEADY, "<steady>", {entry_limit = 1, cpu_budget = 5}, &r)
 	}
-	testing.expect(t, wait_done(&tally, 7, 60), "pages never finished")
+	testing.expect(t, dispatch_wait_done(&tally, 7, 60), "pages never finished")
 	page_dispatcher_shutdown(&d)
 	testing.expectf(
 		t,
@@ -311,16 +312,16 @@ dispatcher_runaway_page_is_killed_alone :: proc(t: ^testing.T) {
 // than two were ever live.
 @(test)
 dispatcher_queues_past_capacity :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 1, 2)
-	recs: [12]Rec
+	dispatch_init_or_fail(t, &d, 1, 2)
+	recs: [12]Dispatch_Rec
 	for &r in recs {
 		r.tally = &tally
-		page_dispatcher_submit(&d, "setTimeout(() => { throw 7; }, 20);", "<queued>", LIMITS, &r)
+		page_dispatcher_submit(&d, "setTimeout(() => { throw 7; }, 20);", "<queued>", DISPATCH_LIMITS, &r)
 	}
-	testing.expect(t, wait_done(&tally, len(recs), 30), "pages never finished")
+	testing.expect(t, dispatch_wait_done(&tally, len(recs), 30), "pages never finished")
 	page_dispatcher_shutdown(&d)
 	for r, i in recs {
 		testing.expectf(t, r.reports == 1 && r.status == .Ok && r.exit == 1, "page %d: %v", i, r)
@@ -333,33 +334,33 @@ dispatcher_queues_past_capacity :: proc(t: ^testing.T) {
 // the submitting thread.
 @(test)
 dispatcher_pages_are_isolated_across_workers_and_reused_vms :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 2, 1)
-	setter := Rec {
+	dispatch_init_or_fail(t, &d, 2, 1)
+	setter := Dispatch_Rec {
 		tally = &tally,
 	}
 	page_dispatcher_submit(
 		&d,
 		"globalThis.leak = 1; Array.prototype.leaked = 1; setTimeout(() => { throw 7; }, 5);",
 		"<setter>",
-		LIMITS,
+		DISPATCH_LIMITS,
 		&setter,
 	)
-	testing.expect(t, wait_done(&tally, 1, 10), "setter never finished")
-	checkers: [8]Rec
+	testing.expect(t, dispatch_wait_done(&tally, 1, 10), "setter never finished")
+	checkers: [8]Dispatch_Rec
 	for &r in checkers {
 		r.tally = &tally
 		page_dispatcher_submit(
 			&d,
 			"if (typeof leak === 'undefined' && [].leaked === undefined) setTimeout(() => { throw 7; });",
 			"<checker>",
-			LIMITS,
+			DISPATCH_LIMITS,
 			&r,
 		)
 	}
-	testing.expect(t, wait_done(&tally, 1 + len(checkers), 30), "checkers never finished")
+	testing.expect(t, dispatch_wait_done(&tally, 1 + len(checkers), 30), "checkers never finished")
 	page_dispatcher_shutdown(&d)
 	testing.expectf(t, setter.status == .Ok && setter.exit == 1, "setter: %v", setter)
 	on_setter_vm := 0
@@ -390,14 +391,14 @@ dispatcher_pages_are_isolated_across_workers_and_reused_vms :: proc(t: ^testing.
 // is reported exactly once.
 @(test)
 dispatcher_drain_shutdown_reports_every_page_once :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 3, 2)
-	recs: [30]Rec
+	dispatch_init_or_fail(t, &d, 3, 2)
+	recs: [30]Dispatch_Rec
 	for &r in recs {
 		r.tally = &tally
-		page_dispatcher_submit(&d, "setTimeout(() => { throw 7; }, 20);", "<drain>", LIMITS, &r)
+		page_dispatcher_submit(&d, "setTimeout(() => { throw 7; }, 20);", "<drain>", DISPATCH_LIMITS, &r)
 	}
 	page_dispatcher_shutdown(&d)
 	for r, i in recs {
@@ -417,18 +418,18 @@ dispatcher_drain_shutdown_reports_every_page_once :: proc(t: ^testing.T) {
 // end on their own after 4 s, so a lost cancel reads as .Ok pages, not as a hang.
 @(test)
 dispatcher_cancel_shutdown_cancels_running_and_queued :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 1, 2)
-	recs: [5]Rec
+	dispatch_init_or_fail(t, &d, 1, 2)
+	recs: [5]Dispatch_Rec
 	for &r in recs {
 		r.tally = &tally
 		page_dispatcher_submit(
 			&d,
 			"const i = setInterval(() => {}, 5); setTimeout(() => { clearInterval(i); throw 7; }, 4000);",
 			"<interval>",
-			LIMITS,
+			DISPATCH_LIMITS,
 			&r,
 		)
 	}
@@ -456,11 +457,11 @@ CHAIN_PAGE :: "setTimeout(() => {}, 10);"
 @(private = "file")
 chain :: proc(d: ^Page_Dispatcher, user_data: rawptr, result: Result) {
 	result := result
-	tally := cast(^Tally)user_data
+	tally := cast(^Dispatch_Tally)user_data
 	result_destroy(&result)
 
 	if sync.atomic_sub(&tally.chain_left, 1) > 0 {
-		if page_dispatcher_submit(d, CHAIN_PAGE, "<follow-up>", LIMITS, tally) {
+		if page_dispatcher_submit(d, CHAIN_PAGE, "<follow-up>", DISPATCH_LIMITS, tally) {
 			sync.atomic_add(&tally.accepted, 1)
 		} else {
 			sync.atomic_add(&tally.refused, 1)
@@ -477,8 +478,8 @@ chain :: proc(d: ^Page_Dispatcher, user_data: rawptr, result: Result) {
 // still ends — and fails `refused > 0` rather than hanging.
 @(test)
 dispatcher_refuses_follow_ups_once_shutdown_begins :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	tally.chain_left = 400
 	d: Page_Dispatcher
 
@@ -488,7 +489,7 @@ dispatcher_refuses_follow_ups_once_shutdown_begins :: proc(t: ^testing.T) {
 
 	INITIAL :: 12
 	for _ in 0 ..< INITIAL {
-		page_dispatcher_submit(&d, CHAIN_PAGE, "<chain>", LIMITS, &tally)
+		page_dispatcher_submit(&d, CHAIN_PAGE, "<chain>", DISPATCH_LIMITS, &tally)
 	}
 	time.sleep(150 * time.Millisecond)
 	page_dispatcher_shutdown(&d)
@@ -521,25 +522,25 @@ shutdown_proc :: proc(d: ^Page_Dispatcher) {
 // return with every page reported once.
 @(test)
 dispatcher_refuses_after_shutdown :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	zero: Page_Dispatcher
-	r0 := Rec {
+	r0 := Dispatch_Rec {
 		tally = &tally,
 	}
 	testing.expect(
 		t,
-		!page_dispatcher_submit(&zero, "1", "<zero>", LIMITS, &r0),
+		!page_dispatcher_submit(&zero, "1", "<zero>", DISPATCH_LIMITS, &r0),
 		"a never-initialised dispatcher accepted a page",
 	)
 	page_dispatcher_shutdown(&zero)
 
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 2, 1)
+	dispatch_init_or_fail(t, &d, 2, 1)
 	page_dispatcher_shutdown(&d)
 	testing.expect(
 		t,
-		!page_dispatcher_submit(&d, "1", "<late>", LIMITS, &r0),
+		!page_dispatcher_submit(&d, "1", "<late>", DISPATCH_LIMITS, &r0),
 		"submit after shutdown was accepted",
 	)
 	page_dispatcher_shutdown(&d)
@@ -547,11 +548,11 @@ dispatcher_refuses_after_shutdown :: proc(t: ^testing.T) {
 	testing.expect_value(t, page_dispatcher_load(&d, load[:]), 0)
 
 	d2: Page_Dispatcher
-	init_or_fail(t, &d2, 2, 2)
-	recs: [8]Rec
+	dispatch_init_or_fail(t, &d2, 2, 2)
+	recs: [8]Dispatch_Rec
 	for &r in recs {
 		r.tally = &tally
-		page_dispatcher_submit(&d2, "setTimeout(() => { throw 7; }, 30);", "<racing>", LIMITS, &r)
+		page_dispatcher_submit(&d2, "setTimeout(() => { throw 7; }, 30);", "<racing>", DISPATCH_LIMITS, &r)
 	}
 	others: [3]^thread.Thread
 	for &o in others {
@@ -563,7 +564,7 @@ dispatcher_refuses_after_shutdown :: proc(t: ^testing.T) {
 	}
 	testing.expect(
 		t,
-		!page_dispatcher_submit(&d2, "1", "<late>", LIMITS, &r0),
+		!page_dispatcher_submit(&d2, "1", "<late>", DISPATCH_LIMITS, &r0),
 		"submit after concurrent shutdowns was accepted",
 	)
 	testing.expect_value(t, sync.atomic_load(&r0.reports), 0)
@@ -585,12 +586,12 @@ dispatcher_allocations_pair_through_its_allocator :: proc(t: ^testing.T) {
 	track.bad_free_callback = mem.tracking_allocator_bad_free_callback_add_to_array
 	alloc := mem.tracking_allocator(&track)
 
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	for round in 0 ..< 2 {
 		d: Page_Dispatcher
-		init_or_fail(t, &d, 2, 2, alloc)
-		recs: [12]Rec
+		dispatch_init_or_fail(t, &d, 2, 2, alloc)
+		recs: [12]Dispatch_Rec
 		for &r, i in recs {
 			r.tally = &tally
 			src := "setTimeout(() => { throw 7; }, 10);"
@@ -599,7 +600,7 @@ dispatcher_allocations_pair_through_its_allocator :: proc(t: ^testing.T) {
 
 			if i % 3 == 2 {src = "setInterval(() => {}, 5);"}
 
-			page_dispatcher_submit(&d, src, "<alloc>", LIMITS, &r)
+			page_dispatcher_submit(&d, src, "<alloc>", DISPATCH_LIMITS, &r)
 		}
 		time.sleep(100 * time.Millisecond)
 		page_dispatcher_shutdown(&d, cancel = true)
@@ -629,14 +630,14 @@ dispatcher_init_refuses_bad_arguments :: proc(t: ^testing.T) {
 	defer mem.tracking_allocator_destroy(&track)
 	alloc := mem.tracking_allocator(&track)
 	d: Page_Dispatcher
-	testing.expect(t, !page_dispatcher_init(&d, 0, 1, record, allocator = alloc), "init accepted 0 threads")
+	testing.expect(t, !page_dispatcher_init(&d, 0, 1, dispatch_record, allocator = alloc), "init accepted 0 threads")
 	testing.expect(
 		t,
-		!page_dispatcher_init(&d, 1, 0, record, allocator = alloc),
+		!page_dispatcher_init(&d, 1, 0, dispatch_record, allocator = alloc),
 		"init accepted 0 pages per thread",
 	)
 	testing.expect(t, !page_dispatcher_init(&d, 1, 1, nil, allocator = alloc), "init accepted a nil on_done")
-	testing.expect(t, !page_dispatcher_submit(&d, "1", "<x>", LIMITS), "a refused dispatcher accepted a page")
+	testing.expect(t, !page_dispatcher_submit(&d, "1", "<x>", DISPATCH_LIMITS), "a refused dispatcher accepted a page")
 	page_dispatcher_shutdown(&d)
 	testing.expect_value(t, track.total_allocation_count, 0)
 }
@@ -646,18 +647,18 @@ dispatcher_init_refuses_bad_arguments :: proc(t: ^testing.T) {
 @(test)
 dispatcher_forwards_heap_sampling :: proc(t: ^testing.T) {
 	for every in ([]int{1, 0}) {
-		tally: Tally
-		tally_init(&tally)
+		tally: Dispatch_Tally
+		dispatch_tally_init(&tally)
 		d: Page_Dispatcher
 
-		if !page_dispatcher_init(&d, 2, 2, record, heap_sample_every = every) {
+		if !page_dispatcher_init(&d, 2, 2, dispatch_record, heap_sample_every = every) {
 			testing.fail_now(t, "page_dispatcher_init failed")
 		}
 
-		recs: [6]Rec
+		recs: [6]Dispatch_Rec
 		for &r in recs {
 			r.tally = &tally
-			page_dispatcher_submit(&d, "setTimeout(() => { throw 7; }, 5);", "<heap>", LIMITS, &r)
+			page_dispatcher_submit(&d, "setTimeout(() => { throw 7; }, 5);", "<heap>", DISPATCH_LIMITS, &r)
 		}
 		page_dispatcher_shutdown(&d)
 		for r, i in recs {
@@ -686,16 +687,16 @@ dispatcher_forwards_heap_sampling :: proc(t: ^testing.T) {
 // shutdown that would wake the worker hangs too.
 @(test)
 dispatcher_wakes_an_idle_worker_again :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 1, 1)
-	recs: [4]Rec
+	dispatch_init_or_fail(t, &d, 1, 1)
+	recs: [4]Dispatch_Rec
 	for &r, i in recs {
 		r.tally = &tally
-		page_dispatcher_submit(&d, "setTimeout(() => { throw 7; });", "<idle>", LIMITS, &r)
+		page_dispatcher_submit(&d, "setTimeout(() => { throw 7; });", "<idle>", DISPATCH_LIMITS, &r)
 
-		if !wait_done(&tally, i + 1, 5) {
+		if !dispatch_wait_done(&tally, i + 1, 5) {
 			testing.expectf(t, false, "worker never woke for page %d after going idle", i)
 			break
 		}
@@ -752,16 +753,16 @@ thread_cpu_ticks :: proc(tid: int) -> int {
 // well over 10.
 @(test)
 dispatcher_idle_workers_sleep :: proc(t: ^testing.T) {
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 2, 1)
-	recs: [2]Rec
+	dispatch_init_or_fail(t, &d, 2, 1)
+	recs: [2]Dispatch_Rec
 	for &r in recs {
 		r.tally = &tally
-		page_dispatcher_submit(&d, "setTimeout(() => { throw 7; });", "<idle>", LIMITS, &r)
+		page_dispatcher_submit(&d, "setTimeout(() => { throw 7; });", "<idle>", DISPATCH_LIMITS, &r)
 	}
-	testing.expect(t, wait_done(&tally, 2, 10), "pages never finished")
+	testing.expect(t, dispatch_wait_done(&tally, 2, 10), "pages never finished")
 	testing.expectf(t, recs[0].thread != recs[1].thread, "both pages ran on one worker: %d", recs[0].thread)
 	// Let both workers finish the round that reported the page.
 	time.sleep(50 * time.Millisecond)

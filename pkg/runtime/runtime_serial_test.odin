@@ -267,16 +267,16 @@ dispatcher_closes_its_descriptors :: proc(t: ^testing.T) {
 	for round in 0 ..< 2 {
 		before = testutil.fd_census()
 		timers_before = testutil.fd_census(timerfds_only = true)
-		tally: Tally
-		tally_init(&tally)
+		tally: Dispatch_Tally
+		dispatch_tally_init(&tally)
 		d: Page_Dispatcher
-		init_or_fail(t, &d, 3, 2)
-		recs: [30]Rec
+		dispatch_init_or_fail(t, &d, 3, 2)
+		recs: [30]Dispatch_Rec
 		for &r in recs {
 			r.tally = &tally
-			page_dispatcher_submit(&d, "setTimeout(() => { throw 7; }, 5);", "<fd>", LIMITS, &r)
+			page_dispatcher_submit(&d, "setTimeout(() => { throw 7; }, 5);", "<fd>", DISPATCH_LIMITS, &r)
 		}
-		testing.expect(t, wait_done(&tally, len(recs), 30), "pages never finished")
+		testing.expect(t, dispatch_wait_done(&tally, len(recs), 30), "pages never finished")
 		timers_live = testutil.fd_census(timerfds_only = true) - timers_before
 		page_dispatcher_shutdown(&d)
 		for r, i in recs {
@@ -301,16 +301,16 @@ dispatcher_workers_give_back_their_host_tables :: proc(t: ^testing.T) {
 		return
 	}
 	before := host_native_tables_live()
-	tally: Tally
-	tally_init(&tally)
+	tally: Dispatch_Tally
+	dispatch_tally_init(&tally)
 	d: Page_Dispatcher
-	init_or_fail(t, &d, 3, 1)
-	recs: [6]Rec
+	dispatch_init_or_fail(t, &d, 3, 1)
+	recs: [6]Dispatch_Rec
 	for &r in recs {
 		r.tally = &tally
-		page_dispatcher_submit(&d, "atob('YQ=='); setTimeout(() => { throw 7; });", "<tables>", LIMITS, &r)
+		page_dispatcher_submit(&d, "atob('YQ=='); setTimeout(() => { throw 7; });", "<tables>", DISPATCH_LIMITS, &r)
 	}
-	testing.expect(t, wait_done(&tally, len(recs), 30), "pages never finished")
+	testing.expect(t, dispatch_wait_done(&tally, len(recs), 30), "pages never finished")
 	during := host_native_tables_live()
 	page_dispatcher_shutdown(&d)
 	after := host_native_tables_live()
@@ -365,7 +365,7 @@ dispatcher_init_failure_leaves_nothing_behind :: proc(t: ^testing.T) {
 	}
 
 	d: Page_Dispatcher
-	ok := page_dispatcher_init(&d, 64, 1, record, allocator = alloc)
+	ok := page_dispatcher_init(&d, 64, 1, dispatch_record, allocator = alloc)
 	linux.setrlimit(.NOFILE, &saved)
 	testing.expect(t, !ok, "init succeeded with descriptors for only a few workers")
 
@@ -373,7 +373,7 @@ dispatcher_init_failure_leaves_nothing_behind :: proc(t: ^testing.T) {
 		page_dispatcher_shutdown(&d)
 	}
 
-	testing.expect(t, !page_dispatcher_submit(&d, "1", "<x>", LIMITS), "a failed dispatcher accepted a page")
+	testing.expect(t, !page_dispatcher_submit(&d, "1", "<x>", DISPATCH_LIMITS), "a failed dispatcher accepted a page")
 	testing.expect(
 		t,
 		track.total_allocation_count > 0,

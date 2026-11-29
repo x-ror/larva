@@ -93,8 +93,13 @@ test('invalid **.js style is not required — **/* works', () => {
 test('TLS, picohttpparser, and profile route http tests, smokes, and serve/web', () => {
   for (const p of ['pkg/runtime/picohttpparser/picohttpparser.odin', 'pkg/tls/tls.odin']) {
     const t = routePaths([p]).targets;
-    for (const g of ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-odin'])
-      assert.ok(t.includes(g), p + ' ' + g);
+    for (const g of [
+      'make test-http-odin',
+      'make test-fetch-html-smoke',
+      'make test-odin',
+      'make test-serve-smoke',
+    ])
+      assert.ok(t.includes(g), p + ' does not route ' + g);
   }
   assert.ok(routePaths(['pkg/tls/tls.odin']).targets.includes('make test-page-fetch-h2-smoke'));
   const pt = routePaths(['pkg/profile/profile.odin']).targets;

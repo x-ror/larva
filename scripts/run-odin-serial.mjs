@@ -10,7 +10,7 @@
 // threads that re-queues tests onto the same workers (runner.odin:608-615, :934 at the
 // .odin-version pin), so every parallel run already shares threads. What one thread
 // still uniquely gives is an exclusive process, which is what the census tests need.
-// Two canaries of the #317 shared-thread shapes ride along anyway, cheaply.
+// Three shared-thread canaries ride along anyway, cheaply (CANARIES says what each pins).
 //
 // Per package: the names come from the @(test) procs of its *_serial_test.odin files
 // (plus that package's canaries), go to the binary as ODIN_TEST_NAMES, and the run
@@ -31,12 +31,30 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// The two shapes #317 fixed — a thread-lived table bound to a per-test allocator, a
-// cache keyed by a recycled JSGlobalContext address — run here as well as in the
-// threaded lane.
+// Canaries: tests that also run in the threaded lane, run here too because one thread
+// is where several evals are sure to share it. What each pins:
+//   repeated_eval_stays_correct — #317's second shape: the host-native cache keyed by
+//     a JSGlobalContext address JSC recycles for the next context on the thread.
+//   timer_binding_frees_through_its_own_allocator — timer bindings made and freed
+//     through the eval's own allocator (pairing and routing), not a thread-lived table.
+//   host_tables_outlive_the_allocator_of_the_first_eval — #317's first shape: a
+//     thread-lived table bound to the allocator of the first eval on the thread. It
+//     makes its own fresh thread, so it is deterministic in either lane; here for the
+//     record of what the lane covers.
 export const CANARIES = {
-  'pkg/runtime': ['repeated_eval_stays_correct', 'timer_binding_frees_through_its_own_allocator'],
+  'pkg/runtime': [
+    'repeated_eval_stays_correct',
+    'timer_binding_frees_through_its_own_allocator',
+    'host_tables_outlive_the_allocator_of_the_first_eval',
+  ],
 };
+
+// A test that skips unless the runner has one thread asserts nothing in the threaded
+// lane, so it must be in the serial one: the guard may appear only in *_serial_test.odin.
+// Exempt: a package whose whole suite runs on one thread anyway (`make test-eventloop-odin`
+// builds pkg/runtime/eventloop with -define:ODIN_TEST_THREADS=1), so its guards never skip.
+const GUARD_RE = /^\s*when\s+(?:\w+\.)?RUNNER_THREADS\s*!=\s*1\b/m;
+export const WHOLLY_SERIAL = ['pkg/runtime/eventloop'];
 
 const TEST_RE = /^@\(test\)\n([A-Za-z_][A-Za-z0-9_]*) :: proc/gm;
 
@@ -76,6 +94,11 @@ export function serialPlan(root, canaries = CANARIES) {
       const names = [...src.matchAll(TEST_RE)].map((m) => m[1]);
       for (const n of names) e.all.add(n);
       if (f.endsWith('_serial_test.odin')) e.serial.push(...names);
+      else if (GUARD_RE.test(src) && !WHOLLY_SERIAL.includes(dir)) {
+        throw new Error(
+          `${posix(relative(root, f))} skips unless the runner has one thread but is not a *_serial_test.odin: it would never assert`,
+        );
+      }
     }
   }
   const plan = [];
@@ -114,6 +137,20 @@ export function verdict(output, expected) {
   return { ok: true, detail: `${ran} tests` };
 }
 
+/**
+ * One package's run: the exit status and the runner's summary are checked apart, so
+ * neither can vouch for the other — a crash after an all-green line, or a zero exit
+ * with no such line, both fail.
+ * @param {number|null} status  the odin process's exit status
+ * @param {string} output
+ * @param {number} expected
+ * @returns {{ok: boolean, detail: string}}
+ */
+export function judge(status, output, expected) {
+  if (status !== 0) return { ok: false, detail: `odin test exited ${status}` };
+  return verdict(output, expected);
+}
+
 function main() {
   const odin = process.env.ODIN ?? 'odin';
   let failed = 0;
@@ -131,12 +168,10 @@ function main() {
     const r = spawnSync(odin, argv, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 });
     const out = (r.stdout ?? '') + (r.stderr ?? '');
     process.stdout.write(out);
-    const v = verdict(out, names.length);
-    if (r.status !== 0 || !v.ok) {
+    const v = judge(r.status, out, names.length);
+    if (!v.ok) {
       failed++;
-      console.error(
-        `test-odin-serial: ${dir}: ${v.ok ? `odin test exited ${r.status}` : v.detail}`,
-      );
+      console.error(`test-odin-serial: ${dir}: ${v.detail}`);
     } else {
       console.log(`test-odin-serial: ${dir}: ${v.detail}`);
     }

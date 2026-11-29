@@ -5313,13 +5313,13 @@
       "expect_detail": "expected created_after to be 1, got 2"
     },
     {
-      "name": "host_throw_reports_whether_it_raised dies when host_throw loses its nil guard",
-      "why": "Without the guard a nil exception (make_js_error under OOM) reaches the VM throw; the observable effect is the crash, which is the recorded reason.",
+      "name": "host_throw_reports_whether_it_raised dies when host_throw claims it raised a nil exception",
+      "why": "host_dispatch and host_dispatch_fail branch on the return; a true for nil makes them hand back a value they only hope is an exception. (Deleting the guard outright is a SIGSEGV in the VM throw, not an assertion.)",
       "source": "pkg/jsc/host_function.odin",
-      "find": "\t\tif !g_host_ok || value == nil {\n",
-      "replace": "\t\tif !g_host_ok {\n",
+      "find": "\t\tif !g_host_ok || value == nil {\n\t\t\treturn false\n",
+      "replace": "\t\tif !g_host_ok || value == nil {\n\t\t\treturn true\n",
       "gate": "odin:pkg/jsc:jsc.host_throw_reports_whether_it_raised",
-      "expect_detail": "Segmentation_Fault"
+      "expect_detail": "host_throw claimed it raised a nil exception"
     },
     {
       "name": "fetch_times_out_while_the_body_decodes fails instead of hanging when on_done never releases the busy pool",
@@ -5330,6 +5330,85 @@
       "gate": "odin:pkg/http:larva_http.fetch_times_out_while_the_body_decodes",
       "expect_detail": "on_done never released the busy pool",
       "timeout_ms": 60000
+    },
+    {
+      "name": "the serial-lane runner tests die when a run with no summary line passes",
+      "why": "A crash before the runner prints its summary would otherwise count as a green lane.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  if (!m) return { ok: false, detail: 'no all-green summary line from the runner' };\n",
+      "replace": "  if (!m) return { ok: true, detail: '' };\n",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "no summary line fails",
+      "expect_detail": "a run with no summary line passed"
+    },
+    {
+      "name": "the serial-lane runner tests die when canaries for a package with no serial file are dropped",
+      "why": "Canaries are only run inside a package the plan visits; without the refusal a canary whose package lost its serial file silently stops running.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "    if (!plan.some((p) => p.dir === dir))\n      throw new Error(`canaries for ${dir}, which has no *_serial_test.odin`);\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "canaries for a package with no serial file are refused, not run nowhere",
+      "expect_detail": "canaries for a package with no serial file were dropped"
+    },
+    {
+      "name": "the serial-lane runner tests die when a one-thread guard outside *_serial_test.odin is accepted",
+      "why": "Such a test skips in the threaded lane and is never named in the serial one, so it never asserts anything.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "      else if (GUARD_RE.test(src) && !WHOLLY_SERIAL.includes(dir)) {\n",
+      "replace": "      else if (false) {\n",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "a one-thread skip guard outside *_serial_test.odin is refused: it would never assert",
+      "expect_detail": "a guarded test outside the serial lane was accepted"
+    },
+    {
+      "name": "the serial-lane runner tests die when the exit status stops being checked",
+      "why": "The summary alone cannot vouch for the run: a crash after the all-green line must still fail the lane.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  if (status !== 0) return { ok: false, detail: `odin test exited ${status}` };\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "the exit status and the summary are each checked on their own",
+      "expect_detail": "a crash after an all-green summary passed"
+    },
+    {
+      "name": "the serial-lane runner tests die when any summary line counts as all green",
+      "why": "The exit status alone cannot vouch for the run either: a zero exit whose summary reports failures must fail the lane.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "(All tests were successful|The test was successful)\\./,",
+      "replace": "(.*)/,",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "the exit status and the summary are each checked on their own",
+      "expect_detail": "a zero exit with a failing summary passed"
+    },
+    {
+      "name": "the serial-lane runner tests die when the lane is built without one runner thread",
+      "why": "That define IS the lane: without it the binary keeps one thread per core and every census test skips.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "      '-define:ODIN_TEST_THREADS=1',\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "the CLI builds each package with one runner thread and exactly the planned names",
+      "expect_detail": "built without one runner thread"
+    },
+    {
+      "name": "route-gates tests die when picohttpparser stops routing the serve smoke",
+      "why": "`lava serve` parses its request heads with picohttpparser; a change there must run the CLI smoke that drives it.",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "      'make test-odin',\n      'make test-serve-smoke',\n    ],\n  },\n  {\n    // The BoringSSL",
+      "replace": "      'make test-odin',\n    ],\n  },\n  {\n    // The BoringSSL",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "TLS, picohttpparser, and profile route http tests, smokes, and serve/web",
+      "expect_detail": "picohttpparser.odin does not route make test-serve-smoke"
+    },
+    {
+      "name": "host_tables_outlive_the_allocator_of_the_first_eval dies when a host-native table binds implicitly to the ambient allocator",
+      "why": "#317's first shape: a zero-valued thread_local map binds on its first insert to whatever allocator is live, the first eval's, and later writes and the teardown go through it after it died.",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "\tg_host_native_fns, _ = make(map[Host_Native_Key]jsc.JSObjectRef, 64, runtime.default_allocator())\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.host_tables_outlive_the_allocator_of_the_first_eval",
+      "expect_detail": "went through the first eval's allocator after it died"
     }
   ]
 }

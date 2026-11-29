@@ -113,7 +113,13 @@ const ROUTES = [
   {
     // The response-head parser both HTTP stacks share (`fetch.odin` and `pkg/http` / `lava serve`).
     re: globToRe('**/picohttpparser/**'),
-    targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-odin'],
+    // `lava serve` parses its request heads with it, so the serve smoke runs too.
+    targets: [
+      'make test-http-odin',
+      'make test-fetch-html-smoke',
+      'make test-odin',
+      'make test-serve-smoke',
+    ],
   },
   {
     // The BoringSSL client both HTTP stacks share (fetch and pkg/http).
@@ -123,6 +129,7 @@ const ROUTES = [
       'make test-fetch-html-smoke',
       'make test-page-fetch-h2-smoke',
       'make test-odin',
+      'make test-serve-smoke',
     ],
   },
   {
