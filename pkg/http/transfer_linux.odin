@@ -62,6 +62,8 @@ INLINE_DECODE_MAX :: 2 * 1024
 @(private = "file")
 INLINE_OUTPUT_MAX :: 16 * 1024
 
+// Where a transfer is. The states from Writing to Reading_Body are HTTP/1.1's: a transfer
+// speaking HTTP/2 stays in Handshake, and its Proto says what its bytes are.
 @(private = "file")
 State :: enum {
 	Starting,
@@ -74,9 +76,6 @@ State :: enum {
 	Writing,
 	Reading_Head,
 	Reading_Body,
-	// HTTP/2: the connection's bytes both ways go through t.h2 (h2_pump), from the
-	// request to the stream's end.
-	H2,
 	Decoding, // the body is a pool worker's until on_decoded
 }
 
@@ -86,6 +85,25 @@ Body_Mode :: enum {
 	Length,
 	Chunked,
 	Until_Close,
+}
+
+// H1_Conn is one HTTP/1.1 exchange on the connection: a proxy's answer to CONNECT, or the
+// response.
+@(private = "file")
+H1_Conn :: struct {
+	head_parsed: int, // bytes of the transfer's `head` picohttpparser has already scanned
+	head_total:  int, // head bytes of this response, interim 1xx ones included
+	mode:        Body_Mode,
+	remaining:   int,
+	chunked:     Chunked,
+}
+
+// Proto is what the open connection speaks: nil until that is known (no connection, or a
+// TLS handshake still running). Only proto_set changes the variant.
+@(private = "file")
+Proto :: union {
+	H1_Conn,
+	H2_Conn,
 }
 
 @(private = "file")
@@ -116,16 +134,13 @@ Transfer :: struct {
 	tls:         tls.Client,
 	out:         [dynamic]byte,
 	out_off:     int,
+	// A response head that came in pieces. On the transfer, not in H1_Conn, so that one
+	// buffer serves the CONNECT answer and every hop's head.
 	head:        [dynamic]byte,
-	head_parsed: int, // bytes of `head` picohttpparser has already scanned
-	mode:        Body_Mode,
-	remaining:   int,
-	chunked:     Chunked,
+	proto:       Proto,
 	resp:        Response,
 	timer:       eventloop.Timer_ID,
 	start_id:    eventloop.Timer_ID, // the immediate that runs begin; 0 once it has
-	head_total:  int, // head bytes of this response, interim 1xx ones included
-	h2:          H2_Conn, // the HTTP/2 session while state == .H2; session nil otherwise
 	follow:      bool, // Redirect_Mode.Follow
 	destination: Destination,
 	req_mode:    Mode,
@@ -369,6 +384,12 @@ watch :: proc(t: ^Transfer, mode: eventloop.Poll_Mode) -> bool {
 @(private = "file")
 on_io :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 	t := cast(^Transfer)user_data
+
+	if _, h2 := t.proto.(H2_Conn); h2 {
+		h2_pump(t)
+		return
+	}
+
 	switch t.state {
 	case .Starting, .Resolving, .Decoding:
 	case .Connecting:
@@ -402,8 +423,6 @@ on_io :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 		write(t)
 	case .Reading_Head, .Reading_Body:
 		read(t)
-	case .H2:
-		h2_pump(t)
 	}
 }
 
@@ -418,6 +437,7 @@ start_tunnel :: proc(t: ^Transfer) {
 	proxy.write_connect(&sb, t.url.host, t.url.port, t.proxy.authorization)
 	t.out = sb.buf
 	t.out_off = 0
+	proto_set(t, H1_Conn{})
 	t.state = .Tunnel_Writing
 	write(t)
 }
@@ -427,6 +447,7 @@ start_tunnel :: proc(t: ^Transfer) {
 // TLS client hello, so bytes past it are a broken proxy too.
 @(private = "file")
 tunnel_read :: proc(t: ^Transfer) {
+	h1 := &t.proto.(H1_Conn)
 	buf: [1024]byte = ---
 	for {
 		got, err := linux.recv(t.fd, buf[:], {})
@@ -450,8 +471,8 @@ tunnel_read :: proc(t: ^Transfer) {
 
 		append(&t.head, ..buf[:got])
 		parsed: [pico.MAX_HEADERS]pico.Header = ---
-		consumed, status, _, _, result := pico.parse_response(t.head[:], t.head_parsed, parsed[:])
-		t.head_parsed = len(t.head)
+		consumed, status, _, _, result := pico.parse_response(t.head[:], h1.head_parsed, parsed[:])
+		h1.head_parsed = len(t.head)
 		switch result {
 		case .Partial:
 			if len(t.head) > MAX_HEAD_BYTES {
@@ -472,7 +493,7 @@ tunnel_read :: proc(t: ^Transfer) {
 		}
 
 		clear(&t.head)
-		t.head_parsed = 0
+		proto_set(t, nil)
 		start_tls(t)
 		return
 	}
@@ -545,6 +566,7 @@ start_write :: proc(t: ^Transfer) {
 	)
 	strings.builder_destroy(&cookies)
 	t.out_off = 0
+	proto_set(t, H1_Conn{})
 	t.state = .Writing
 	write(t)
 }
@@ -555,13 +577,10 @@ start_write :: proc(t: ^Transfer) {
 @(private = "file")
 start_h2 :: proc(t: ^Transfer) {
 	p := &t.client.h2
-	t.h2 = {
-		allocator = t.allocator,
-		resp      = &t.resp,
-		max_body  = t.max_body,
-	}
+	proto_set(t, H2_Conn{allocator = t.allocator, resp = &t.resp, max_body = t.max_body})
+	conn := &t.proto.(H2_Conn)
 
-	if !h2_open(&t.h2, p) {
+	if !h2_open(conn, p) {
 		finish(t, .HTTP2)
 		return
 	}
@@ -569,7 +588,7 @@ start_h2 :: proc(t: ^Transfer) {
 	// nghttp2 copies the fields on submit, so the Cookie value is released right away.
 	cookies := request_cookies(t)
 	rc := request_context(t)
-	submitted := h2_submit(&t.h2, p, t.method, t.url, t.headers[:], t.body, strings.to_string(cookies), &rc)
+	submitted := h2_submit(conn, p, t.method, t.url, t.headers[:], t.body, strings.to_string(cookies), &rc)
 	strings.builder_destroy(&cookies)
 
 	if !submitted {
@@ -579,7 +598,6 @@ start_h2 :: proc(t: ^Transfer) {
 
 	clear(&t.out)
 	t.out_off = 0
-	t.state = .H2
 	h2_pump(t)
 }
 
@@ -591,6 +609,7 @@ start_h2 :: proc(t: ^Transfer) {
 // window, so the pending write is bounded.
 @(private = "file")
 h2_pump :: proc(t: ^Transfer) {
+	conn := &t.proto.(H2_Conn)
 	buf: [READ_CHUNK]byte = ---
 	for {
 		for t.out_off < len(t.out) {
@@ -621,7 +640,7 @@ h2_pump :: proc(t: ^Transfer) {
 		clear(&t.out)
 		t.out_off = 0
 
-		if !h2_output(&t.h2, &t.out) {
+		if !h2_output(conn, &t.out) {
 			finish(t, .HTTP2)
 			return
 		}
@@ -633,7 +652,7 @@ h2_pump :: proc(t: ^Transfer) {
 		n, io := recv(t, buf[:])
 		switch io {
 		case .Ok:
-			if !h2_settle(t, h2_recv(&t.h2, buf[:n])) {
+			if !h2_settle(t, conn, h2_recv(conn, buf[:n])) {
 				return
 			}
 		case .Would_Block_Read:
@@ -661,13 +680,12 @@ h2_pump :: proc(t: ^Transfer) {
 }
 
 // h2_settle acts on what the last h2_recv recorded; false means the transfer is finished
-// (or redirected) and `t` must not be touched again. The response head is acted on once,
-// when its final HEADERS are complete: its cookies stored and a redirect followed, as
-// on_head does for HTTP/1.1; the transfer finishes when the stream closes.
+// (or redirected): neither `t` nor `c`, which lives in it, may be touched again. The
+// response head is acted on once, when its final HEADERS are complete: its cookies stored
+// and a redirect followed, as on_head does for HTTP/1.1; the transfer finishes when the
+// stream closes.
 @(private = "file")
-h2_settle :: proc(t: ^Transfer, ok: bool) -> bool {
-	c := &t.h2
-
+h2_settle :: proc(t: ^Transfer, c: ^H2_Conn, ok: bool) -> bool {
 	if !ok || c.err != .None {
 		// A connection error leaves nghttp2's GOAWAY queued; it goes out if the socket
 		// takes it now, and the connection closes either way.
@@ -824,6 +842,7 @@ feed :: proc(t: ^Transfer, data: []byte) -> bool {
 		return feed_body(t, data)
 	}
 
+	h1 := &t.proto.(H1_Conn)
 	buffered := len(t.head) > 0
 
 	if buffered {
@@ -833,7 +852,7 @@ feed :: proc(t: ^Transfer, data: []byte) -> bool {
 	buf := t.head[:] if buffered else data
 	for {
 		parsed: [pico.MAX_HEADERS]pico.Header = ---
-		consumed, status, reason, count, result := pico.parse_response(buf, t.head_parsed, parsed[:])
+		consumed, status, reason, count, result := pico.parse_response(buf, h1.head_parsed, parsed[:])
 		switch result {
 		case .Partial:
 			if len(buf) > MAX_HEAD_BYTES {
@@ -845,7 +864,7 @@ feed :: proc(t: ^Transfer, data: []byte) -> bool {
 				append(&t.head, ..buf)
 			}
 
-			t.head_parsed = len(t.head)
+			h1.head_parsed = len(t.head)
 			return true
 		case .Error:
 			finish(t, .Malformed_Response)
@@ -854,9 +873,9 @@ feed :: proc(t: ^Transfer, data: []byte) -> bool {
 		}
 
 		// Interim 1xx heads count too, so an endless stream of them is bounded.
-		t.head_total += consumed
+		h1.head_total += consumed
 
-		if t.head_total > MAX_HEAD_BYTES {
+		if h1.head_total > MAX_HEAD_BYTES {
 			finish(t, .Head_Too_Large)
 			return false
 		}
@@ -877,7 +896,7 @@ feed :: proc(t: ^Transfer, data: []byte) -> bool {
 				buf = buf[consumed:]
 			}
 
-			t.head_parsed = 0
+			h1.head_parsed = 0
 			continue
 		}
 
@@ -952,7 +971,8 @@ on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []Header, ta
 		return false
 	}
 
-	t.mode, t.remaining = mode, length
+	h1 := &t.proto.(H1_Conn)
+	h1.mode, h1.remaining = mode, length
 	t.state = .Reading_Body
 
 	if mode == .None || (mode == .Length && length == 0) {
@@ -1073,14 +1093,15 @@ parse_length :: proc(s: string) -> (n: int, ok: bool) {
 
 @(private = "file")
 feed_body :: proc(t: ^Transfer, data: []byte) -> bool {
-	switch t.mode {
+	h1 := &t.proto.(H1_Conn)
+	switch h1.mode {
 	case .None:
 	case .Length:
-		n := min(len(data), t.remaining)
+		n := min(len(data), h1.remaining)
 		append(&t.resp.body, ..data[:n])
-		t.remaining -= n
+		h1.remaining -= n
 	case .Chunked:
-		if !chunked_feed(&t.chunked, data, &t.resp.body) {
+		if !chunked_feed(&h1.chunked, data, &t.resp.body) {
 			finish(t, .Malformed_Response)
 			return false
 		}
@@ -1099,7 +1120,7 @@ feed_body :: proc(t: ^Transfer, data: []byte) -> bool {
 		return false
 	}
 
-	if (t.mode == .Length && t.remaining == 0) || (t.mode == .Chunked && t.chunked.state == .Done) {
+	if (h1.mode == .Length && h1.remaining == 0) || (h1.mode == .Chunked && h1.chunked.state == .Done) {
 		finish(t, .None)
 		return false
 	}
@@ -1112,7 +1133,7 @@ on_eof :: proc(t: ^Transfer, clean: bool) {
 	switch {
 	case t.state == .Reading_Head:
 		finish(t, .Read if len(t.head) == 0 else .Malformed_Response)
-	case t.mode == .Until_Close:
+	case t.proto.(H1_Conn).mode == .Until_Close:
 		// The connection's end is the body's end, so only a proven end will do.
 		finish(t, .None if clean else .TLS)
 	case:
@@ -1215,11 +1236,18 @@ reset_response :: proc(t: ^Transfer) {
 	t.resp.reason = ""
 	t.resp.status = 0
 	clear(&t.head)
-	t.head_parsed = 0
-	t.head_total = 0
-	t.chunked = {}
-	t.mode = .None
-	t.remaining = 0
+}
+
+// proto_set is the one place the variant changes. nghttp2 holds the H2_Conn's address (its
+// user data, and the request body's source), so a live session is deleted before the
+// bytes under it are.
+@(private = "file")
+proto_set :: proc(t: ^Transfer, next: Proto) {
+	if conn, h2 := &t.proto.(H2_Conn); h2 {
+		h2_close(conn)
+	}
+
+	t.proto = next
 }
 
 @(private = "file")
@@ -1229,8 +1257,7 @@ close_conn :: proc(t: ^Transfer) {
 	}
 
 	t.watcher = {}
-	h2_close(&t.h2)
-
+	proto_set(t, nil)
 	tls.client_destroy(&t.tls)
 
 	if t.fd >= 0 {
