@@ -28,7 +28,16 @@
     "          must kill this mutation; the gate then runs only that test",
     "  rebuild (optional, true) build bin/lava before this entry's gate: for a node-test:",
     "          gate that spawns bin/lava (tests/stdio). web:/dom: gates build without it;",
-    "          make: gates build through their own `build` prerequisite."
+    "          make: gates build through their own `build` prerequisite.",
+    "  timeout_ms (optional) this entry's bound in ms. A hang pin (expect_detail accepts",
+    "          'timed out') is cut sooner, at a bound scaled from its gate's green",
+    "          baseline (scripts/lib/hang-bound.mjs). On a web:/dom: entry it is the",
+    "          oracle runner's per-case bound (CASE_TIMEOUT_SEC) instead, so the runner",
+    "          still reports the got: line it kills the case with.",
+    "  quarantine (optional) '<issue ref> — <reason>' for an entry known to be flaky:",
+    "          it still runs and prints its verdict, tagged, but a SURVIVED or WRONG",
+    "          REASON of it does not fail the run (a STALE one still does). The issue",
+    "          reference (#N or an /issues/N URL) is required."
   ],
   "mutations": [
     {

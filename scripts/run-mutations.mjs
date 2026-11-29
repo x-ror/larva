@@ -38,7 +38,9 @@
 //                                  count the case, so a run of nothing is not a pass.
 //   dom:<case>                     the same for one tests/dom case (both its views)
 //                                  through scripts/run-dom-oracle.mjs.
-//   odin:<package>:<test.name>     one Odin test, single runner thread.
+//   odin:<package>:<test.name>     one Odin test, single runner thread; a package in
+//                                  scripts/leak-checked.mk is built with
+//                                  ODIN_TEST_FAIL_ON_BAD_MEMORY, as its make target is.
 //   node-test:<path>               a node:test file.
 //   make:<target>                  any Makefile target — for a gate that needs a
 //                                  real socket (the *-smoke targets) or a
@@ -63,9 +65,15 @@
 //   node scripts/run-mutations.mjs --changed       # only entries the diff can affect
 //   node scripts/run-mutations.mjs --shard=2/3     # the 2nd of 3 disjoint slices (CI fan-out)
 //   (CI: CHANGED on pull requests, three shards on master; both report and do not block
-//   until #191 closes — .github/workflows/ci.yml)
+//   until #191 closes — .github/workflows/ci.yml; the two #191 entries are quarantined)
 //   node scripts/run-mutations.mjs --report=x.tsv  # also write one TSV row per entry
 //   MUTATION_OPT=none|minimal|speed                # opt level of mutant builds (default none)
+//   MUTATION_ROOT=<dir>, --root=<dir>              # the tree to mutate (default: this repo)
+//   MUTATION_MANIFEST=<f>, --manifest=<f>          # the manifest (default tests/mutation-manifest.json)
+//   MUTATION_BASE=<rev>                            # --changed's base (default merge-base with
+//                                                  # origin/master); for the runner's fixture trees
+//   NODE_BIN=<path>                                # node for node-test:/web:/dom: gates (default this one)
+//   ODIN=<path>                                    # the Odin compiler for odin: gates (default odin)
 //   MUTATION_TIMEOUT_MS=N                          # default per-gate bound (default 120000)
 //   manifest timeout_ms                            # per-entry override (hang pins use 30000;
 //                                                  # cut at a baseline-scaled bound, lib/hang-bound.mjs);

@@ -75,7 +75,7 @@ help:
 	@printf '%s\n' '  make test-dom           lava html tree/serialization vs Chrome recordings (tests/dom hand cases)'
 	@printf '%s\n' '  make record-dom [CASES=a b]  Re-record tests/dom cases in headless Chrome (html5lib-…: chrome.jsonl)'
 	@printf '%s\n' '  make test-scripts       node:test over scripts/ and runtime/ (also inside check-js)'
-	@printf '%s\n' '  make test-mutation      Mutation gate (CHANGED=1: only what the diff affects; FILTER=name; REPORT=x.tsv)'
+	@printf '%s\n' '  make test-mutation      Mutation gate (CHANGED=1: only what the diff affects; FILTER=name; REPORT=x.tsv; MUTATION_MEMORY_MAX=8G)'
 	@printf '%s\n' ''
 	@printf '%s\n' 'Smokes (bind local ports)'
 	@printf '%s\n' '  make test-fetch-html-smoke  lava fetch (redirect, coding, charset) vs tests/dom recordings'
@@ -213,12 +213,17 @@ test-scripts:
 # the runner prints where the time went, by gate kind.
 #   make test-mutation FILTER=clone   # substring match on the entry name
 #   make test-mutation CHANGED=1      # only entries the diff vs origin/master can affect
+#                                     # (what each gate reads: scripts/lib/mutation-select.mjs)
 #   MUTATION_OPT=speed                # mutant builds default to -o:none; this restores the old cost
 #   node scripts/run-mutations.mjs --list
 #   MUTATION_TIMEOUT_MS=N             # default per-gate timeout ms (default 120000); hang pins use manifest timeout_ms
 #                                     # cut sooner at a baseline-scaled bound (scripts/lib/hang-bound.mjs)
 #   make test-mutation SHARD=2/3      # one of N disjoint slices (CI runs three side by side)
 #   make test-mutation REPORT=m.tsv   # also one TSV row per entry: index, name, gate, verdict, seconds, detail
+#   MUTATION_MEMORY_MAX=8G            # cgroup cap per gate via systemd-run --user --scope (default 8G;
+#                                     # off disables; uncapped, with one line, where systemd-run cannot)
+# A manifest entry may be quarantined ("#N — reason"): it runs and prints its verdict,
+# but a miss of it does not fail the run.
 test-mutation: build
 	@node scripts/run-mutations.mjs $(if $(FILTER),'--filter=$(FILTER)',) $(if $(CHANGED),--changed,) $(if $(SHARD),--shard=$(SHARD),) $(if $(REPORT),'--report=$(REPORT)',)
 
