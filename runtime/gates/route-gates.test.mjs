@@ -8,9 +8,55 @@ import { routePaths, ALWAYS, TIERS } from './route-gates.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-test('ALWAYS is included for any path', () => {
-  const r = routePaths(['README.md']);
-  for (const t of ALWAYS) assert.ok(r.targets.includes(t), t);
+test('ALWAYS is included for any path that is not prose, and for no paths at all', () => {
+  for (const paths of [['pkg/runtime/page.odin'], ['README.md', 'scripts/ci-scope.mjs'], []]) {
+    const r = routePaths(paths);
+    for (const t of ALWAYS) assert.ok(r.targets.includes(t), `${JSON.stringify(paths)} lacks ${t}`);
+  }
+});
+
+// A prose change cannot move a build, an Odin test or an oracle; the always-set used to
+// send gate-runner through minutes of them for a README edit (CI's own scope for the
+// same change is docs: lints only).
+test('a prose-only change routes the markdown lint and nothing else', () => {
+  assert.deepEqual(
+    routePaths(['README.md', 'docs/LARVA.md', 'CLAUDE.md']).targets,
+    ['make check-md'],
+    'a prose-only change routed more than the markdown lint',
+  );
+  // An agent prompt is prose too, but agents-mirror.test.mjs checks the specialists and
+  // their .claude/agents copy against each other: both sides route the node suite (and
+  // whatever their own mutation entries route), still without the always-set.
+  for (const p of ['agents/specialists/gate-runner.md', '.claude/agents/gate-runner.md']) {
+    const t = routePaths([p]).targets;
+    assert.ok(t.includes('make test-scripts'), `${p} does not route make test-scripts`);
+    for (const g of ALWAYS) assert.ok(!t.includes(g), `${p} routed ${g}`);
+  }
+});
+
+test('the wire recordings route the suites that read them', () => {
+  // pkg/http's request-header test #loads tests/headers, and the h2 smoke compares every
+  // stream with it; pkg/tls and pkg/http #load the ClientHello and the h2 preface.
+  const h = routePaths(['tests/headers/chrome-158-linux.h2.json']).targets;
+  for (const g of ['make test-http-odin', 'make test-page-fetch-h2-smoke']) {
+    assert.ok(h.includes(g), `tests/headers does not route ${g}`);
+  }
+  for (const p of ['tests/tls/chrome-158-linux.clienthello.hex', 'tests/h2/chrome-158-linux.preface.hex']) {
+    assert.ok(routePaths([p]).targets.includes('make test-http-odin'), `${p} does not route make test-http-odin`);
+  }
+});
+
+test('the mutation manifest, fmt-if and the workflow linter route the gates that run them', () => {
+  const route = (p) => routePaths([p]).targets;
+  assert.ok(
+    route('tests/mutation-manifest.json').includes('make test-mutation CHANGED=1'),
+    'tests/mutation-manifest.json does not route the changed mutation run',
+  );
+  assert.ok(route('scripts/fmt-if.mjs').includes('make fmt'), 'scripts/fmt-if.mjs does not route make fmt');
+  assert.ok(
+    route('scripts/check-actions.mjs').includes('make check-actions'),
+    'scripts/check-actions.mjs does not route make check-actions',
+  );
 });
 
 test('loader.js routes web oracle and js checks', () => {

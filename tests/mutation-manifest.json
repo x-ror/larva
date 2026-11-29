@@ -7576,6 +7576,39 @@
       "replace": "    out.push(line);",
       "gate": "node-test:scripts/fmt-if.test.mjs",
       "expect_detail": "one-line block spread over lines: spread.odin is not as the rule says"
+    },
+    {
+      "name": "route-gates prose test dies when a prose-only diff routes the always-set again",
+      "why": "gate-runner would build and run every Odin suite, the serial lane and the web oracle for a README edit, minutes CI itself does not spend on a docs-scope PR.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "  const targets = new Set(proseOnly ? [] : ALWAYS);",
+      "replace": "  const targets = new Set(ALWAYS);",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "a prose-only change routes the markdown lint and nothing else",
+      "expect_detail": "a prose-only change routed more than the markdown lint"
+    },
+    {
+      "name": "route-gates wire-recording test dies when tests/headers routes nothing",
+      "why": "A re-recorded Chrome header list would route neither the pkg/http test that loads it nor the h2 smoke that compares every stream with it.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('tests/headers/**'),",
+      "replace": "    re: null,",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the wire recordings route the suites that read them",
+      "expect_detail": "tests/headers does not route make test-http-odin"
+    },
+    {
+      "name": "route-gates manifest test dies when the manifest no longer routes the changed mutation run",
+      "why": "An added or edited mutation entry would reach review without the run that proves it dies as recorded.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('tests/mutation-manifest.json'),",
+      "replace": "    re: null,",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the mutation manifest, fmt-if and the workflow linter route the gates that run them",
+      "expect_detail": "tests/mutation-manifest.json does not route the changed mutation run"
     }
   ]
 }

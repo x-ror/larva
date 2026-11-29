@@ -17,8 +17,9 @@
 // safety net for whatever a PR's scope skipped.
 //
 // Why not route per file with runtime/gates/route-gates.mjs: that table names the
-// gates a change MUST run, and its always-set is check/build/test/test-lava only —
-// a pkg/runtime file that is not listed would skip every smoke. Skipping the ~2 min
+// gates a change MUST run, and its always-set is check/build/test-odin/the serial
+// lane/test-web only — a pkg/runtime file that is not listed would skip every
+// smoke. Skipping the ~2 min
 // of smokes is not worth a regression reaching master unseen; the mutation gate
 // (8–13 min, x-ror/lava#384 and x-ror/larva#41 CI runs) is where the time is.
 //
