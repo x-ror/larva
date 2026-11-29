@@ -48,7 +48,7 @@ Deferred_Cleanup :: struct {
 
 // g_deferred_install_fault makes the next installs on this thread behave as if the host
 // path had failed — the fault injection deferred_fail_closed is pinned with
-// (cmd/lava/runloop_drive_test.odin). Test-only; nothing in production sets it.
+// (pkg/runtime/runloop_drive_test.odin). Test-only; nothing in production sets it.
 @(thread_local)
 g_deferred_install_fault: bool
 

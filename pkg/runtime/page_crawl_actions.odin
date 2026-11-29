@@ -46,7 +46,7 @@ import "core:strings"
 //
 // Deviates:
 //   Everything listed above as not Chrome's; the events are untrusted, which a page
-//   that checks isTrusted rejects. Pinned by cmd/lava/serve_test.odin.
+//   that checks isTrusted rejects. Pinned by pkg/adapters/serve_actions_test.odin.
 
 // How long waitFor waits when the action names no timeout, and how often it looks.
 CRAWL_WAIT_FOR_DEFAULT_MS :: 10_000

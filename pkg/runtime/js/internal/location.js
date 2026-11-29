@@ -296,7 +296,7 @@
    *   what a page in Chrome also observes until the new document commits, except that
    *   here it never does, and no event fires. An invalid URL's text in a SyntaxError is
    *   the input as given, where Blink prints its own partial parse (`http://[` reads
-   *   `http://[/`). Pinned by cmd/lava/window_env_test.odin.
+   *   `http://[/`). Pinned by pkg/runtime/window_env_test.odin.
    */
   class Location {
     #brand = true;
@@ -719,7 +719,7 @@
    *   after the last of them, where Chrome runs it before the next listener (as after
    *   every callback it invokes from an empty stack: `h1 micro-h1 h2`, Lava `h1 h2
    *   micro-h1`, measured against Chrome 158 with a throwaway tests/web case). Pinned
-   *   by cmd/lava/window_env_test.odin.
+   *   by pkg/runtime/window_env_test.odin.
    */
   class History {
     #brand = true;

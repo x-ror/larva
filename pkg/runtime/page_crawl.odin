@@ -148,7 +148,7 @@ Crawl_Phase :: enum {
 //   #15's wrapper is `new Promise(async (_resolve, _reject) => { … })`, whose throw is
 //   lost (an async executor's rejection is nobody's); here a throw rejects the job.
 //   `_clickElement` and `_sendKeys` are not defined yet. The result is
-//   JSON, not a string the script must build. Pinned by cmd/lava/serve_test.odin.
+//   JSON, not a string the script must build. Pinned by pkg/adapters/serve_render_test.odin.
 @(private = "file")
 CRAWL_SCRIPT_HEAD :: `(() => {
   let state = 0, out = '';
@@ -195,7 +195,7 @@ CRAWL_SCRIPT_TAIL :: `);
 //   page_dispatcher_submit's contract: true when on_done will run exactly once for
 //   `user_data`, by which time the job's outputs are written.
 // Deviates:
-//   n/a (no oracle): the adapter's own job, pinned by cmd/lava/serve_test.odin.
+//   n/a (no oracle): the adapter's own job, pinned by pkg/adapters/serve_*_test.odin.
 page_dispatcher_submit_crawl :: proc(
 	d: ^Page_Dispatcher,
 	job: ^Crawl_Job,

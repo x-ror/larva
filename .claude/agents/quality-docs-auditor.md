@@ -116,7 +116,7 @@ Check the reverse direction too: do `docs/LARVA.md` and `docs/ARCHITECTURE.md`
 still describe the code after this change? A section written as done must not
 be contradicted by the diff, and a `LARVA.md` decision the diff deviates from
 needs the decision updated, not just the code. Design notes for the base
-runtime live under `docs/lava/`.
+runtime live in `docs/ARCHITECTURE.md` and `docs/GLOBAL-STATE.md`.
 
 ## Method
 

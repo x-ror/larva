@@ -15,7 +15,7 @@
  * Deviations (docs/LARVA.md decision 1 asks each to be written down):
  *   - In memory only: the jar lives as long as the page's session and nothing is
  *     persisted (Larva has no profile directory; a non-goal). Pinned by
- *     cmd/lava/cookie_isolation_test.odin.
+ *     pkg/runtime/cookie_isolation_test.odin.
  *   - No CookieStore (cookieStore, the async API): document.cookie only.
  *
  * @module lava/internal/cookie

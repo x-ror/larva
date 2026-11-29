@@ -119,8 +119,9 @@ eval_command :: proc(args: []string) {
 //   Lava-only. `--origin` stands in for the page URL a page will have from stage 4
 //   (location): object URLs are minted as `blob:<origin>/<uuid>`, and without it as
 //   Chrome does for an opaque origin, `blob:null/<uuid>`. Anything after the script
-//   path is ignored: a page has no argv. Pinned by cmd/lava/run_surface_flag_test.odin
-//   and, against Chrome, by tests/web/cases blob-object-url.js.
+//   path is ignored: a page has no argv. Pinned by cmd/lava/cli_test.odin (the flag),
+//   pkg/runtime/run_file_origin_test.odin (the minting) and, against Chrome, by
+//   tests/web/cases blob-object-url.js.
 parse_run_args :: proc(args: []string) -> (opts: Run_Options, rest: []string, err: string) {
 	rest = args
 	seen_origin := false
@@ -182,7 +183,7 @@ run_command :: proc(raw_args: []string) {
 // the Node profile (S3); ignoring it would silently run one page where N were asked for,
 // so anything but unset, empty or "1" — what it always meant by the single-page run — is
 // a usage error (exit 2), as an invalid value was before. Returns "" when allowed.
-// Pinned by cmd/lava/run_surface_flag_test.odin.
+// Pinned by cmd/lava/cli_test.odin.
 workers_env_error :: proc(raw: string, set: bool) -> string {
 	if !set || raw == "" || raw == "1" {
 		return ""

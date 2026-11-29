@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Records Chrome's answer to case.js into expected.txt (the Window profile's oracle for
-cmd/lava/runloop_drive_test.odin, web_page_sees_finalization_and_wasm_as_chrome_does).
+pkg/runtime/runloop_drive_test.odin, web_page_sees_finalization_and_wasm_as_chrome_does).
 
 A local page loads case.js after defining `collect()` as V8's own full GC (`gc()`, which
 --js-flags=--expose-gc exposes) followed by a 50 ms turn, and prints `report` into the
 DOM once the case sets it; headless Chrome dumps the DOM.
 
-    python3 cmd/lava/testdata/deferred-chrome/record-chrome.py [chrome-binary]
+    python3 pkg/runtime/testdata/deferred-chrome/record-chrome.py [chrome-binary]
 
 Writes the Chrome version to chrome-version.txt beside the recording. 127.0.0.1 is a
 secure context, which nothing here needs; the page is served rather than opened from

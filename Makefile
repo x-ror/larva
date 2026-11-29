@@ -390,7 +390,7 @@ bench-pages: native-deps
 bench-html: native-deps
 	./bench/html/run.sh
 
-# -collection:lava=. is required, not optional: cmd/lava's test files import
+# -collection:lava=. is required, not optional: cmd/lava imports
 # "lava:pkg/runtime", so without it strip-semicolon cannot parse the package and
 # the target exits non-zero. CI's "Format (Odin)" step runs this and requires a
 # clean diff afterwards.

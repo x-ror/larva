@@ -23,7 +23,7 @@ import jsc "lava:pkg/jsc"
 // the heap; it collects nothing on its own.
 //
 // Resolved through dlsym, as jsc.heap_size_bytes resolves its symbol, not linked: a
-// static reference to a private symbol is a link-time dependency of the whole cmd/lava
+// static reference to a private symbol is a link-time dependency of the whole pkg/runtime
 // test binary, so a JSC build without it would fail to link every test in the package,
 // not just the ones that read it. Missing, each answers nil/false and the calling test
 // fails with that reason. core:sys/posix's dlsym, with a nil handle (RTLD_DEFAULT on

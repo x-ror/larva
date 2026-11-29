@@ -333,7 +333,7 @@
    * @returns {boolean} true when a handler canceled it (nothing is printed).
    * @node Chrome 158 fires it in a task after the rejecting one; no recorded case can
    *   observe it before `load`, so its shape rests on tests/dom/cases/dom-error-events.page
-   *   (the constructor) and cmd/lava/error_events_test.odin.
+   *   (the constructor) and pkg/runtime/error_events_test.odin.
    * @deviates Fired from JSC's rejection callback at the microtask checkpoint, not in a
    *   task of its own: a handler attached in the next task does not take it back.
    */

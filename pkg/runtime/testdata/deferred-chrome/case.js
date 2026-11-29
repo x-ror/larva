@@ -1,6 +1,6 @@
 // What a page sees of FinalizationRegistry cleanups once the engine's RunLoop is driven
 // (#91). Run as-is by record-chrome.py (Chrome, the Window profile's oracle) and by
-// cmd/lava/runloop_drive_test.odin (a `.Web` page); expected.txt is Chrome's output.
+// pkg/runtime/runloop_drive_test.odin (a `.Web` page); expected.txt is Chrome's output.
 // Each runtime defines `collect()` before this script: a full GC, then a turn for the
 // cleanups it scheduled. The report lands in `globalThis.report` as one line per fact.
 //

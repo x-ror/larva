@@ -8,7 +8,7 @@
 // (R1, R2, T's Buffer.prototype.toString) have no page counterpart, and U/W build
 // their shared backing store from a TextEncoder result instead of the Buffer pool.
 // The vector letters keep the original's (H and V retired there: call/apply are
-// locked, pinned Lava-only in cmd/lava/function_call_lock_test.odin).
+// locked, pinned Lava-only in pkg/runtime/function_call_lock_test.odin).
 //
 //   I  String.fromCharCode            J  Array.prototype.push (decoder accumulator)
 //   K  charCodeAt/slice (BOM)         L  codePointAt (encodeInto)

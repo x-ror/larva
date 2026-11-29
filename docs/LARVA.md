@@ -349,22 +349,22 @@ Stage 1 so far, on the Window global surface (the only one since S5b):
 - the persistent page: `page_open` split into `page_create` + `page_run_script`, and
   on a live page `page_eval` (one more script; a throw fails the call, not the page)
   and `page_run_until` (tick until a condition, idle, a deadline, or the page ends),
-  pinned by `cmd/lava/page_api_test.odin`;
+  pinned by `pkg/runtime/page_api_test.odin`;
 - the per-thread VM pool (`pkg/runtime/vm_pool.odin`); `eval` runs in a pooled VM
   on Linux and macOS, while Windows still creates a VM per context;
 - the per-entry execution limit (`vm_set_entry_limit`), exercised only by
-  `cmd/lava/vm_pool_test.odin` — nothing sets it for real work yet;
+  `pkg/runtime/vm_pool_test.odin` — nothing sets it for real work yet;
 - VM cost measurements (`bench/jsc-vm`) and the global-state audit
   ([GLOBAL-STATE.md](GLOBAL-STATE.md));
 - the page dispatcher over N worker threads and per-page heap sampling
   (`page_dispatcher.odin`, `Result.heap_bytes`; decision 2);
-- the Lava-only lifecycle tests in `cmd/lava/page_lifecycle_test.odin`: what a page
+- the Lava-only lifecycle tests in `pkg/runtime/page_lifecycle_test.odin`: what a page
   sees of a predecessor that finished in the same VM, a mixed-fate churn under a
   tracking allocator, and the VM's protect count across pages;
 - the per-page heap limit (`Page_Limits.heap_bytes`): a page over it after a full
   collection is killed alone with `Kill_Reason.Heap_Limit` and its VM retired, the
   check scheduled between ticks against its own measured cost (decision 2), pinned by
-  `cmd/lava/page_heap_limit_test.odin`. No CLI flag: the CLI has none for the CPU
+  `pkg/runtime/page_heap_limit_test.odin`. No CLI flag: the CLI has none for the CPU
   limits either.
 
 Stage 4a, the first slice of stage 4 (#12): `lava page <file.html>` runs an HTML page
@@ -376,7 +376,7 @@ HTMLElement and its per-tag subclasses, Document, CharacterData, Text, Comment,
 DocumentType, DocumentFragment, NodeList and HTMLCollection, with events propagating
 along the tree. Wrappers follow decision 4's rule — one JSClass per interface, made
 lazily, recorded and protected until the page closes, private slot cleared before the
-document is freed — pinned by `cmd/lava/dom_page_test.odin`; the behaviour is compared
+document is freed — pinned by `pkg/runtime/dom_page_test.odin`; the behaviour is compared
 with Chrome by tests/dom's `*.page` cases. Left for 4b: a WebIDL generator, live
 collections, `window` as an EventTarget and `load`, and reflected attributes.
 
@@ -407,7 +407,7 @@ profile's User-Agent, a script request's `Sec-Fetch-*` headers and Referer. A no
 answer or a network error fires `error` and the parser goes on; a Content-Type charset
 or a UTF-16 BOM decodes the body, UTF-8 otherwise; a page's script bytes are capped,
 and a page that ends (a kill, a deadline) cancels and frees its fetches with its loop.
-Pinned by `cmd/lava/page_network_script_test.odin` (no recording captures it). Not
+Pinned by `pkg/runtime/page_network_script_test.odin` (no recording captures it). Not
 there: module scripts (the JavaScriptCore C API has no module loader; a known gap),
 document.write after the parse (Chrome's implicit document.open), `<base href>` for a
 script's URL, and async scripts in fetch-completion order (they run in the order they
@@ -425,7 +425,7 @@ carries the final URL, the origin's status and `Server-Timing`, or an `X-Larva-E
 (`kill_timeout`, `navigation_failed`, `script_error`, `selector_not_found`, `page_killed`,
 `over_capacity`, `unsupported`, …). The wire names are this MVP's own, written down in
 `pkg/adapters/serve_contract.odin`, since #15 keeps production's private. SIGTERM drains:
-the listener closes, admitted requests are answered. Pinned by `cmd/lava/serve_test.odin`
+the listener closes, admitted requests are answered. Pinned by `pkg/adapters/serve_*_test.odin`
 and `make test-adapters-odin`. `wait=networkidle` (`networkidle0`) and `networkidle2` (#13) wait,
 after `load`, until at most 0 or 2 `fetch`/XHR/`<script src>` requests have been in flight for `idle_ms`
 (default 500), timers running or not; a page that never goes quiet ends in

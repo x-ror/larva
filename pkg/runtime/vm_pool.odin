@@ -741,7 +741,7 @@ KILL_FLOOR :: 0.001
 //   Promise jobs queued before the call still start when the entry returns — JSC
 //   drains its job queue at every C-API exit, and nothing public skips that — and run
 //   until the token limit's trap: bounded, not prevented. Pinned by
-//   cmd/lava/page_runner_test.odin, runner_process_exit_bounds_promise_jobs_queued_before_it.
+//   pkg/runtime/page_runner_test.odin, runner_process_exit_bounds_promise_jobs_queued_before_it.
 vm_request_stop :: proc(vm: ^VM) {
 	if vm == nil {
 		return

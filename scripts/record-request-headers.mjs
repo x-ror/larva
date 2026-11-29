@@ -5,7 +5,7 @@
 // order and values, pseudo-fields included on HTTP/2 — keyed by what the request was:
 // the navigation, a classic `<script src>`, fetch() in each mode and site relation, a
 // POST with a body, an XMLHttpRequest. With --record it writes them to
-// tests/headers/chrome-158-linux.<protocol>.json, which cmd/lava/request_headers_test.odin
+// tests/headers/chrome-158-linux.<protocol>.json, which pkg/http/request_headers_test.odin
 // compares the headers Larva sends for the same requests against.
 //
 //   node scripts/record-request-headers.mjs [--record] [--chrome=google-chrome]

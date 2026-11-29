@@ -46,7 +46,7 @@ import jsc "lava:pkg/jsc"
 //     `fetch(url)` answers from the map.
 //   - anything else fails the fetch.
 //
-// Deviates (unrecorded; pinned by cmd/lava/page_network_script_test.odin):
+// Deviates (unrecorded; pinned by pkg/runtime/page_network_script_test.odin):
 //   - a module's text is scanned for its imports when it arrives and transformed again
 //     at the walk: two passes of the tokenizer per module, for a synchronous walk.
 //   - the request is a `cors` one (Sec-Fetch-Mode, and Origin to another origin), but

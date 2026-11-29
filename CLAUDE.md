@@ -150,7 +150,7 @@ appears in CI, read the code or shrink the CPU set; do not just re-run.
   keyed by a JSC handle (context, object, string) must be swept when that handle
   dies — JSC recycles addresses, so a surviving entry silently resolves to an
   object in the _next_ VM. Sweep from `destroy_runtime_state`, while the context
-  is still alive. Pinned by `cmd/lava/repeated_eval_test.odin`.
+  is still alive. Pinned by `pkg/runtime/repeated_eval_test.odin`.
 - **Bind map/array backing explicitly.** A container that outlives the call must
   be `make`d with the owning allocator, never left to bind implicitly: Odin binds
   a zero-valued map's allocator on its first grow, capturing whatever ambient
@@ -159,7 +159,7 @@ appears in CI, read the code or shrink the CPU set; do not just re-run.
   S5; re-pin it the next time host-native tables change.
 - **FFI ABI.** JSC C API `_Bool` returns must be declared `-> bool` (1 byte), not
   `b32` — the historic "predicates are unreliable" bug. Pinned by
-  `cmd/lava/jsc_predicates_test.odin`.
+  `pkg/jsc/predicates_test.odin`.
 - **Private-ABI probes** latch failure only on a probe/self-test mismatch, never
   on a transient runtime allocation failure, and never permanently demote a whole
   process because of one bad call.
@@ -259,7 +259,7 @@ Rules that keep this from becoming ceremony:
   (`lockIntrinsics`, run by `bootstrap/loader.js`; #450): non-configurable
   accessors, so `Function.prototype.call = x` throws in both modes while
   `f.call = x` on an ordinary function still defines an own property, as in Chrome.
-  That is a §1 deviation, pinned by `cmd/lava/function_call_lock_test.odin`. What
+  That is a §1 deviation, pinned by `pkg/runtime/function_call_lock_test.odin`. What
   it buys: `Function.prototype.call = x` can no longer steer every `.call` at once.
   The held functions are locked too (#494): `call`/`apply`/`bind` and every
   method a primordials wrapper closes over (the set the `callerN`/fixed-arity

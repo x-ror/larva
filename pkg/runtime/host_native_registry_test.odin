@@ -13,7 +13,7 @@ import jsc "lava:pkg/jsc"
 // Coverage for the host-native registry's decision branches. Each test here was
 // chosen by MUTATION: delete the line it pins and the rest of the suite still
 // passes, which is what made these worth writing rather than assumed-covered.
-// cmd/lava/host_native_failclosed_test.odin pins the dispatcher itself; this file
+// pkg/runtime/host_native_failclosed_test.odin pins the dispatcher itself; this file
 // pins what surrounds it — the sweep's context filter, the dedupe that keeps the
 // registry small, the stateless-context refusal, and the allocation-failure path.
 //

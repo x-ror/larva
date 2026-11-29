@@ -66,7 +66,7 @@ Destination :: enum u8 {
 // The header fields a client writes for one destination: their order on the wire and the
 // values that depend on the destination alone. Read off a recorded Chrome request
 // (tests/headers/, recorded by scripts/record-request-headers.mjs against a local TLS
-// server), which cmd/lava/request_headers_test.odin compares Larva's requests against.
+// server), which pkg/http/request_headers_test.odin compares Larva's requests against.
 // HTTP/1.1 and HTTP/2 share the order: h1 opens with Host and Connection, h2 with the
 // pseudo-fields (H2_Profile.pseudo_order), and only h2 carries Priority.
 Request_Headers :: struct {

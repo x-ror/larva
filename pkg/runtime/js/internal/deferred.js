@@ -10,7 +10,7 @@
 // queue is native; it is run inside one of the page's own ticks, one registry per task,
 // through the microtask shim — so a cleanup is charged to its page's CPU budget, a throw
 // is that page's uncaught error, a page that has closed runs nothing, and a cleanup's
-// stack holds nothing of this file (cmd/lava/testdata/deferred-chrome pins it).
+// stack holds nothing of this file (pkg/runtime/testdata/deferred-chrome pins it).
 //
 // It also holds reportException, the one JS entry to HTML's "report an exception"
 // (internal/error_event dispatches the window's `error`; printUncaught prints what no

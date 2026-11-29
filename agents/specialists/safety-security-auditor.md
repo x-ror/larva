@@ -58,7 +58,7 @@ you skipped.
   that handle dies. JSC recycles addresses, and with pooled VMs a new context
   routinely lands where a dead one was, so a surviving entry resolves to an
   object in the _next_ page. Sweep from `destroy_runtime_state`, while the
-  context is alive (`cmd/lava/repeated_eval_test.odin`).
+  context is alive (`pkg/runtime/repeated_eval_test.odin`).
 
 ## Private-ABI probes
 

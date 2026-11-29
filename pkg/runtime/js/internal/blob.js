@@ -101,7 +101,7 @@
   // becomes the platform terminator. No regex: a GLOBAL replace under a forged
   // `RegExp.prototype.exec` never returns, so `new Blob([text], {endings:'native'})`
   // spun on any text at all. node 24 hangs here too, so hardening it is a deviation in
-  // Lava's favour; pinned Lava-only by cmd/lava/regexp_pollution_test.odin.
+  // Lava's favour; pinned Lava-only by pkg/runtime/regexp_pollution_test.odin.
   //
   // `\r?\n` means a CR is consumed only when an LF follows it: a lone CR is left alone,
   // which is why this scans for LF and looks back rather than scanning for CR.
@@ -358,7 +358,7 @@
   // getters — read live, a forged trio selected a window across a neighbouring
   // allocation. Deviates: node's Blob reads all three live (node 26.13.0, spy getters);
   // pinned Lava-only by blob_view_window_ignores_forged_accessors in
-  // cmd/lava/blob_class_test.odin. The copy goes through ArrayBufferPrototypeSlice,
+  // pkg/runtime/blob_class_test.odin. The copy goes through ArrayBufferPrototypeSlice,
   // which reads the source's `constructor` / Symbol.species, as node's does.
   function buildChunks(parts, nativeEndings) {
     var chunks = [];

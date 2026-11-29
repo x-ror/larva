@@ -66,7 +66,7 @@ import eventloop "lava:pkg/runtime/eventloop"
 //     charset says otherwise; the `charset` attribute and the document's encoding (the
 //     fallback HTML names) are not consulted. `<base href>` does not change the URL a
 //     `src` resolves against. Unrecorded: network scripts are pinned by Lava-only tests
-//     (cmd/lava/page_network_script_test.odin), not a Chrome recording.
+//     (pkg/runtime/page_network_script_test.odin), not a Chrome recording.
 
 // SCRIPT_MAX_BYTES bounds one external script read from disk; a bigger file fails its
 // fetch. Not a Chrome limit: a page must not make Lava read a disk image into memory.
@@ -956,7 +956,7 @@ url_scheme_end :: proc(url: string) -> int {
 // Chrome:
 //   A no-cors script request: Chrome 158's fields and order for it,
 //   tests/headers/chrome-158-linux.*.json "script", pinned by
-//   cmd/lava/request_headers_test.odin and cmd/lava/page_network_script_test.odin.
+//   pkg/http/request_headers_test.odin and pkg/runtime/page_network_script_test.odin.
 // Deviates:
 //   Cookies are stored and sent as same-site whatever the script's site.
 @(private = "file")
