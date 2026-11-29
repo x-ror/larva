@@ -76,6 +76,7 @@ import {
 import { spawnSync } from 'node:child_process';
 import { join, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { VIEWS as DOM_VIEWS } from './lib/dom-oracle.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (name) => {
@@ -106,7 +107,6 @@ const MANIFEST = resolve(
     join(ROOT, 'tests', 'mutation-manifest.json'),
 );
 const NODE_BIN = process.env.NODE_BIN ?? process.execPath;
-const LAVA_BIN = process.env.LAVA_BIN ?? join(ROOT, 'bin', 'lava');
 const ODIN = process.env.ODIN ?? 'odin';
 
 const filter = argOf('filter') ?? '';
@@ -230,6 +230,10 @@ if (selected.length === 0) die(`no mutation matches --filter=${filter}`);
 //     `*_test.odin` in the gate's package
 //   * the entry itself (new, or edited, relative to the manifest at the base)
 //   * for a `make:` gate, the Makefile — its recipe IS the gate
+//   * for a `web:<case>`/`dom:<case>` gate, the case's own files (oracleCaseFiles:
+//     the case, its Chrome recording, its pinned Lava output), and every file of
+//     that suite that decides each case's verdict (ORACLE_SUITE_FILES: the runner,
+//     the libs it imports, known-gaps.txt)
 // and keeps EVERYTHING when the machinery changed (this runner, the build script),
 // since then no entry's previous verdict is evidence.
 //
@@ -275,6 +279,39 @@ function changedBase() {
 
 const MACHINERY = ['scripts/run-mutations.mjs', 'scripts/build.sh'];
 
+// What decides every case's verdict in an oracle suite, beyond the case's own files.
+// The DOM runner imports web-oracle.mjs too (judge, parseKnown), so it is in both.
+const ORACLE_SUITE_FILES = {
+  __proto__: null,
+  web: ['scripts/run-web-oracle.mjs', 'scripts/lib/web-oracle.mjs', 'tests/web/known-gaps.txt'],
+  dom: [
+    'scripts/run-dom-oracle.mjs',
+    'scripts/lib/dom-oracle.mjs',
+    'scripts/lib/web-oracle.mjs',
+    'tests/dom/known-gaps.txt',
+  ],
+};
+
+// A case's own files, named as its runner names them: run-web-oracle.mjs reads
+// cases/<case>.js and .expected and pins known/<case>.lava; run-dom-oracle.mjs reads
+// cases/<case>.html and .expected and pins one known/<case>.<view>.lava per view, with
+// the views from the lib it uses. Exact paths, never a prefix: dom case names carry
+// dots (x.page), so a prefix of x.page.tree.lava would also claim a case named x.
+function oracleCaseFiles(suite, name) {
+  if (suite === 'web') {
+    return [
+      `tests/web/cases/${name}.js`,
+      `tests/web/cases/${name}.expected`,
+      `tests/web/known/${name}.lava`,
+    ];
+  }
+  return [
+    `tests/dom/cases/${name}.html`,
+    `tests/dom/cases/${name}.expected`,
+    ...DOM_VIEWS.map((v) => `tests/dom/known/${name}.${v}.lava`),
+  ];
+}
+
 function selectChanged(entries) {
   const base = changedBase();
   const lines = (out) => out.split('\n').filter((l) => l !== '');
@@ -316,11 +353,20 @@ function selectChanged(entries) {
 
   const norm = (p) => p.replace(/\\/g, '/').replace(/^\.\//, '');
   const makefileChanged = changed.has('Makefile');
+  const suiteChanged = {
+    __proto__: null,
+    web: ORACLE_SUITE_FILES.web.some((p) => changed.has(p)),
+    dom: ORACLE_SUITE_FILES.dom.some((p) => changed.has(p)),
+  };
   const affected = (m) => {
     if (changed.has(norm(m.source))) return true;
     if (!before.has(JSON.stringify(m))) return true;
     const [kind, ...rest] = m.gate.split(':');
     if (kind === 'make') return makefileChanged;
+    if (kind === 'web' || kind === 'dom') {
+      if (suiteChanged[kind]) return true;
+      return oracleCaseFiles(kind, rest.join(':')).some((p) => changed.has(p));
+    }
     if (kind === 'node-test') return changed.has(norm(rest.join(':')));
     if (kind === 'odin') {
       const pkg = norm(rest[0]) + '/';
@@ -352,11 +398,12 @@ if (changedOnly) {
 // shards by GATE, not by entry: the baseline is paid once per gate, so a gate split
 // across two jobs would pay it twice. Gates go, heaviest first, to the least-loaded
 // slice; ties break by key, so every job computes the same partition. The weight is
-// the mean seconds per entry of each gate kind in a full CI run (x-ror/lava run
-// 43643808196: odin 6.0, make 3.9, node-test 2.3, compat 1.9 before the JS override
-// took compat: JS mutants off the link path), rounded — only the ratio matters.
-// compat: is gone; web:/dom: have no CI measurement yet and take the unknown-kind
-// weight, which is make:'s — the kind they were split out of.
+// the mean seconds per entry of each gate kind, x10 and rounded — only the ratio
+// matters. Measured: one full local run of 551 entries (16 cores, under a concurrent
+// load) after web:/dom: narrowing — odin 305.8 s/221 = 1.4, make 85.5 s/75 = 1.1,
+// web 64.2 s/94 = 0.7, dom 14.7 s/33 = 0.45, node-test 53.9 s/128 = 0.4. Not a CI
+// number; the earlier weights came from x-ror/lava CI run 43643808196, before there
+// were web:/dom: gates.
 const shardArg = argOf('shard');
 if (shardArg !== undefined) {
   const sm = /^([1-9][0-9]*)\/([1-9][0-9]*)$/.exec(shardArg);
@@ -369,8 +416,8 @@ if (shardArg !== undefined) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(m);
   }
-  const KIND_WEIGHT = { __proto__: null, odin: 6, make: 4, 'node-test': 2 };
-  const weight = (k) => (KIND_WEIGHT[k.slice(0, k.indexOf(':'))] ?? 4) * groups.get(k).length;
+  const KIND_WEIGHT = { __proto__: null, odin: 14, make: 11, web: 7, dom: 5, 'node-test': 4 };
+  const weight = (k) => (KIND_WEIGHT[k.slice(0, k.indexOf(':'))] ?? 11) * groups.get(k).length;
   const order = [...groups.keys()].sort(
     (a, b) => weight(b) - weight(a) || (a < b ? -1 : a > b ? 1 : 0),
   );
@@ -619,7 +666,9 @@ function failDetail(r, fallback) {
 }
 
 // One oracle case, through the suite's own runner — the command `make test-web` /
-// `make test-dom` runs, with the case on argv. The mutant bin/lava is built by the
+// `make test-dom` runs, with the case on argv. LAVA_BIN is set to the tree's
+// bin/lava, as those recipes set it: that is the path build() writes, so an
+// inherited LAVA_BIN would have the oracle judge a binary no mutant was built into. The mutant bin/lava is built by the
 // loop before the gate (buildsBinary), as `make test-web`'s `build` prerequisite
 // did. The case-count floor still applies: the runners check it against the whole
 // cases directory before looking at argv, and a case that does not exist exits 2.
@@ -631,7 +680,7 @@ function failDetail(r, fallback) {
 function gateOracle(suite, name) {
   const r = capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`), name], {
     cwd: ROOT,
-    env: { ...mutantEnv(), LAVA_BIN },
+    env: { ...mutantEnv(), LAVA_BIN: join(ROOT, 'bin', 'lava') },
   });
   const to = timedOut(r);
   if (to) return to;
@@ -770,6 +819,17 @@ function build({ restore = false } = {}) {
   if (r.status !== 0) throw new Error(`make build failed:\n${(r.stdout + r.stderr).slice(-2000)}`);
 }
 
+// A mutant build that fails is that ENTRY's red, not the run's: thrown, it ended the
+// run with no verdict and every later entry unrun. The verdict is the one its
+// make:test-web form got from the red `make` — red, with the build's own diagnosis
+// read as gateMake reads it — so the recorded reason still decides KILLED or WRONG
+// REASON. Returns null when the build succeeded.
+function buildMutant() {
+  const r = capture('make', ['build'], { cwd: ROOT, env: mutantEnv() });
+  if (r.status === 0) return null;
+  return { ok: false, detail: failDetail(r, `make build exited ${r.status}`) };
+}
+
 // --- run --------------------------------------------------------------------
 
 const touched = [...new Set(selected.map((m) => m.source))];
@@ -896,8 +956,8 @@ try {
     }
     const t0 = Date.now();
     try {
-      if (buildsBinary(m)) build();
-      const r = withTimeout(entryTimeoutMs(m), () => runGate(m.gate, m.test));
+      const built = buildsBinary(m) ? buildMutant() : null;
+      const r = built ?? withTimeout(entryTimeoutMs(m), () => runGate(m.gate, m.test));
       const ms = Date.now() - t0;
       process.stdout.write(`${secs(ms)} `);
       if (r.ok) {
