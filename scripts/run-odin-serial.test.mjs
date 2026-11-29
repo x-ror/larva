@@ -46,7 +46,11 @@ test('the plan holds every @(test) of every *_serial_test.odin, per package, plu
 test('a canary no *_test.odin of its package declares is refused, not dropped', () => {
   const root = tree({ 'pkg/a/x_serial_test.odin': SRC('pkg_a', 'a_one') });
   try {
-    assert.throws(() => serialPlan(root, { 'pkg/a': ['gone'] }), /gone/);
+    assert.throws(
+      () => serialPlan(root, { 'pkg/a': ['gone'] }),
+      /gone/,
+      'a canary no test file declares was accepted',
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -55,7 +59,11 @@ test('a canary no *_test.odin of its package declares is refused, not dropped', 
 test('no serial file anywhere is refused: an empty lane would pass on nothing', () => {
   const root = tree({ 'pkg/c/c_test.odin': SRC('pkg_c', 'c_parallel') });
   try {
-    assert.throws(() => serialPlan(root, {}), /no \*_serial_test\.odin/);
+    assert.throws(
+      () => serialPlan(root, {}),
+      /no \*_serial_test\.odin/,
+      'a plan with no serial file was accepted',
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -116,6 +124,33 @@ test('a one-thread skip guard outside *_serial_test.odin is refused: it would ne
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Every shape that reads the runner's thread count, not only the one the lane's own
+// files use: eventloop_worker_pool_test.odin guards with `when TEST_THREADS == 1`.
+test("every guard on the runner's thread count outside *_serial_test.odin is refused", () => {
+  for (const guard of [
+    'when TEST_THREADS == 1 {',
+    'when ODIN_TEST_THREADS > 1 {',
+    'when testutil.RUNNER_THREADS == 1 {',
+    'if RUNNER_THREADS != 1 {',
+  ]) {
+    const root = tree({
+      'pkg/a/x_serial_test.odin': SRC('pkg_a', 'a_one'),
+      'pkg/a/census_test.odin':
+        'package pkg_a\n\nimport "core:testing"\n\n@(test)\na_census :: proc(t: ^testing.T) {\n' +
+        `\t${guard}\n\t\treturn\n\t}\n}\n`,
+    });
+    try {
+      assert.throws(
+        () => serialPlan(root, {}),
+        /census_test\.odin skips unless the runner has one thread/,
+        `a test guarded by \`${guard}\` outside the serial lane was accepted`,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 });
 

@@ -7,6 +7,7 @@ import "base:runtime"
 import "core:mem"
 import "core:sync"
 import "core:testing"
+import jsc "lava:pkg/jsc"
 import eventloop "lava:pkg/runtime/eventloop"
 
 // Closable_Allocator is an arena over a buffer this test owns, which can be closed: from
@@ -79,6 +80,23 @@ host_tables_outlive_the_allocator_of_the_first_eval :: proc(t: ^testing.T) {
 			result := eval("globalThis.x = atob('YQ==');", "<host-tables-a>", &loop, false)
 			testing.expectf(t, result.status == .Ok, "eval under A: %v %q", result.status, result.message)
 			result_destroy(&result)
+		}
+
+		// The premise: eval A bound this thread's tables. host_native_create binds them
+		// only once jsc.host_function_create succeeds, i.e. with the private-ABI path
+		// active (it is off under LAVA_HOSTFN_DISABLE or a failed probe). Off, nothing is
+		// bound, nothing can adopt A, and the test would pass with the defect in place.
+		// The probe is latched per thread by eval A, so a bare context reads its verdict.
+		probe := jsc.JSGlobalContextCreate(nil)
+		active := jsc.host_calls_active(cast(jsc.JSContextRef)probe)
+		jsc.JSGlobalContextRelease(probe)
+
+		if !testing.expect(
+			t,
+			active,
+			"premise failed: the host-call path is inactive, so eval A bound no host-native tables and this test cannot see the defect",
+		) {
+			return
 		}
 
 		sync.atomic_store(&a.closed, true)

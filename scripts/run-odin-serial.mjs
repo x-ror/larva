@@ -51,9 +51,13 @@ export const CANARIES = {
 
 // A test that skips unless the runner has one thread asserts nothing in the threaded
 // lane, so it must be in the serial one: the guard may appear only in *_serial_test.odin.
+// Any `when`/`if` comparing the runner's thread count: core:testing's own TEST_THREADS,
+// the ODIN_TEST_THREADS define it reads, or testutil's RUNNER_THREADS mirror of it, with
+// any operator — `!= 1` skips, `== 1` asserts only on one thread, `> 1` likewise.
 // Exempt: a package whose whole suite runs on one thread anyway (`make test-eventloop-odin`
 // builds pkg/runtime/eventloop with -define:ODIN_TEST_THREADS=1), so its guards never skip.
-const GUARD_RE = /^\s*when\s+(?:\w+\.)?RUNNER_THREADS\s*!=\s*1\b/m;
+const GUARD_RE =
+  /^\s*(?:when|if)\b[^\n{]*\b(?:\w+\.)?(?:RUNNER_THREADS|ODIN_TEST_THREADS|TEST_THREADS)\s*(?:[!=]=|[<>]=?)\s*\d/m;
 export const WHOLLY_SERIAL = ['pkg/runtime/eventloop'];
 
 const TEST_RE = /^@\(test\)\n([A-Za-z_][A-Za-z0-9_]*) :: proc/gm;

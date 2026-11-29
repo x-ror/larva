@@ -5409,6 +5409,36 @@
       "replace": "",
       "gate": "odin:pkg/runtime:lava_runtime.host_tables_outlive_the_allocator_of_the_first_eval",
       "expect_detail": "went through the first eval's allocator after it died"
+    },
+    {
+      "name": "the serial-lane runner tests die when only the RUNNER_THREADS != 1 guard shape is refused",
+      "why": "eventloop_worker_pool_test.odin guards with `when TEST_THREADS == 1`: any comparison of the runner thread count makes a test assert nothing in the threaded lane, so every such shape outside *_serial_test.odin must fail the plan.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  /^\\s*(?:when|if)\\b[^\\n{]*\\b(?:\\w+\\.)?(?:RUNNER_THREADS|ODIN_TEST_THREADS|TEST_THREADS)\\s*(?:[!=]=|[<>]=?)\\s*\\d/m;\n",
+      "replace": "  /^\\s*when\\s+(?:\\w+\\.)?RUNNER_THREADS\\s*!=\\s*1\\b/m;\n",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "every guard on the runner's thread count outside *_serial_test.odin is refused",
+      "expect_detail": "a test guarded by `when TEST_THREADS == 1 {` outside the serial lane was accepted"
+    },
+    {
+      "name": "the serial-lane runner tests die when a plan with no serial file is accepted",
+      "why": "An empty lane runs nothing and reports green; a moved or renamed serial file must fail it.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  if (plan.length === 0) throw new Error('no *_serial_test.odin under cmd/ or pkg/');\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "no serial file anywhere is refused: an empty lane would pass on nothing",
+      "expect_detail": "a plan with no serial file was accepted"
+    },
+    {
+      "name": "the serial-lane runner tests die when a canary no test file declares is accepted",
+      "why": "ODIN_TEST_NAMES runs nothing for an unknown name, so a renamed canary would leave the count short only by luck of the summary check; refusing it names the stale canary.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "      if (!e.all.has(n)) throw new Error(`canary ${n}: no *_test.odin in ${dir} declares it`);\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "a canary no *_test.odin of its package declares is refused, not dropped",
+      "expect_detail": "a canary no test file declares was accepted"
     }
   ]
 }
