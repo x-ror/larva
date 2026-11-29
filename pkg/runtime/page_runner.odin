@@ -289,7 +289,6 @@ page_runner_open :: proc(
 		false,
 		limits,
 		&runner.pool,
-		runner_page = true,
 	) {
 		runner_finish(runner, index, deliver = false)
 		return
@@ -329,7 +328,6 @@ page_runner_open_driven :: proc(
 		rp.loop,
 		limits,
 		&runner.pool,
-		runner_page = true,
 		origin = driver.origin,
 	) {
 		runner_finish(runner, index, deliver = false)

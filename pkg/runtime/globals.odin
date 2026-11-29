@@ -22,10 +22,6 @@ Runtime_State :: struct {
 	// VM). Carries the page's CPU limits; invoke_user_callback charges and checks them
 	// at every callback boundary.
 	vm:                ^VM,
-	// Set for a page the page runner drives (page_runner.odin).
-	page_runner:       bool,
-	// The exit code a requested stop (vm_request_stop) leaves the page with.
-	page_exit_code:    int,
 	// The allocator that owns what this state allocates for the page (timer bindings,
 	// fetch requests, the host-native registry entries). Captured from the caller's
 	// context at state creation and used EXPLICITLY, because allocations happen inside
@@ -1350,10 +1346,9 @@ page_checkpoint :: proc(state: ^Runtime_State, exception: ^jsc.JSValueRef) -> (k
 	return true
 }
 
-// page_stop_if_killed stops the page's loop once a limit or a requested stop
-// (process.exit in a runner page) has ended it.
+// page_stop_if_killed stops the page's loop once a limit has ended it.
 page_stop_if_killed :: proc(state: ^Runtime_State) -> bool {
-	if vm_kill_reason(state.vm) == .None && !(state.vm != nil && state.vm.stop_requested) {
+	if vm_kill_reason(state.vm) == .None {
 		return false
 	}
 

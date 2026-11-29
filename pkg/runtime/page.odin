@@ -100,7 +100,7 @@ Run_Stop :: enum {
 	Idle,
 	// The deadline passed first; the page is live and evaluable.
 	Deadline,
-	// The page ended — a limit kill, a requested stop, a failed or stopped loop — and
+	// The page ended — a limit kill, a failed or stopped loop — and
 	// page_close returns its Result.
 	Finished,
 }
@@ -134,7 +134,6 @@ page_open :: proc(
 	echo_result := false,
 	limits: Page_Limits = {},
 	pool: ^VM_Pool = nil,
-	runner_page := false,
 	origin := "",
 ) -> bool {
 	page^ = {}
@@ -143,7 +142,7 @@ page_open :: proc(
 		return page_finish_early(page, loop, refusal)
 	}
 
-	if !page_create(page, source_name, loop, limits, pool, runner_page, origin) {
+	if !page_create(page, source_name, loop, limits, pool, origin) {
 		return false
 	}
 
@@ -176,7 +175,6 @@ page_create :: proc(
 	loop: ^eventloop.Loop = nil,
 	limits: Page_Limits = {},
 	pool: ^VM_Pool = nil,
-	runner_page := false,
 	origin := "",
 ) -> bool {
 	page^ = {}
@@ -259,7 +257,6 @@ page_create :: proc(
 	state := new_runtime_state(loop)
 	state.ctx = cast(jsc.JSContextRef)ctx
 	state.vm = vm
-	state.page_runner = runner_page
 	// Borrowed for the install below only (Runtime_State.page_origin).
 	state.page_origin = origin
 	page.state = state
@@ -391,7 +388,7 @@ page_run_script :: proc(page: ^Page, source: string, source_name := "<eval>", ec
 //          — toString, Symbol.toPrimitive — outside the CPU budget and unseen by its
 //          kill check. Have the script return the primitive (`String(expr)`), which
 //          converts inside the charged call, or convert only primitives.
-//   ok     false when the script threw, when a limit or a requested stop ended the
+//   ok     false when the script threw, when a limit ended the
 //          page during it, or when the call was refused. A refusal for a finished page
 //          or a page with no context enters no JS and releases nothing; one for a
 //          source the runtime could not allocate enters no JS but has already released
@@ -406,9 +403,8 @@ page_run_script :: proc(page: ^Page, source: string, source_name := "<eval>", ec
 //
 // A throw is the call's failure, not the page's: unlike the top-level script it does
 // not decide the Result, so the page goes on ticking and evaluating, and a page that
-// only ever threw here still closes .Ok. A limit kill or a requested stop
-// (process.exit on a runner page) does end the page — those belong to the page, not
-// the call — and page_close returns that Result. The call is charged to the page's
+// only ever threw here still closes .Ok. A limit kill does
+// end the page — it belongs to the page, not the call — and page_close returns that Result. The call is charged to the page's
 // CPU budget like a tick. No ESM: an `.mjs` source_name only names the script.
 page_eval :: proc(page: ^Page, source: string, source_name := "<page_eval>") -> (value: jsc.JSValueRef, ok: bool) {
 	if page.finished || page.ctx == nil || page.state == nil {
@@ -468,7 +464,7 @@ page_eval :: proc(page: ^Page, source: string, source_name := "<page_eval>") -> 
 // page (page_html.odin), while its parser is paused at that script.
 //
 // Returns:
-//   false when the page has ended — a limit kill, a requested stop, a source the runtime
+//   false when the page has ended — a limit kill, a source the runtime
 //   could not allocate — or was not live; the parse must stop and page_close returns
 //   the Result. A throw is not that: it is reported as the page's uncaught error
 //   (stderr, and exit code 1 at close) and the caller goes on with the next script.
@@ -845,9 +841,7 @@ page_fail_with_exception :: proc(page: ^Page, exception: jsc.JSValueRef) -> bool
 	return page_fail(page, Result{status = .Execution_Error, exit_code = 1, message = msg, is_allocated = allocated})
 }
 
-// page_ended reports whether a limit or a requested stop has ended the page, with the
-// Result that says which. A stop (process.exit in a runner page) is a normal end: .Ok
-// with the exit code the page asked for.
+// page_ended reports whether a limit has ended the page, with the Result that says which.
 @(private)
 page_ended :: proc(page: ^Page) -> (bool, Result) {
 	if kill := vm_kill_reason(page.vm); kill != .None {
@@ -859,10 +853,6 @@ page_ended :: proc(page: ^Page) -> (bool, Result) {
 		}
 
 		return true, result
-	}
-
-	if page.vm != nil && page.vm.stop_requested && page.state != nil {
-		return true, Result{status = .Ok, exit_code = page.state.page_exit_code}
 	}
 
 	return false, {}
@@ -983,7 +973,7 @@ page_heap_check :: proc(page: ^Page) -> bool {
 		return true
 	}
 
-	if vm_kill_reason(vm) != .None || vm.stop_requested {
+	if vm_kill_reason(vm) != .None {
 		return true
 	}
 

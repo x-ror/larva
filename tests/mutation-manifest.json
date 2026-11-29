@@ -337,8 +337,8 @@
       "name": "runner_kills_a_page_over_its_heap_limit_alone dies when a heap kill stops retiring the VM",
       "why": "A VM whose heap was over a limit after a full collection would host the next page with that heap still in it.",
       "source": "pkg/runtime/vm_pool.odin",
-      "find": "\tif vm.heap_hit {\n\t\treturn true\n\t}\n\n",
-      "replace": "",
+      "find": "\tpool := vm.pool\n\n\tif vm.heap_hit {\n\t\treturn true\n\t}\n\n",
+      "replace": "\tpool := vm.pool\n\n",
       "gate": "odin:pkg/runtime:lava_runtime.runner_kills_a_page_over_its_heap_limit_alone",
       "expect_detail": "expected retired to be 1, got 0"
     },
@@ -606,8 +606,8 @@
       "name": "runner_reports_a_page_it_cannot_start dies when a page that fails at open is reported from inside page_runner_open",
       "why": "Reporting from inside open lets on_done reopen, recursing once per failing page: a long feed of bad pages overflows the stack.",
       "source": "pkg/runtime/page_runner.odin",
-      "find": "runner_page = true,\n\t) {\n\t\trunner_finish(runner, index, deliver = false)",
-      "replace": "runner_page = true,\n\t) {\n\t\trunner_finish(runner, index)",
+      "find": "&runner.pool,\n\t) {\n\t\trunner_finish(runner, index, deliver = false)",
+      "replace": "&runner.pool,\n\t) {\n\t\trunner_finish(runner, index)",
       "gate": "odin:pkg/runtime:lava_runtime.runner_reports_a_page_it_cannot_start",
       "expect_detail": "reported from inside page_runner_open"
     },
