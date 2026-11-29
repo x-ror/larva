@@ -303,9 +303,10 @@ puts the four timer functions, console, performance and queueMicrotask on the gl
 and the module loader (`bootstrap/loader.js`) instantiates the internal modules that
 install fetch, URL, the Web Streams family, TextEncoder/TextDecoder, Blob/File,
 AbortController, DOMException, structuredClone, atob/btoa and crypto. Nothing Node
-names is reachable: tests/web/cases/globals-window.js pins the set against Chrome and
-`pkg/runtime/global_surface_test.odin` the internal `__lava*` hooks. A source named
-`*.mjs` is refused (exit 2): module scripts are not supported yet.
+names is reachable, and no internal `__lava*` hook is an own property of the global:
+tests/web/cases/globals-window.js pins both against Chrome. A source named `*.mjs` is
+refused (exit 2, `pkg/runtime/global_surface_test.odin`): module scripts are not
+supported yet.
 
 ### 3.5 I/O transports (`pkg/http`, `pkg/tls`)
 

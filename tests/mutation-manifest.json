@@ -815,6 +815,28 @@
       "expect_detail": "The input did not match the regular expression /1 of 2 mutation\\(s\\) affected/"
     },
     {
+      "name": "the runner's own tests die when an odin: gate stops reporting a [FATAL] assertion line",
+      "why": "An Odin assert that fires prints only a [FATAL] line; without it the detail is the generic 'odin test exited 1', which every failure matches, so an entry pinned on an assert records nothing.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    ) ?? lines.find((l) => l.includes('[FATAL]'));",
+      "replace": "    );",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate reports a runtime assertion by its [FATAL] line",
+      "expect_detail": "the odin: gate did not surface the [FATAL] line"
+    },
+    {
+      "name": "the runner's own tests die when a [FATAL] line shadows an odin: gate's signal summary",
+      "why": "A caught signal prints a [FATAL] line before the 'Signal caught:' summary that entries record; taking the first [FATAL] line turns every recorded crash into WRONG REASON.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      (l) => l.includes('[ERROR]') || l.includes('Error:') || l.includes('Signal caught:'),\n    ) ?? lines.find((l) => l.includes('[FATAL]'));",
+      "replace": "      (l) => l.includes('[ERROR]') || l.includes('[FATAL]') || l.includes('Error:') || l.includes('Signal caught:'),\n    );",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate reports a caught signal by its summary, not the [FATAL] line before it",
+      "expect_detail": "the [FATAL] line shadowed the signal summary"
+    },
+    {
       "name": "the runner's own tests die when --changed stops selecting an entry by its source",
       "why": "The source is the code a mutation patches; an edit to it is the most direct way an entry's verdict can change, and without this line --changed skips it.",
       "class": "gate",
@@ -1981,14 +2003,14 @@
       "expect_detail": "refused write left 4 bytes behind"
     },
     {
-      "name": "write_from_a_written_script_goes_before_the_rest dies when pump leaves the insertion point at the end of the written text",
+      "name": "dom-script-write.page dies when pump leaves the insertion point at the end of the written text",
       "why": "The insertion point after a script is where that script ended, not the end of everything written so far; otherwise a script that arrived through document.write writes after its siblings instead of right after itself.",
       "class": "parity",
       "source": "pkg/html/parser.odin",
       "find": "\t\t\tp.ins = p.written.off\n",
       "replace": "\t\t\tp.ins = len(p.written.buf)\n",
-      "gate": "make:test-html-odin",
-      "expect_detail": "<script>inner</script><b>4</b><b>2</b><b>3</b>"
+      "gate": "dom:dom-script-write.page",
+      "expect_detail": "after ext</p><span id="
     },
     {
       "name": "query_all_grows_out_in_the_callers_allocator dies when query_all stops binding a zero-value out",
@@ -4087,24 +4109,24 @@
       "expect_detail": "got:  \"abc\""
     },
     {
-      "name": "attributes_are_in_no_namespace_unless_adjusted dies when attr_namespace reports lexbor's element namespace for an attribute",
+      "name": "html5lib_corpus_matches_chrome dies when attr_namespace reports lexbor's element namespace for an attribute",
       "why": "lexbor stores an unadjusted attribute under its element's namespace; passed through, every attribute of every element reads as namespaced and the dump refuses it.",
       "class": "lifetime",
       "source": "pkg/html/node.odin",
       "find": "\tcase NS_UNDEF, NS_HTML, NS_SVG, NS_MATH:\n\t\treturn .None",
       "replace": "\tcase NS_UNDEF:\n\t\treturn .None",
-      "gate": "odin:pkg/html:larva_html.attributes_are_in_no_namespace_unless_adjusted",
-      "expect_detail": "data-x on <p> is in HTML"
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-adoption01-010.tree: differs from Chrome"
     },
     {
-      "name": "attributes_are_in_no_namespace_unless_adjusted dies when attr_local_name folds an adjusted SVG name",
+      "name": "html5lib_corpus_matches_chrome dies when attr_local_name folds an adjusted SVG name",
       "why": "lexbor's attribute local name is lowercase; DOM's localName is the parser-adjusted `viewBox`.",
       "class": "parity",
       "source": "pkg/html/node.odin",
       "find": "\tif attr_namespace(attr) == .None {\n\t\treturn attr_qualified_name(attr)\n\t}\n\n\tn: c.size_t\n\ts := lxb_dom_attr_local_name(attr, &n)",
       "replace": "\tn: c.size_t\n\ts := lxb_dom_attr_local_name(attr, &n)",
-      "gate": "odin:pkg/html:larva_html.attributes_are_in_no_namespace_unless_adjusted",
-      "expect_detail": "viewbox adjusted to \"viewbox\""
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-tests11-001.tree: differs from Chrome"
     },
     {
       "name": "tree_read_on_the_wrong_node_kind_is_empty dies when first_attr reads a non-element as an element",
@@ -4114,10 +4136,17 @@
       "find": "\tif node_type(node) != .Element {\n\t\treturn nil\n\t}\n\n\treturn Attr((cast(^Lxb_Element)node).first_attr)",
       "replace": "\treturn Attr((cast(^Lxb_Element)node).first_attr)",
       "gate": "make:test-html-odin",
-      "expect_detail": [
-        "a text node answered an attribute list",
-        "tree_read_on_the_wrong_node_kind_is_empty"
-      ]
+      "expect_detail": "answered an attribute list"
+    },
+    {
+      "name": "tree_read_on_the_wrong_node_kind_is_empty dies when the shim's attribute lookup stops checking the node kind",
+      "why": "attr_view on the Document or a text node would read an attribute list out of a struct that has none: a wild read the page can reach through any attribute call on a non-element.",
+      "class": "security",
+      "source": "pkg/html/shim/larva_html.c",
+      "find": "*len = 0;\n\tif (node == NULL || node->type != LXB_DOM_NODE_TYPE_ELEMENT) {",
+      "replace": "*len = 0;\n\tif (node == NULL) {",
+      "gate": "odin:pkg/html:larva_html.tree_read_on_the_wrong_node_kind_is_empty",
+      "expect_detail": "Signal caught: Segmentation_Fault"
     },
     {
       "name": "a_fragment_parses_in_its_context dies when a parsed fragment still accepts writes",
@@ -4150,13 +4179,13 @@
       "expect_detail": "node.user: the mirror has it, the shim does not check it"
     },
     {
-      "name": "element_reads_on_other_kinds_are_empty dies when char_data reads an element as character data",
+      "name": "tree_read_on_the_wrong_node_kind_is_empty dies when char_data reads an element as character data",
       "why": "An element's words after the node are name ids; read as a (pointer, length) pair they are a wild string.",
       "class": "lifetime",
       "source": "pkg/html/node.odin",
       "find": "\tcase .Text, .Comment, .CDATA_Section, .Processing_Instruction:\n\t\treturn lxb_string(",
       "replace": "\tcase .Text, .Comment, .CDATA_Section, .Processing_Instruction, .Element:\n\t\treturn lxb_string(",
-      "gate": "odin:pkg/html:larva_html.element_reads_on_other_kinds_are_empty",
+      "gate": "odin:pkg/html:larva_html.tree_read_on_the_wrong_node_kind_is_empty",
       "expect_detail": "an element answered character data"
     },
     {
@@ -4210,14 +4239,14 @@
       "expect_detail": "got:  \"<!DOCTYPE html><html><head></head><body><area></area><base></base><br></br><embed></embed><hr></hr><img src=\\\"a.p"
     },
     {
-      "name": "inner_html_of_a_template_is_its_content dies when the serializer walks the template element instead of its content",
+      "name": "html5lib_corpus_matches_chrome dies when the serializer walks the template element instead of its content",
       "why": "A template's parsed children are in its content fragment; its own child list is empty, so innerHTML would be ''.",
       "class": "parity",
       "source": "pkg/html/serialize.odin",
       "find": "\tif is_html(root, TAG_TEMPLATE) {\n\t\tcontainer = template_content(root)\n\t}",
       "replace": "",
-      "gate": "odin:pkg/html:larva_html.inner_html_of_a_template_is_its_content",
-      "expect_detail": "template innerHTML"
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-template-109.frag-template.serialize: differs from Chrome"
     },
     {
       "name": "serialize_allocates_only_through_the_callers_allocator dies when a refused serialize keeps its buffer",
@@ -4806,6 +4835,16 @@
       "replace": "    if (obj === null || typeof obj !== 'object') {\n      throw typeError('URL', 'createObjectURL', 'Overload resolution failed.');",
       "gate": "web:blob-errors",
       "expect_detail": "got:  \"createObjectURL({}): no throw \\\"blob:http://127.0.0.1"
+    },
+    {
+      "name": "blob-errors dies when createObjectURL lets a number or null through its Blob check",
+      "why": "createObjectURL must refuse every non-Blob with Blink's overload error; a check that skips primitives registers a URL for a number, undefined or null.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/blob.js",
+      "find": "    if (!isBlob(obj)) {\n      throw typeError('URL', 'createObjectURL'",
+      "replace": "    if (obj != null && typeof obj !== 'number' && !isBlob(obj)) {\n      throw typeError('URL', 'createObjectURL'",
+      "gate": "web:blob-errors",
+      "expect_detail": "got:  \"createObjectURL(123): no throw"
     },
     {
       "name": "blob-object-url dies when object URLs take the node: form",
@@ -7104,14 +7143,24 @@
       "expect_detail": "the script request carried \"sub:\", not the session's cookies"
     },
     {
-      "name": "global_surface_has_no_lava_internals dies when a native lands on globalThis as __lava_*",
-      "why": "The microtask shim's uncaught-error native, set on the global instead of passed to the factory, would hand page code the runtime's report hook — the leak the test exists to catch, and no recorded mutation proved it could.",
+      "name": "globals-window dies when a native lands on globalThis as __lava_*",
+      "why": "The microtask shim's uncaught-error native, set on the global instead of passed to the factory, would hand page code the runtime's report hook; Chrome's page has no __lava* own property, so the sweep prints it.",
       "class": "security",
       "source": "pkg/runtime/globals.odin",
       "find": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n",
       "replace": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n\tset_named(ctx, global, \"__lava_report_uncaught\", cast(jsc.JSValueRef)report)\n",
-      "gate": "odin:pkg/runtime:lava_runtime.global_surface_has_no_lava_internals",
-      "expect_detail": "sync: own:__lava_report_uncaught"
+      "gate": "web:globals-window",
+      "expect_detail": "got:  \"__lava on the global chain, top level: [__lava_report_uncaught]\""
+    },
+    {
+      "name": "globals-window dies when a bootstrap script plants a __lava_* name on the global's prototype",
+      "why": "A hook on Window.prototype is no own property of the global yet every page reads it by name; only a walk of the prototype chain sees it.",
+      "class": "security",
+      "source": "pkg/runtime/js/bootstrap/console.js",
+      "find": "(function (out, err) {\n  'use strict';",
+      "replace": "Object.getPrototypeOf(globalThis).__lava_x = 1;\n(function (out, err) {\n  'use strict';",
+      "gate": "web:globals-window",
+      "expect_detail": "got:  \"__lava on the global chain, top level: [__lava_x]\""
     },
     {
       "name": "parse_destroy_churn_keeps_malloc_flat dies when destroy leaves lexbor's document alive",
@@ -7272,6 +7321,76 @@
       "replace": "\t\tif !value_ok {",
       "gate": "odin:pkg/adapters:larva_adapters.serve_refuses_what_it_does_not_serve",
       "expect_detail": "%ZZ=1: want 400 bad_request"
+    },
+    {
+      "name": "repeated_eval_stays_correct dies when destroy_runtime_state stops sweeping the context's host natives",
+      "why": "A dead context's host-native cache entries stay protected in the pooled VM and are keyed by an address JSC hands to the next context, so a later eval can resolve a binding to a stale function (#317).",
+      "class": "lifetime",
+      "source": "pkg/runtime/globals.odin",
+      "find": "\thost_natives_release_context(ctx, state.allocator)\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.repeated_eval_stays_correct",
+      "expect_detail": "a context's host natives outlived it"
+    },
+    {
+      "name": "backend_error_stops_run_drivers dies when run_until_idle no longer stops on a backend error",
+      "why": "After a fatal poll error the loop can make no progress, so a driver that ignores backend_error parks in the blocking poll (or spins) forever with work still pending.",
+      "class": "lifetime",
+      "source": "pkg/runtime/eventloop/loop.odin",
+      "find": "\t\tif !has_pending_work(loop) || loop.backend_error || loop.force_exit {\n\t\t\treturn did_work",
+      "replace": "\t\tif !has_pending_work(loop) || loop.force_exit {\n\t\t\treturn did_work",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.backend_error_stops_run_drivers",
+      "expect_detail": "(timeout setpoint: 2s)"
+    },
+    {
+      "name": "async_handoff_runs_posted_callback dies when wakeup no longer wakes a parked poll",
+      "why": "post_async from a worker must end the loop's blocking poll; without the wakeup an off-loop completion is never delivered and the loop parks for good (#74).",
+      "class": "lifetime",
+      "source": "pkg/runtime/eventloop/loop.odin",
+      "find": "wakeup :: proc(loop: ^Loop) {\n\tplatform_wakeup(loop)\n}",
+      "replace": "wakeup :: proc(loop: ^Loop) {\n}",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.async_handoff_runs_posted_callback",
+      "expect_detail": "(timeout setpoint: 2s)"
+    },
+    {
+      "name": "close_begin_cancels_a_running_job_without_waiting_for_it dies when a private pool is freed before its workers drain",
+      "why": "close_finish must join the private pool's workers before freeing it; freeing it with a worker still inside work hands that worker freed pool memory.",
+      "class": "lifetime",
+      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "find": "\tfor pool.live > 0 {\n\t\tsync.cond_wait(&pool.drained, &pool.mutex)\n\t}\n\tsync.unlock(&pool.mutex)\n\t// The loop's client",
+      "replace": "\tsync.unlock(&pool.mutex)\n\t// The loop's client",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.close_begin_cancels_a_running_job_without_waiting_for_it",
+      "expect_detail": "runtime assertion: a private pool outlived its loop's client"
+    },
+    {
+      "name": "page_network_script_404_fires_error dies when a non-2xx script response is taken as the script",
+      "why": "An error page served for a script URL (a 404 or 500 body) would run as page script instead of firing error at the element.",
+      "class": "security",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "if resp.error == .None && resp.status >= 200 && resp.status < 300 {",
+      "replace": "if resp.error == .None && resp.status >= 200 {",
+      "gate": "odin:pkg/runtime:lava_runtime.page_network_script_404_fires_error",
+      "expect_detail": "data-r=\"ran,load gone\""
+    },
+    {
+      "name": "timers-long-chain dies when the page drive stops after a fixed number of turns",
+      "why": "A page whose timers chain past the bound would be cut off mid-run and report success with its later callbacks never run; Chrome drives a page's loop until it is idle.",
+      "class": "parity",
+      "source": "pkg/runtime/runtime.odin",
+      "find": "\t\t\tfor {\n\t\t\t\talive, _ := page_tick(&page)",
+      "replace": "\t\t\tfor _ in 0 ..< 1024 {\n\t\t\t\talive, _ := page_tick(&page)",
+      "gate": "web:timers-long-chain",
+      "expect_detail": "got:  \"\""
+    },
+    {
+      "name": "default_path_of_an_empty_or_relative_path_is_the_root dies when default_path drops its relative-path guard",
+      "why": "RFC 6265bis §5.1.4 makes the default path of an empty or non-absolute path the root (parity with the spec, not with a page, which cannot produce such a path); without the guard \"x\" slices to index -1 and panics.",
+      "class": "parity",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "\tif path == \"\" || path[0] != '/' {",
+      "replace": "\tif path == \"\" {",
+      "gate": "odin:pkg/http/cookie:larva_cookie.default_path_of_an_empty_or_relative_path_is_the_root",
+      "expect_detail": "Invalid slice indices: 0:-1"
     }
   ]
 }

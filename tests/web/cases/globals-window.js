@@ -53,3 +53,19 @@ for (const name of web) print(name + ' ' + both(name));
 print('crypto ' + typeof crypto + ' ' + typeof crypto.getRandomValues);
 print('performance ' + typeof performance + ' ' + typeof performance.now);
 print('console ' + typeof console + ' ' + typeof console.log);
+
+// No property of the global or of any object on its prototype chain may carry Lava's
+// internal prefix: a runtime hook set on the global (or on Window.prototype) instead of
+// handed to its factory, the microtask shim's report native, say, would put the
+// runtime's machinery in reach of page code. Own names of each object on the chain, read
+// once at top level and again from a timer, after the first drain, so a hook installed
+// late is seen too.
+const lavaNames = () => {
+  const found = [];
+  for (let o = globalThis; o !== null; o = Object.getPrototypeOf(o)) {
+    for (const n of Object.getOwnPropertyNames(o)) if (n.startsWith('__lava')) found.push(n);
+  }
+  return found.join(',');
+};
+print('__lava on the global chain, top level: [' + lavaNames() + ']');
+setTimeout(() => print('__lava on the global chain, after a timer: [' + lavaNames() + ']'), 0);

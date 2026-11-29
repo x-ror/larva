@@ -71,7 +71,7 @@ Loop :: struct {
 	// looks for before every timer task (queue_due_timers). This is the HTML event
 	// loop's task queue for timers as Chrome runs it: a timer that falls due while a
 	// callback runs is queued after the 0 ms timers that callback created
-	// (tests/web/cases/timers-due-mid-callback, timers-ready-order). Usually holds only
+	// (tests/web/cases/timers-ready-order). Usually holds only
 	// what is due right now. A cleared entry is marked cancelled in place and dropped
 	// when it reaches the front.
 	ready_timers:       queue.Queue(Timer),
@@ -839,8 +839,9 @@ run_once :: proc(loop: ^Loop) -> bool {
 	// due timers before every timer task, on a fresh clock (queue_due_timers), and runs
 	// the queue in order with a microtask checkpoint after each task. So a timer that
 	// falls due while a callback runs is queued after whatever that callback queued, and
-	// ahead of whatever the next one does: A,C,B in timers-due-mid-callback and X,Y,Z,T,W
-	// in timers-ready-order (tests/web/cases, recorded in Chrome 158). Pinned by
+	// ahead of whatever the next one does: X,Y,Z,T,W in tests/web/cases/timers-ready-order
+	// (recorded in Chrome 158), and A,C,B in the Odin test named below and in
+	// page_runner_slice_test.odin's WEB_DUE_MID_CALLBACK. Pinned by
 	// eventloop.zero_delay_timer_runs_before_a_timer_that_fell_due_during_its_creator and
 	// eventloop.due_timer_is_queued_between_tasks.
 	//

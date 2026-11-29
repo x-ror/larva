@@ -1,6 +1,6 @@
 # Recorded from Chrome; Node is never the expectation here (CLAUDE.md §6).
-# chrome: Google Chrome for Testing 158.0.8127.36
-# date: 2026-11-26
+# chrome: Google Chrome 158.0.8127.88
+# date: 2026-11-29
 # runs: 3 identical
 # command: node scripts/record-chrome.mjs blob-errors
 # ---
@@ -71,6 +71,10 @@ size on a File: no throw 2
 instance own keys: no throw "[]"
 createObjectURL(): TypeError: Failed to execute 'createObjectURL' on 'URL': 1 argument required, but only 0 present. code=undefined
 createObjectURL({}): TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed. code=undefined
+createObjectURL("str"): TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed. code=undefined
+createObjectURL(123): TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed. code=undefined
+createObjectURL(undefined): TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed. code=undefined
+createObjectURL(null): TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed. code=undefined
 createObjectURL(blob heir): TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed. code=undefined
 revokeObjectURL(): TypeError: Failed to execute 'revokeObjectURL' on 'URL': 1 argument required, but only 0 present. code=undefined
 revokeObjectURL(Symbol): TypeError: Failed to execute 'revokeObjectURL' on 'URL': Cannot convert a Symbol value to a string code=undefined

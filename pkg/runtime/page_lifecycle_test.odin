@@ -78,8 +78,8 @@ CHURN_SLOTS :: 6
 // Protect_Counts is what JSC's own books say about GC roots in one VM:
 // JSC::Heap::protectedObjectCount — every cell with a JSValueProtect or a
 // JSGlobalContextRetain outstanding, plus every Strong handle (see the protect-count
-// test for the CodeCache's) — and how many of those are global objects.
-@(private = "file")
+// test for the CodeCache's) — and how many of those are global objects. Shared with
+// repeated_eval_test.odin, which reads eval's thread pool through it.
 Protect_Counts :: struct {
 	objects: int,
 	globals: int,
@@ -555,7 +555,6 @@ churn_open :: proc(runner: ^Page_Runner, churn: ^Churn, i: int) {
 // anything. The VM must be idle (no page in it): a pooled VM never hosts two live
 // contexts outside this test file, and the stats call is a C-API exit, which drains
 // the VM's microtask queue.
-@(private = "file")
 vm_protect_counts :: proc(vm: ^VM) -> (counts: Protect_Counts, ok: bool) {
 	probe := jsc.JSGlobalContextCreateInGroup(vm.group, nil)
 

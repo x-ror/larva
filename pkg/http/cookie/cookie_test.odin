@@ -5,136 +5,21 @@ import "core:mem"
 import "core:strings"
 import "core:testing"
 
-// The parser and the matcher against what Chrome 158 recorded (tests/dom/cases
-// cookie-document-*.page, tests/web/cases cookie-*), plus what no oracle can see: the
-// jar's allocator pairing and its refusal reasons.
+// What no oracle can see of the jar: its refusal reasons, its allocator pairing, and the
+// rules a page on 127.0.0.1 cannot reach (domains and subdomains, secure origins,
+// cross-site requests, the expiry cap, sites). What document.cookie and fetch read back
+// on such a page — parsing, attributes, path matching, the per-site purge — is Chrome's
+// recording: tests/dom/cases/cookie-document-*.page and tests/web/cases/cookie-*.
 
 // 2026-11-28T00:00:00Z, a fixed clock.
 @(private = "file")
 NOW :: i64(1_795_824_000) * 1_000_000_000
-
-// The page the document.cookie recordings ran on.
-@(private = "file")
-page :: proc(path: string) -> Source {
-	return {secure = is_potentially_trustworthy(false, "127.0.0.1"), host = "127.0.0.1", path = path}
-}
 
 @(private = "file")
 header :: proc(jar: ^Jar, url: Source, access := Access.Script, site := Site_Context.Same_Site, now := NOW) -> string {
 	sb := strings.builder_make(context.temp_allocator)
 	cookie_header(jar, url, access, site, now, &sb)
 	return strings.to_string(sb)
-}
-
-// The steps of tests/dom/cases/cookie-document-basic.page, each with what Chrome's
-// document.cookie read back after it.
-@(test)
-document_cookie_steps_match_chrome :: proc(t: ^testing.T) {
-	jar: Jar
-	jar_init(&jar)
-	defer jar_destroy(&jar)
-
-	url := page("/raw/cookie-document-basic.page")
-	steps := [?]struct {
-		line, want: string,
-	} {
-		{"a=1", "a=1"},
-		{"b=2", "a=1; b=2"},
-		{"a=3", "b=2; a=3"},
-		{"b=2", "b=2; a=3"},
-		{"b=2; SameSite=Strict", "b=2; a=3"},
-		{"  c  =  x y  ; Path=/raw ", "b=2; a=3; c=x y"},
-		{"q=\"v w\"", "b=2; a=3; c=x y; q=\"v w\""},
-		{"lonely", "b=2; a=3; c=x y; q=\"v w\"; lonely"},
-		{"=eq", "b=2; a=3; c=x y; q=\"v w\"; eq"},
-		{"=", "b=2; a=3; c=x y; q=\"v w\"; eq"},
-		{"", "b=2; a=3; c=x y; q=\"v w\"; eq"},
-		{"e=a=b=c", "b=2; a=3; c=x y; q=\"v w\"; eq; e=a=b=c"},
-		{"ctl=a\x01b", "b=2; a=3; c=x y; q=\"v w\"; eq; e=a=b=c"},
-		{"tab=a\tb", "b=2; a=3; c=x y; q=\"v w\"; eq; e=a=b=c"},
-		{"nl=a\nb", "b=2; a=3; c=x y; q=\"v w\"; eq; e=a=b=c"},
-		{"del=a\x7fb", "b=2; a=3; c=x y; q=\"v w\"; eq; e=a=b=c"},
-		{"ca=1; Path=/r\x01aw", "b=2; a=3; c=x y; q=\"v w\"; eq; e=a=b=c"},
-		{";x=1", "b=2; a=3; c=x y; q=\"v w\"; eq; e=a=b=c"},
-		{"b=; Max-Age=0", "a=3; c=x y; q=\"v w\"; eq; e=a=b=c"},
-		{"a=; Expires=Thu, 01 Jan 1970 00:00:00 GMT", "c=x y; q=\"v w\"; eq; e=a=b=c"},
-		{"c=gone; Path=/raw; Max-Age=-5", "q=\"v w\"; eq; e=a=b=c"},
-		{"f=1; Expires=Fri, 01 Jan 2100 00:00:00 GMT", "q=\"v w\"; eq; e=a=b=c; f=1"},
-		{"g=1; Max-Age=100; Expires=Thu, 01 Jan 1970 00:00:00 GMT", "q=\"v w\"; eq; e=a=b=c; f=1; g=1"},
-		{"g2=1; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=100", "q=\"v w\"; eq; e=a=b=c; f=1; g=1; g2=1"},
-		{"h=1; Max-Age=abc", "q=\"v w\"; eq; e=a=b=c; f=1; g=1; g2=1; h=1"},
-		{"i=1; Max-Age=+0", "q=\"v w\"; eq; e=a=b=c; f=1; g=1; g2=1; h=1"},
-		{"j=1; Expires=never", "q=\"v w\"; eq; e=a=b=c; f=1; g=1; g2=1; h=1; j=1"},
-		{"k=1; Expires=Thu, 01-Jan-70 00:00:01 GMT", "q=\"v w\"; eq; e=a=b=c; f=1; g=1; g2=1; h=1; j=1"},
-		{"k2=1; Expires=Thu, 01-Jan-69 00:00:01 GMT", "q=\"v w\"; eq; e=a=b=c; f=1; g=1; g2=1; h=1; j=1; k2=1"},
-		{"l=1; expires=1 jan 1980 00:00:00", "q=\"v w\"; eq; e=a=b=c; f=1; g=1; g2=1; h=1; j=1; k2=1"},
-		{"m=1; Expires=Sat, 01 Jan 1600 00:00:00 GMT", "q=\"v w\"; eq; e=a=b=c; f=1; g=1; g2=1; h=1; j=1; k2=1"},
-		{"=eq; Max-Age=0", "q=\"v w\"; e=a=b=c; f=1; g=1; g2=1; h=1; j=1; k2=1"},
-	}
-
-	for s, i in steps {
-		set_cookie(&jar, url, s.line, .Script, .Same_Site, NOW + i64(i))
-		got := header(&jar, url)
-		testing.expectf(t, got == s.want, "step %d %q: want %q, got %q", i, s.line, s.want, got)
-	}
-}
-
-// tests/dom/cases/cookie-document-attributes.page: which cookies the page at
-// /raw/cookie-document-attributes.page sees, in Chrome's order.
-@(test)
-attributes_match_chrome :: proc(t: ^testing.T) {
-	jar: Jar
-	jar_init(&jar)
-	defer jar_destroy(&jar)
-
-	self := "/raw/cookie-document-attributes.page"
-	url := page(self)
-	lines := [?]string {
-		"d=1",
-		"p1=1; Path=/",
-		"p2=1; Path=/raw",
-		"p3=1; Path=/raw/",
-		"p4=1; Path=/ra",
-		"p5=1; Path=/other",
-		"p6=1; Path=raw",
-		"p7=1; Path=",
-		fmt.tprintf("p8=1; Path=%s", self),
-		fmt.tprintf("p9=1; Path=%s/deeper", self),
-		"p10=1; Path=/RAW",
-		"d=2; Path=/",
-		"dom1=1; Domain=127.0.0.1",
-		"dom2=1; Domain=.127.0.0.1",
-		"dom3=1; Domain=example.com",
-		"dom4=1; Domain=0.0.1",
-		"dom5=1; Domain=",
-		"dom6=1; Domain=localhost",
-		"s1=1; Secure",
-		"s2=1; secure=yes",
-		"h1=1; HttpOnly",
-		"h1=2",
-		"ss1=1; SameSite=Strict",
-		"ss2=1; SameSite=Lax",
-		"ss3=1; SameSite=None",
-		"ss4=1; SameSite=None; Secure",
-		"ss5=1; SameSite=Bogus",
-		"__Secure-a=1",
-		"__Secure-b=1; Secure",
-		"__Host-c=1; Path=/",
-		"__Host-d=1; Secure; Path=/",
-		"__secure-e=1",
-		"__host-f=1; Path=/",
-		"__Secure-g",
-		"__Host-h",
-		"d=3; Path=/; Secure",
-	}
-
-	for line, i in lines {
-		set_cookie(&jar, url, line, .Script, .Same_Site, NOW + i64(i))
-	}
-
-	want := "p8=1; p3=1; d=1; p2=1; p6=1; p7=1; dom1=1; dom2=1; dom5=1; s1=1; s2=1; h1=2; ss1=1; ss2=1; ss4=1; ss5=1; __Secure-b=1; p1=1; __Host-d=1; d=3"
-	got := header(&jar, url)
-	testing.expectf(t, got == want, "want %q,\n got %q", want, got)
 }
 
 @(test)
@@ -235,17 +120,11 @@ domain_cookies_reach_subdomains :: proc(t: ^testing.T) {
 	}
 }
 
-// Path-match needs a segment boundary: /fx/cookie-echo does not reach /fx/cookie-echo2
-// (tests/web/cases/cookie-fetch "path without a boundary").
+// default_path's guard for a request path that is empty or not absolute: RFC 6265bis
+// §5.1.4 makes both the root. No page reaches it (a URL's path starts with '/'), so no
+// recording covers it; without the guard "x" slices to index -1.
 @(test)
-path_match_needs_a_boundary :: proc(t: ^testing.T) {
-	testing.expect(t, path_matches("/fx/cookie-echo", "/fx/cookie-echo"))
-	testing.expect(t, path_matches("/fx/cookie-echo/x", "/fx/cookie-echo"))
-	testing.expect(t, path_matches("/fx/cookie-echo/x", "/fx/"))
-	testing.expect(t, !path_matches("/fx/cookie-echo2", "/fx/cookie-echo"))
-	testing.expect(t, !path_matches("/fx", "/fx/cookie-echo"))
-	testing.expect_value(t, default_path("/fx/cookie-set"), "/fx")
-	testing.expect_value(t, default_path("/x"), "/")
+default_path_of_an_empty_or_relative_path_is_the_root :: proc(t: ^testing.T) {
 	testing.expect_value(t, default_path(""), "/")
 	testing.expect_value(t, default_path("x"), "/")
 }
@@ -378,36 +257,6 @@ cookie_dates_parse :: proc(t: ^testing.T) {
 		got, ok := parse_cookie_date(c.s)
 		testing.expectf(t, ok == c.ok && got == c.want, "%q: want %v %v, got %v %v", c.s, c.want, c.ok, got, ok)
 	}
-}
-
-// tests/dom/cases/cookie-document-limits.page: the 181st cookie on a site purges it to
-// 150, the oldest first; 400 sets leave k247..k399.
-@(test)
-a_full_site_purges_its_oldest :: proc(t: ^testing.T) {
-	jar: Jar
-	jar_init(&jar)
-	defer jar_destroy(&jar)
-
-	url := page("/raw/cookie-document-limits.page")
-	set_cookie(&jar, url, "pa=1; Path=/x", .Script, .Same_Site, NOW)
-	jumps := strings.builder_make(context.temp_allocator)
-	last := 1
-	for i in 0 ..< 400 {
-		set_cookie(&jar, url, fmt.tprintf("k%d=%d", i, i), .Script, .Same_Site, NOW + i64(i) + 1)
-
-		if len(jar.cookies) != last + 1 {
-			fmt.sbprintf(&jumps, "%d:%d ", i, len(jar.cookies))
-		}
-
-		last = len(jar.cookies)
-	}
-
-	testing.expect_value(
-		t,
-		strings.to_string(jumps),
-		"179:150 210:150 241:150 272:150 303:150 334:150 365:150 396:150 ",
-	)
-	testing.expect_value(t, jar.cookies[0].name, "k247")
 }
 
 // The jar allocates and frees through the allocator it captured, never the ambient one:

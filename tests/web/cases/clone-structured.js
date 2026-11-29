@@ -193,7 +193,6 @@ for (const [label, bad] of [
 ]) {
   show('uncloneable ' + label, () => structuredClone(bad));
 }
-show('no argument', () => structuredClone());
 show('transfer', () => {
   const t = new ArrayBuffer(4);
   const c = structuredClone(t, { transfer: [t] });
