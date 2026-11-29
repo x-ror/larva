@@ -44,8 +44,23 @@ export const STAGES = ['S2', 'S4a', 'S4b', 'S4c', 'S4d', 'S4e', 'S5b', 'unplanne
  * case must not turn the suite green by vanishing. Applied to whichever suite the
  * runner was pointed at, so the floor itself is testable. `key` names another
  * suite's entry (scripts/lib/dom-oracle.mjs passes 'tests/dom/cases').
+ *
+ * A throwaway suite (WEB_ORACLE_SUITE / DOM_ORACLE_SUITE set) takes its floor from
+ * ORACLE_CASE_FLOOR instead, so the runners' own tests can check a verdict rule over
+ * six cases rather than 118 stand-in lava runs a case (scripts/run-*-oracle.test.mjs;
+ * the two cases about the floor run without it). It opens nothing new: a command
+ * line that can point the runner at another suite has already replaced every case,
+ * and runtime/gates/integrity.mjs refuses all three variables there. Anything but a
+ * positive integer keeps the real floor.
  */
 export function caseFloor(key = 'tests/web/cases') {
+  const own = process.env.ORACLE_CASE_FLOOR;
+  if (
+    (process.env.WEB_ORACLE_SUITE || process.env.DOM_ORACLE_SUITE) &&
+    /^[1-9]\d*$/.test(own ?? '')
+  ) {
+    return Number(own);
+  }
   const counts = JSON.parse(readFileSync(join(ROOT, 'runtime/gates/case-counts.json'), 'utf8'));
   return counts.suites[key].min;
 }

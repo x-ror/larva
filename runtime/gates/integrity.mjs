@@ -53,6 +53,12 @@ export const RULES = [
     re: /\bMUTATION_(?:MANIFEST|ROOT|BASE|HANG_FLOOR_MS)\s*=|(?:run-mutations\.mjs|test-mutation)[\s\S]{0,120}(?:--manifest|--root|--filter)|\bFILTER\s*=/,
   },
   {
+    id: 'oracle-suite-override',
+    reason:
+      'WEB_ORACLE_SUITE/DOM_ORACLE_SUITE point an oracle runner at another suite, and ORACLE_CASE_FLOOR lowers its case floor; only the runners\' own tests set them',
+    re: /\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\s*=/,
+  },
+  {
     id: 'property-runs',
     reason: 'PROPERTY_RUNS= shrinks the differential corpus (can pass on 1 input)',
     re: /\bPROPERTY_RUNS\s*=/,

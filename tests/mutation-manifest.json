@@ -5913,6 +5913,44 @@
       "gate": "node-test:scripts/ci-scope.test.mjs",
       "test": "the DOM oracle's runner and tree walker are code, its recorder tooling",
       "expect_detail": "the corpus library the DOM runner imports classified as tooling"
+    },
+    {
+      "name": "caseFloor dies when ORACLE_CASE_FLOOR lowers the real suite's floor",
+      "why": "The floor is what stops a deleted case from turning test-web or test-dom green by vanishing; an env that lowers it outside a throwaway suite would take that away from the real run.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "    (process.env.WEB_ORACLE_SUITE || process.env.DOM_ORACLE_SUITE) &&",
+      "replace": "    true &&",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
+      "expect_detail": "ORACLE_CASE_FLOOR lowered the floor of the real suite"
+    },
+    {
+      "name": "caseFloor dies when a malformed ORACLE_CASE_FLOOR is taken as a floor",
+      "why": "An empty or non-numeric value read as Number() is 0 or NaN, and a floor of 0 or NaN passes every suite however few cases it has.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "    /^[1-9]\\d*$/.test(own ?? '')",
+      "replace": "    own !== undefined",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
+      "expect_detail": "ORACLE_CASE_FLOOR=\"\" was taken"
+    },
+    {
+      "name": "gate-integrity dies when ORACLE_CASE_FLOOR stops being blocked",
+      "why": "With a suite override on the command line, ORACLE_CASE_FLOOR lowers the case floor; only the oracle runners' own tests may set it.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)",
+      "replace": "|DOM_ORACLE_SUITE)",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "expect_detail": "expected block for: ORACLE_CASE_FLOOR=1 make test-web"
+    },
+    {
+      "name": "gate-integrity dies when WEB_ORACLE_SUITE stops being blocked",
+      "why": "WEB_ORACLE_SUITE points the web oracle runner at a suite of the caller's choosing, which makes test-web pass without a single real case.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|",
+      "replace": "(?:DOM_ORACLE_SUITE|",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "expect_detail": "expected block for: WEB_ORACLE_SUITE=/tmp/s make test-web"
     }
   ]
 }
