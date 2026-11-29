@@ -6238,23 +6238,23 @@
     },
     {
       "name": "a_malformed_fragment_context_is_refused dies when an empty or spaced foreign name is accepted",
-      "why": "html5lib's foreign context is `svg <name>`/`math <name>` with one space and a name; `svg a b` accepted would make an SVG element whose name holds a space, which no DOM call can create, and print a tree Chrome never could. Parity rather than security: the input is the caller's own argument, and the harm is a confidently wrong tree.",
+      "why": "html5lib's foreign context is `svg <name>`/`math <name>` with one space and a name; `svg ` or `svg a b` accepted would make an SVG element with an empty name or one holding a space (lexbor creates either), which no DOM call can create, and print a tree Chrome never could. Parity rather than security: the input is the caller's own argument, and the harm is a confidently wrong tree.",
       "class": "parity",
       "source": "pkg/html/parser.odin",
       "find": "\tif rest == \"\" || strings.contains_rune(rest, ' ') {",
       "replace": "\tif false {",
       "gate": "odin:pkg/html:larva_html.a_malformed_fragment_context_is_refused",
-      "expect_detail": "\"svg a b\": accepted as a fragment context"
+      "expect_detail": "\"svg \": accepted as a fragment context"
     },
     {
       "name": "a_malformed_fragment_context_is_refused dies when an unknown context prefix is accepted",
-      "why": "A context like `foo bar` names no namespace html5lib defines; taking it as an HTML element would parse in a namespace the caller never named.",
+      "why": "A context like ` path` or `foo bar` names no namespace html5lib defines; taking it as an HTML element would parse in a namespace the caller never named, under a name no DOM call can create.",
       "class": "parity",
       "source": "pkg/html/parser.odin",
       "find": "\t\treturn .Math, rest, true\n\t}\n\n\treturn .HTML, \"\", false",
       "replace": "\t\treturn .Math, rest, true\n\t}\n\n\treturn .HTML, context_name, true",
       "gate": "odin:pkg/html:larva_html.a_malformed_fragment_context_is_refused",
-      "expect_detail": "\"foo bar\": accepted as a fragment context"
+      "expect_detail": "\" path\": accepted as a fragment context"
     },
     {
       "name": "a_foreign_fragment_context_is_a_foreign_element dies when the context loses its SVG case",
