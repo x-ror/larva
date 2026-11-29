@@ -131,7 +131,10 @@ const shq = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 // MUTATION_BASE, MUTATION_OPT, MUTATION_HANG_FLOOR_MS and MUTATION_MEMORY_MAX are set
 // explicitly per case and stripped otherwise, so a value in the developer's shell cannot
-// decide a verdict here.
+// decide a verdict here. The memory cap is off unless a case sets it: a scope per gate
+// costs ~5 ms, 0.25 s of this file's cases (node --test, 4 cores, 3 runs each way), and
+// what the cap changes is pinned where it is set, in run-mutations.cap.test.mjs and the
+// signal cases (which start the runner with its default, the cap on where available).
 export function runClean(dir, extra = [], env = {}) {
   const base = { ...process.env };
   delete base.MUTATION_BASE;
@@ -139,5 +142,5 @@ export function runClean(dir, extra = [], env = {}) {
   delete base.LAVA_OPT;
   delete base.MUTATION_HANG_FLOOR_MS;
   delete base.MUTATION_MEMORY_MAX;
-  return spawnRunner(dir, extra, { ...base, ...env });
+  return spawnRunner(dir, extra, { ...base, MUTATION_MEMORY_MAX: 'off', ...env });
 }

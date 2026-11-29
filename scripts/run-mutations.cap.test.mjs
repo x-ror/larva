@@ -102,8 +102,10 @@ test('without a working systemd-run the run goes on uncapped and says so once', 
       '#!/bin/sh\necho "Failed to connect to bus: No medium found" >&2\nexit 1\n',
     );
     chmodSync(join(bin, 'systemd-run'), 0o755);
+    // The default cap, which the fixture otherwise turns off.
     const { status, out } = await runClean(dir, [], {
       PATH: `${bin}:${process.env.PATH}`,
+      MUTATION_MEMORY_MAX: '',
     });
     const said = out.split('\n').filter((l) => l.includes('no memory cap —'));
     assert.equal(said.length, 1, `want one line saying the run is uncapped:\n${out}`);
