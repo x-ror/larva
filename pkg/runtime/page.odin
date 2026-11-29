@@ -546,7 +546,7 @@ page_run_element_script :: proc(page: ^Page, source, source_name: string) -> boo
 //   No counterpart (a Larva page step).
 //
 // The deadline is decided by the loop's clock after every tick, not by a timer firing:
-// page JS can clearTimeout any handle id (clear_timer_cb, globals.odin), the deadline
+// page JS can clearTimeout any handle id (clear_timer_web, timers.odin), the deadline
 // timer's included, so a run that waited for the timer would never end once a page
 // cancelled it. The timer is only the WAKE-UP: an UNREFFED timer on the page's own loop,
 // so a tick blocked in its poll (a far timer, a socket with nothing to read) wakes when

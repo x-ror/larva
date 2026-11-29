@@ -3,7 +3,7 @@
 // The directory layout under pkg/runtime/js IS the module table (CLAUDE.md §5):
 // js/node/<specifier>.js is a public builtin, js/internal/<name>.js is reachable only
 // through the factories' own `require`, js/bootstrap/ holds the files Odin evaluates
-// standalone. globals.odin embeds node/ and internal/ a directory at a time with
+// standalone. loader.odin embeds node/ and internal/ a directory at a time with
 // `#load_directory`, so nothing checks the graph at compile time: a misspelled
 // `require('internal/mim')` builds fine and returns undefined at run time, and a file
 // dropped into an unembedded directory silently never ships. This script is that check.
@@ -13,7 +13,7 @@
 //               below would be incomplete, and a computed id is how an internal module
 //               gets reached by a name nobody can grep for
 //   unresolved  a require literal, a loader `req()` literal, or a natives key in
-//               globals.odin names no file under js/node or js/internal
+//               loader.odin names no file under js/node or js/internal
 //   unreachable a module file nothing reaches from the roots: every node/ module (user
 //               code may require it), and every id bootstrap/loader.js asks for
 //   unembedded  a .js file under js/ that no `#load_directory` of its directory and no

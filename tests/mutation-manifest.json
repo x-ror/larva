@@ -161,7 +161,7 @@
     {
       "name": "stdio-write dies when the writer stops retrying a partial/EAGAIN write",
       "why": "os.write abandons its loop on any errno and the old caller discarded n and err, so a full non-blocking pipe ended the write and reported success: console.log('x'.repeat(300000)) delivered 65536 bytes and exited 0. The flag is inherited from the parent, which is why an ordinary shell pipe never reproduces it. expect_detail keys off the assertion text, not the byte count: the truncated count depends on how fast the reader drains and was measured at both 65536 and 196608.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/stdio.odin",
       "find": "\t\tif !stdio_retryable(werr) {\n\t\t\treturn written, werr\n\t\t}",
       "replace": "\t\tif werr != nil {\n\t\t\treturn written, werr\n\t\t}",
       "gate": "node-test:tests/stdio/stdio-write.test.mjs",
@@ -381,7 +381,7 @@
     {
       "name": "timer_binding_frees_through_its_own_allocator dies when the JS_Callback is new()'d from the ambient allocator",
       "why": "The binding is made inside a proc \"c\" native, whose ambient allocator is the heap, and freed through the captured state allocator; an ambient new() is the original defect (heap memory handed to the embedder's allocator).",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "cb := new(JS_Callback, allocator)",
       "replace": "cb := new(JS_Callback)",
       "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
@@ -390,7 +390,7 @@
     {
       "name": "timer_binding_frees_through_its_own_allocator dies when forwarded timer args are made from the ambient allocator",
       "why": "Same defect for the args slice of setTimeout(fn, delay, ...args): made under the proc \"c\" heap context, freed through the binding's allocator.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "args, err := make([]jsc.JSValueRef, n, allocator)",
       "replace": "args, err := make([]jsc.JSValueRef, n)",
       "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
@@ -399,7 +399,7 @@
     {
       "name": "timer_binding_frees_through_its_own_allocator dies when a cleared binding is never freed",
       "why": "Bindings go through the owning state allocator, not a hard-coded heap, so a dispose path that stops freeing is visible to a tracking allocator as a live allocation instead of vanishing into malloc.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "\tif cb == nil {\n\t\treturn\n\t}\n\n\tfree_js_callback(cb)\n}",
       "replace": "\tif cb == nil {\n\t\treturn\n\t}\n}",
       "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
@@ -408,7 +408,7 @@
     {
       "name": "timer_binding_frees_through_its_own_allocator dies when free_js_callback frees the binding into the ambient allocator",
       "why": "clearTimeout/clearImmediate dispose synchronously inside the proc \"c\" clear_timer_cb, whose ambient allocator is the heap; an ambient free there hands tracked memory to malloc, which crashes (SIGABRT \"free(): invalid pointer\" or SIGSEGV, depending on the allocator state). The Odin runner either catches the signal and names it (\"Signal caught:\", which gateOdin surfaces) or the process dies and capture maps the null status to -1; both are recorded.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "\tfree(cb, allocator)\n",
       "replace": "\tfree(cb)\n",
       "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
@@ -420,7 +420,7 @@
     {
       "name": "timer_binding_frees_through_its_own_allocator dies when free_js_callback deletes the args into the ambient allocator",
       "why": "Same synchronous clear path for the forwarded-args slice (clearTimeout(setTimeout(fn, d, x))); same crash, recorded the same two ways.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "\tdelete(cb.args, allocator)\n",
       "replace": "\tdelete(cb.args)\n",
       "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
@@ -432,7 +432,7 @@
     {
       "name": "timer_binding_frees_through_its_own_allocator dies when setTimeout makes bindings from the heap instead of the state allocator",
       "why": "A hard-coded heap pairs alloc and free just as well, so only the routing count can see it; it is what keeps a leaked binding visible to the embedder's allocator.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "loop, alloc := state.loop, state.allocator\n\n\tfn := callback_arg(ctx, arguments[0])\n\n\tif fn == nil {\n\t\treturn jsc.JSValueMakeUndefined(ctx)\n\t}\n\n\t// Converted before anything is captured: a throwing conversion schedules nothing.\n\tdelay, ok := timer_delay_ms(",
       "replace": "loop, alloc := state.loop, context.allocator\n\n\tfn := callback_arg(ctx, arguments[0])\n\n\tif fn == nil {\n\t\treturn jsc.JSValueMakeUndefined(ctx)\n\t}\n\n\t// Converted before anything is captured: a throwing conversion schedules nothing.\n\tdelay, ok := timer_delay_ms(",
       "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
@@ -495,7 +495,7 @@
     {
       "name": "cpu_budget_kills_many_timers_in_one_tick dies when callbacks are not charged inside a tick",
       "why": "A tick fires every due timer, each a fresh JSC entry; charged only per tick, one tick runs thousands of entries past the budget.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/callbacks.odin",
       "find": "\tvm_cpu_checkpoint(state.vm)\n\n\tif state.loop != nil && vm_slice_spent(state.vm) {\n",
       "replace": "\tif state.loop != nil && vm_slice_spent(state.vm) {\n",
       "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_kills_many_timers_in_one_tick",
@@ -523,7 +523,7 @@
     {
       "name": "cpu_budget_kills_many_timers_in_one_tick dies when a killed page runs the rest of its tick",
       "why": "The timers phase fires every due timer in one tick and never reads force_exit; this check is the only thing that stops the rest after a kill, each under a 1 ms clamp (~10 s for 5000 timers).",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/callbacks.odin",
       "find": "\tif state != nil && page_stop_if_killed(state) {\n\t\treturn jsc.JSValueMakeUndefined(ctx)\n\t}\n\n",
       "replace": "",
       "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_kills_many_timers_in_one_tick",
@@ -2544,7 +2544,7 @@
     {
       "name": "cpu_budget_spent_in_the_install_is_reported_by_the_result_alone dies when a killed install reports its termination",
       "why": "A page killed inside the runtime install would write every terminated step to the process's stderr as an install failure (a loader TypeError among them), a runtime defect that is not there; the mutation gate read one as runner_churn_of_mixed_fates_frees_everything_it_allocates' failure.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/loader.odin",
       "find": "exception: jsc.JSValueRef) {\n\tif holder_ended(ctx) {\n\t\treturn\n\t}\n",
       "replace": "exception: jsc.JSValueRef) {\n",
       "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_spent_in_the_install_is_reported_by_the_result_alone",
@@ -2553,7 +2553,7 @@
     {
       "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when destroy_runtime_state keeps the state's roots",
       "why": "The loader, the reporters and the captured constructors of every closed page would stay protected in the VM, and each holds its page's realm alive.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/runtime_state.odin",
       "find": "\tfor value in state.roots {\n\t\tunprotect_before_eval_exit(ctx, value)\n\t}\n",
       "replace": "",
       "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
@@ -2562,7 +2562,7 @@
     {
       "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when destroy_runtime_state keeps the captured error constructors",
       "why": "Three constructors a page would stay protected in the VM, each holding its page's realm alive.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/runtime_state.odin",
       "find": "\tfor ctor in state.error_ctors {\n\t\tunprotect_before_eval_exit(ctx, ctor)\n\t}\n",
       "replace": "",
       "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
@@ -2571,7 +2571,7 @@
     {
       "name": "state_is_freed_through_its_own_allocator dies when the free takes the ambient one",
       "why": "A page closed under another allocator than it was created with is a bad free.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/runtime_state.odin",
       "find": "\tfree(state, state.allocator)\n",
       "replace": "\tfree(state)\n",
       "gate": "odin:pkg/runtime:lava_runtime.state_is_freed_through_its_own_allocator",
@@ -2580,9 +2580,9 @@
     {
       "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when a cancelled timer keeps its roots",
       "why": "A timer or interval the loop drops without firing (a cleared interval, a killed or exited page) would leave its callback protected in the VM for every later page.",
-      "source": "pkg/runtime/globals.odin",
-      "find": "\tfree_js_callback(cb)\n}\n\n// report_uncaught is HTML's",
-      "replace": "\tfree_js_callback(cb, release_roots = false)\n}\n\n// report_uncaught is HTML's",
+      "source": "pkg/runtime/timers.odin",
+      "find": "\tfree_js_callback(cb)\n}\n",
+      "replace": "\tfree_js_callback(cb, release_roots = false)\n}\n",
       "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
       "expect_detail": "left the VM's protect count"
     },
@@ -2724,7 +2724,7 @@
     {
       "name": "js_clear_globals_cannot_cancel_native_handles dies when clear_timer_cb cancels any id",
       "why": "Page JS clearing ids 1..n disposes runtime-internal handles sharing the loop's id counter: a pkg/http transfer finishes .Cancelled, a TLS handshake loses its timeout (#92).",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "\t\teventloop.clear_timeout_owned(loop, id, js_callback_dispose)\n",
       "replace": "\t\teventloop.clear_timeout(loop, id)\n",
       "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_cannot_cancel_native_handles",
@@ -2817,7 +2817,7 @@
     {
       "name": "timers-errors dies when setTimeout() returns quietly",
       "why": "Chrome's binding throws its arity TypeError for a missing handler; returning undefined lets a page that feature-tests the throw see a different engine.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "\tif argument_count < 1 {\n\t\tweb_throw_type_error(ctx, \"setTimeout\", ",
       "replace": "\tif false {\n\t\tweb_throw_type_error(ctx, \"setTimeout\", ",
       "gate": "web:timers-errors",
@@ -2826,7 +2826,7 @@
     {
       "name": "timers-delay-coercion dies when a 0 ms timer waits in the heap",
       "why": "A 1 ms timer created first would still fire after every 0 ms one by deadline, so the case does not see this; it pins only that the delay is not raised to 1.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "\treturn x > 0 ? u64(x) : 0, true\n",
       "replace": "\treturn x > 0 ? u64(x) : 1, true\n",
       "gate": "web:timers-delay-coercion",
@@ -2835,16 +2835,16 @@
     {
       "name": "timers-delay-coercion dies when the delay is not a WebIDL long",
       "why": "Without the modulo-2^32 signed reading, 2^31 and 2^32 - 1 wait 24 days instead of 0 ms and 2^32 + 5 never fires.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "\tx := webidl_long(n)\n",
-      "replace": "\tx := math.is_nan(n) || math.is_inf(n) ? 0 : math.trunc(n)\n",
+      "replace": "\tx := n != n || abs(n) > 1e300 ? 0 : n\n",
       "gate": "web:timers-delay-coercion",
       "expect_detail": "FAIL timers-delay-coercion"
     },
     {
       "name": "timers-delay-coercion dies when a throwing conversion is swallowed",
       "why": "Chrome's setTimeout throws what the delay's valueOf throws (and a TypeError for a Symbol or BigInt) and schedules nothing; JSValueToNumber with no exception slot turned it into NaN, a 0 ms timer.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "\tn, ok := web_to_number(ctx, arguments[1], op, exception)\n",
       "replace": "\tn, ok := jsc.JSValueToNumber(ctx, arguments[1], nil), true\n",
       "gate": "web:timers-delay-coercion",
@@ -2961,7 +2961,7 @@
     {
       "name": "runner_churn_of_mixed_fates_frees_everything_it_allocates dies when destroy_runtime_state keeps the Runtime_State",
       "why": "Every page's Runtime_State is new'd through the runner allocator; without the free each closed page leaks it, whatever its fate.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/runtime_state.odin",
       "find": "\tjsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(ctx), nil)\n\tfree(state, state.allocator)\n",
       "replace": "\tjsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(ctx), nil)\n",
       "gate": "odin:pkg/runtime:lava_runtime.runner_churn_of_mixed_fates_frees_everything_it_allocates",
@@ -2970,7 +2970,7 @@
     {
       "name": "timers-clear-id-forms dies when the .Web id is not taken modulo 2^32",
       "why": "WebIDL's long conversion is a true modulo, so Chrome's clearTimeout(id + 2^33) cancels timer id; the sign folds after it only undo a single wrap, so only a double one pins the modulo.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/webidl.odin",
       "find": "\t\tx := math.mod(math.trunc(n), 4294967296)\n",
       "replace": "\t\tx := math.trunc(n)\n",
       "gate": "web:timers-clear-id-forms",
@@ -2979,7 +2979,7 @@
     {
       "name": "timers-clear-id-forms dies when a BigInt id does not throw",
       "why": "JSValueToNumber converts a BigInt where WebIDL's ToNumber throws a TypeError, so Chrome's clearTimeout(10n) throws and cancels nothing.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/webidl.odin",
       "find": "\tif value_is_bigint(ctx, p) {\n",
       "replace": "\tif false {\n",
       "gate": "web:timers-clear-id-forms",
@@ -2988,7 +2988,7 @@
     {
       "name": "timers-clear-id-forms dies when an error the argument throws is swallowed",
       "why": "An error the page's own valueOf throws must reach the page, as in Chrome; dropped, clearTimeout returns quietly and the page's error handling never runs.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/webidl.odin",
       "find": "web_rethrow :: proc(thrown: jsc.JSValueRef, exception: ^jsc.JSValueRef) -> bool {\n\tif exception != nil {\n",
       "replace": "web_rethrow :: proc(thrown: jsc.JSValueRef, exception: ^jsc.JSValueRef) -> bool {\n\tif false {\n",
       "gate": "web:timers-clear-id-forms",
@@ -2997,7 +2997,7 @@
     {
       "name": "timers-clear-id-forms dies when a Symbol id converts quietly",
       "why": "WebIDL ToNumber throws a TypeError on a Symbol; JSValueToNumber with no exception slot turns it into NaN and the call returns quietly.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/webidl.odin",
       "find": "\tif jsc.JSValueGetType(ctx, p) == .Symbol {\n",
       "replace": "\tif false {\n",
       "gate": "web:timers-clear-id-forms",
@@ -3006,7 +3006,7 @@
     {
       "name": "timers-clear-id-forms dies when an object id skips ToPrimitive",
       "why": "JSValueToNumber converts the BigInt a wrapper's valueOf returns, so clearTimeout(Object(10n)) cancels timer 10 where Chrome throws a TypeError.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/webidl.odin",
       "find": "\tif jsc.JSValueIsObject(ctx, v) {\n\t\tok: bool\n",
       "replace": "\tif false {\n\t\tok: bool\n",
       "gate": "web:timers-clear-id-forms",
@@ -3015,7 +3015,7 @@
     {
       "name": "timers-clear-id-forms dies when the TypeError loses the binding prefix",
       "why": "Chrome's binding prefixes every conversion TypeError with \"Failed to execute '<op>' on 'Window': \"; a page matching on the message sees a different text.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/webidl.odin",
       "find": "\t\tmessage := strings.concatenate({\"Failed to execute '\", op, \"' on 'Window': \", detail})\n",
       "replace": "\t\tmessage := strings.concatenate({detail})\n",
       "gate": "web:timers-clear-id-forms",
@@ -3024,7 +3024,7 @@
     {
       "name": "timers-clear-id-forms dies when clearInterval names itself clearTimeout",
       "why": "The prefix names the method that was called; one shared op name would report clearInterval's failure as clearTimeout's.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/timers.odin",
       "find": "\treturn clear_timer_web(ctx, argument_count, arguments, exception, \"clearInterval\")\n",
       "replace": "\treturn clear_timer_web(ctx, argument_count, arguments, exception, \"clearTimeout\")\n",
       "gate": "web:timers-clear-id-forms",
@@ -3033,7 +3033,7 @@
     {
       "name": "timers-clear-id-forms dies when Symbol.toPrimitive is not captured",
       "why": "Without the captured key ToPrimitive skips the exotic method, so a non-callable Symbol.toPrimitive converts quietly instead of throwing, and a callable one is never called.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/webidl.odin",
       "find": "\tstate_root_set(ctx, state, .Symbol_To_Primitive, key)\n",
       "replace": "",
       "gate": "web:timers-clear-id-forms",
@@ -3042,7 +3042,7 @@
     {
       "name": "js_clear_globals_on_web_cannot_name_an_id_past_2_31 dies when the .Web id is not read as signed",
       "why": "The declared .Web deviation: a long cannot name an id of 2^31 or more. Without the signed fold the WebIDL reading reaches it, and the test that pins the deviation no longer describes the code.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/webidl.odin",
       "find": "\t\tif x >= 2147483648 {\n\t\t\tx -= 4294967296\n\t\t}\n",
       "replace": "",
       "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_on_web_cannot_name_an_id_past_2_31",
@@ -3124,7 +3124,7 @@
     {
       "name": "runner_sibling_ticks_between_slices_of_a_timer_heavy_page dies when page_checkpoint does not request a yield",
       "why": "Without the request a page's turn fires every due timer in one tick, and its siblings wait out the whole pile: up to its CPU budget, not the quantum.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/callbacks.odin",
       "find": "\t\tstate.loop.yield_requested = true\n",
       "replace": "",
       "gate": "odin:pkg/runtime:lava_runtime.runner_sibling_ticks_between_slices_of_a_timer_heavy_page",
@@ -5095,7 +5095,7 @@
     {
       "name": "vm_script_cache_isolates_pages_and_is_reused dies when embedded sources stop going through the VM's scripts",
       "why": "Without it every page makes a new source string per embedded file again and re-hashes ~0.8 MB of runtime JS, and nothing but a benchmark would notice.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/loader.odin",
       "find": "if script := vm_script(state.vm, name, embedded); script != nil {",
       "replace": "if script := jsc.JSScriptRef(nil); script != nil {",
       "gate": "odin:pkg/runtime:lava_runtime.vm_script_cache_isolates_pages_and_is_reused",
@@ -5437,7 +5437,7 @@
     {
       "name": "error_events_decide_the_exit_code dies when an unhandled rejection skips the unhandledrejection event",
       "why": "unhandled_rejection_cb must fire the window's unhandledrejection before printing; without it a page that called preventDefault() still fails with exit code 1.",
-      "source": "pkg/runtime/globals.odin",
+      "source": "pkg/runtime/uncaught.odin",
       "find": "state.roots[.Rejection_Reporter] != nil && argument_count >= 2 {",
       "replace": "state.roots[.Rejection_Reporter] == nil && argument_count >= 2 {",
       "gate": "odin:pkg/runtime:lava_runtime.error_events_decide_the_exit_code",

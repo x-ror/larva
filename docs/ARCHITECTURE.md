@@ -50,7 +50,8 @@ Two design decisions shape the whole system:
 │   page.odin         page open/tick/close: context lifecycle, drains    │
 │   page_runner.odin  many pages (VM + loop each) on one thread          │
 │   page_dispatcher   pages over N threads, one page runner per thread   │
-│   globals.odin      global surface, Runtime_State, JS↔loop callbacks   │
+│   globals.odin      global surface; runtime_state, loader, timers,     │
+│                     callbacks, uncaught, webidl, stdio, performance    │
 │   require.odin      CommonJS loader (cache, .js/.cjs/.mjs/.json)        │
 │   module_resolution native resolver (file/dir/node_modules/main)       │
 │   buffer / crypto / stdio / fetch*  native primitives                  │
@@ -115,7 +116,7 @@ The strongest part of the system, and the right thing to have gotten right first
 Thin, per-platform `foreign` declarations of JSC's C API. Highlights:
 
 - The global object is created from a custom `LavaGlobal` JSClass whose private
-  slot stores `Runtime_State` (`make_global_class`, `globals.odin`), so the loop pointer and module
+  slot stores `Runtime_State` (`make_global_class`, `runtime_state.odin`), so the loop pointer and module
   cache are **unreachable from user JavaScript** — no writable `__loop_ptr__`.
 - `jsc_init.odin` carries a Windows-only bring-up shim (`JSC::initialize` +
   disabling a broken baseline-JIT tier in the bun-webkit build) and a
@@ -167,7 +168,7 @@ layout under `pkg/runtime/js` is the module table — there is no second list of
 | `internal/`  | helpers (`primordials`, `fetch`, `mime`) | `internal/<name>`; only the factories' own `require` reaches them    |
 | `bootstrap/` | loader, microtasks, `esm.js`, console    | not modules — evaluated standalone by Odin through explicit `#load`s |
 
-`globals.odin` embeds each module directory whole with `#load_directory`
+`loader.odin` embeds each module directory whole with `#load_directory`
 (`EMBEDDED_JS_DIRS`, one row per directory because the directive is not recursive) and
 derives the id and the JSC source name from directory + basename: stack frames read
 `node:buffer`, `node:stream/web`, `node:internal/encoding`. The public resolver answers
@@ -178,7 +179,7 @@ cycle. Each factory receives `(require, module, exports,
 native)`; the native fourth argument carries Odin-backed bindings (crypto, buffer,
 fetch, stdio — four since the Node-only subsystems were deleted, see
 `install_internal_modules`) so **nothing transient lands on `globalThis`**
-(`install_internal_modules`, `globals.odin`). This is an elegant boundary:
+(`install_internal_modules`, `loader.odin`). This is an elegant boundary:
 the spec surface is readable JS, the sharp edges are native, and the seam is one
 well-defined argument.
 

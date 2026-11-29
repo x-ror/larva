@@ -8,7 +8,7 @@ import "core:os"
 // An honest stub rather than a silent one, per CLAUDE.md §4. Windows has no EAGAIN/EINTR
 // on a console or pipe handle — `WriteFile` blocks or fails outright — so there is no
 // retryable case to report, and returning false here is the true answer, not a
-// placeholder. The write loop in globals.odin still re-slices on a SHORT write, which is
+// placeholder. The write loop in stdio.odin still re-slices on a SHORT write, which is
 // the part that is real on every platform.
 stdio_retryable :: proc(err: os.Error) -> bool {
 	return false

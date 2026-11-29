@@ -4,7 +4,7 @@
  *
  * Instantiated eagerly by the loader, before page code runs, so the module-eval
  * captures below are pristine. The codec is the buffer natives (`natives`, the codec
- * bindings globals.odin hands this file).
+ * bindings loader.odin hands this file).
  *
  * @module lava/internal/base64
  */

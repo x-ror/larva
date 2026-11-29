@@ -603,7 +603,7 @@ vm_kill_reason :: proc(vm: ^VM) -> Kill_Reason {
 // vm_holder_ended reports whether a limit has ended the VM's current
 // holder — every way the watchdog terminates JS here, a heap kill (#151) included. An
 // exception the holder's own install sees after that is the termination, not a broken
-// runtime (globals.odin, report_internal_exception). False for nil: an unpooled eval has
+// runtime (loader.odin, report_internal_exception). False for nil: an unpooled eval has
 // no limits.
 vm_holder_ended :: proc(vm: ^VM) -> bool {
 	return vm != nil && (vm.budget_hit || vm.limit_hit || vm.heap_hit)

@@ -88,7 +88,7 @@
     return pageError(new TypeErrorP(context(iface, op) + detail));
   }
 
-  // Where the embedded sources run (globals.odin names internal modules
+  // Where the embedded sources run (loader.odin names internal modules
   // `node:internal/<id>` and the bootstrap scripts `lava:<name>`), and JSC's location
   // for a host or builtin frame.
   var INTERNAL_URL = 'node:internal/';

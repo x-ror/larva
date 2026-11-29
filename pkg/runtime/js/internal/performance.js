@@ -4,7 +4,7 @@
  * buffer and PerformanceEntry/PerformanceMark/PerformanceMeasure), installed at
  * module-eval.
  *
- * The clock is native (globals.odin make_performance_bindings, this factory's fourth
+ * The clock is native (performance.odin make_performance_bindings, this factory's fourth
  * argument): one process-wide origin, so now() stays comparable across workers. All
  * the rest is here, shaped by internal/native_shape as Blink's.
  *
