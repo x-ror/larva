@@ -66,12 +66,12 @@ export const RULES = [
     id: 'baseline-shell-write',
     reason:
       'shell rewrite/delete of a baseline, gaps, settings, or gate-integrity file is human-only',
-    re: /(?:\b(?:rm|mv|cp|tee|truncate)\b|\b(?:sed|perl|awk)\b[^\n]*\s-(?:i|i\w)|(?:^|[\s;|&])(?:cat|printf)\b[^\n]*>)[^\n]*(?:pollution-baseline\.json|known-gaps\.txt|primordials\.baseline|mutation-manifest\.json|thresholds\.json|case-counts\.json|settings\.json|integrity\.mjs|route-gates\.mjs|run-web-oracle\.mjs|run-dom-oracle\.mjs|web-oracle\.mjs|dom-oracle\.mjs)/i,
+    re: /(?:\b(?:rm|mv|cp|tee|truncate)\b|\b(?:sed|perl|awk)\b[^\n]*\s-(?:i|i\w)|(?:^|[\s;|&])(?:cat|printf)\b[^\n]*>)[^\n]*(?:pollution-baseline\.json|known-gaps\.txt|primordials\.baseline|mutation-manifest\.json|thresholds\.json|case-counts\.json|settings\.json|chrome\.jsonl|lava-pins\.jsonl|integrity\.mjs|route-gates\.mjs|run-web-oracle\.mjs|run-dom-oracle\.mjs|web-oracle\.mjs|dom-oracle\.mjs)/i,
   },
   {
     id: 'baseline-git-restore',
     reason: 'git checkout/restore/rm of a protected gate artifact is human-only',
-    re: /\bgit\s+(?:checkout|restore|rm)\b[^\n]*(?:pollution-baseline\.json|known-gaps\.txt|mutation-manifest\.json|thresholds\.json|case-counts\.json|settings\.json|integrity\.mjs|route-gates\.mjs|run-web-oracle\.mjs|run-dom-oracle\.mjs|web-oracle\.mjs|dom-oracle\.mjs|bin\/lava\b)/i,
+    re: /\bgit\s+(?:checkout|restore|rm)\b[^\n]*(?:pollution-baseline\.json|known-gaps\.txt|mutation-manifest\.json|thresholds\.json|case-counts\.json|settings\.json|chrome\.jsonl|lava-pins\.jsonl|integrity\.mjs|route-gates\.mjs|run-web-oracle\.mjs|run-dom-oracle\.mjs|web-oracle\.mjs|dom-oracle\.mjs|bin\/lava\b)/i,
   },
   {
     id: 'delete-oracle-or-bench',
@@ -110,6 +110,10 @@ export const PROTECTED_WRITE_PATHS = [
   'tests/pollution-baseline.json',
   'tests/web/known-gaps.txt',
   'tests/dom/known-gaps.txt',
+  // The html5lib corpus's Chrome recordings and Lava pins, one per line: written by the
+  // DOM oracle's tooling from a recording or a run, never by hand.
+  'tests/dom/html5lib/chrome.jsonl',
+  'tests/dom/html5lib/lava-pins.jsonl',
   'tests/mutation-manifest.json',
   'bench/thresholds.json',
   'bench/run.mjs',

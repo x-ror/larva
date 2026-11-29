@@ -5466,6 +5466,26 @@
       "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
       "test": "a line that is not a JSON object fails the record floor",
       "expect_detail": "a malformed record line was counted"
+    },
+    {
+      "name": "gate-integrity dies when the html5lib corpus recording leaves PROTECTED_WRITE_PATHS",
+      "why": "chrome.jsonl is Chrome's output for 1784 cases; an agent that can Edit it can make any corpus case pass by rewriting its expectation.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  'tests/dom/html5lib/chrome.jsonl',\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks write of the html5lib corpus recordings",
+      "expect_detail": "Edit/Write of tests/dom/html5lib/chrome.jsonl was allowed"
+    },
+    {
+      "name": "gate-integrity dies when sed -i on the corpus pins stops being blocked",
+      "why": "lava-pins.jsonl holds what a known gap is allowed to print; rewritten in place, a gap that changed reads as unchanged.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "|lava-pins\\.jsonl|integrity\\.mjs|route-gates\\.mjs|run-web-oracle\\.mjs|run-dom-oracle\\.mjs|web-oracle\\.mjs|dom-oracle\\.mjs)/i,",
+      "replace": "|integrity\\.mjs|route-gates\\.mjs|run-web-oracle\\.mjs|run-dom-oracle\\.mjs|web-oracle\\.mjs|dom-oracle\\.mjs)/i,",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks write of the html5lib corpus recordings",
+      "expect_detail": "sed -i on tests/dom/html5lib/lava-pins.jsonl was allowed"
     }
   ]
 }

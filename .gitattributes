@@ -45,6 +45,9 @@ tests/dom/cases/*.expected -text
 tests/dom/known/*.lava     -text
 # The vendored html5lib-tests inputs the corpus cases are generated from.
 tests/dom/html5lib/*.dat   -text
+# The corpus's Chrome recordings and Lava pins, one JSON record per line: compared byte
+# for byte like any recording (a CR in a view is escaped, but the file stays untouched).
+tests/dom/html5lib/*.jsonl -text
 
 # The vendored Public Suffix List and the table built from it: gen-psl.mjs hashes the
 # .dat into the table's header, so neither may be rewritten on checkout.

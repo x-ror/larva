@@ -71,6 +71,16 @@ test('blocks write of Chrome oracle known-gaps and runners', () => {
   assert.equal(checkWritePath('scripts/lib/dom-oracle.mjs').blocked, true);
 });
 
+// The corpus's recordings are oracle output, like a .expected: a hand edit turns a
+// failing case green.
+test('blocks write of the html5lib corpus recordings', () => {
+  for (const f of ['tests/dom/html5lib/chrome.jsonl', 'tests/dom/html5lib/lava-pins.jsonl']) {
+    assert.equal(checkWritePath(f).blocked, true, `Edit/Write of ${f} was allowed`);
+    const r = checkCommand(`sed -i s/a/b/ ${f}`);
+    assert.equal(r.id, 'baseline-shell-write', `sed -i on ${f} was allowed`);
+  }
+});
+
 test('self-protect: blocks Edit of settings.json', () => {
   assert.equal(checkWritePath('.claude/settings.json').blocked, true);
 });
