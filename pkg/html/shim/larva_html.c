@@ -322,6 +322,15 @@ lxb_dom_node_t *larva_html_template_content(lxb_dom_node_t *node) {
 // fragment is not the template's child (its parent is NULL), so this is the only way
 // back up — what lets serialize.odin and dump.odin walk out of a template's content
 // without a stack.
+//
+// Precondition: `node` is a fragment template_content returned, or not a fragment at
+// all. Unlike the accessors around it this one cannot tell a wrong fragment by itself:
+// lexbor clones a DOCUMENT_FRAGMENT (DocumentFragment.cloneNode) as a bare
+// lxb_dom_node_t (html/interface.c:97 -> dom/interfaces/node.c:121, type copied), so
+// ->host on such a clone reads past its allocation, and no field of the bare node tells
+// it from a real fragment. Both walks meet it only as an ancestor below their
+// container, which is always a template's content: they compare with the container
+// first, and lexbor never makes a fragment a child (insertion moves its children).
 lxb_dom_node_t *larva_html_template_host(lxb_dom_node_t *node) {
 	if (node == NULL || node->type != LXB_DOM_NODE_TYPE_DOCUMENT_FRAGMENT) {
 		return NULL;

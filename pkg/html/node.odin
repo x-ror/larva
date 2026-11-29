@@ -195,6 +195,11 @@ template_content :: proc(node: Node) -> Node {
 // template_host is template_content's inverse: the template whose content fragment
 // `node` is; nil for any other node, a plain DocumentFragment included. The walks
 // climb out of a template's content through it, the fragment having no parent.
+//
+// Only for a fragment template_content returned (or a non-fragment): a fragment
+// cloned by lexbor is a bare node with no `host` field, and reading it is an
+// out-of-bounds read — see larva_html_template_host for why no guard can tell. Keep
+// callers to the two walks, which reach it only through a template.
 @(private)
 template_host :: #force_inline proc(node: Node) -> Node {
 	if node_type(node) != .Document_Fragment {
