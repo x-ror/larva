@@ -869,7 +869,9 @@ test("--changed keeps the html5lib corpus test's entries when the corpus data ch
   // never sees them. Another test of the same package reads none of them.
   const CORPUS = 'odin:pkg/html:larva_html.html5lib_corpus_matches_chrome';
   const SELECTS = [
-    ['tests/dom/html5lib/chrome.jsonl', ['corpus']],
+    // The DOM runner reads it too: a corpus gap line must name a recorded view.
+    ['tests/dom/html5lib/chrome.jsonl', ['corpus', 'dom c']],
+    ['scripts/lib/html5lib-corpus.mjs', ['dom c']],
     ['tests/dom/html5lib/lava-pins.jsonl', ['corpus']],
     ['tests/dom/html5lib/tests1.dat', ['corpus']],
     ['tests/dom/known-gaps.txt', ['corpus', 'dom c']],
@@ -1039,6 +1041,54 @@ test('an odin: gate links native archives built from the source it is judging', 
     );
     assert.equal(status, 0, out);
   });
+});
+
+test('a run that mutated a C source leaves the native archives built from the restored one', () => {
+  // An odin:-only run never builds bin/lava at the end, so nothing else would rebuild
+  // the archive the last odin: gate built from a mutant: a bare `odin test pkg/html`
+  // afterwards would link it. Here the "archive" is a copy of the C source.
+  withTree(
+    [
+      entry({
+        source: 'fx/shim.c',
+        find: 'int x = 1;',
+        replace: 'int x = 2;',
+        gate: 'odin:pkg:main.t',
+        expect_detail: 'stub saw the mutant',
+      }),
+    ],
+    {},
+    (dir) => {
+      writeFileSync(join(dir, 'fx', 'shim.c'), 'int x = 1;\n');
+      mkdirSync(join(dir, 'scripts'), { recursive: true });
+      writeFileSync(
+        join(dir, 'scripts', 'build-native-deps.sh'),
+        '#!/bin/sh\ncp "$(dirname "$0")/../fx/shim.c" "$(dirname "$0")/../native.a"\n',
+      );
+      chmodSync(join(dir, 'scripts', 'build-native-deps.sh'), 0o755);
+      execFileSync('git', ['add', '-A'], { cwd: dir });
+      execFileSync('git', ['commit', '-qm', 'shim'], { cwd: dir });
+      const odin = join(dir, 'odin-archive-stub.sh');
+      writeFileSync(
+        odin,
+        '#!/bin/sh\nfor a in "$@"; do case "$a" in -out:*) out="${a#-out:}" ;; esac; done\n' +
+          'mkdir -p "$(dirname "$out")"\n' +
+          'if grep -q "x = 2" "$(dirname "$0")/native.a"; then\n' +
+          `  printf '%s\\n' '#!/bin/sh' 'echo "[ERROR] stub saw the mutant"; exit 1' > "$out"\n` +
+          `else printf '%s\\n' '#!/bin/sh' 'echo "All tests were successful."' > "$out"; fi\n` +
+          'chmod +x "$out"\n',
+      );
+      chmodSync(odin, 0o755);
+      const { status, out } = runClean(dir, [], { ODIN: odin });
+      assert.match(out, /killed \(\[ERROR\] stub saw the mutant\)/, out);
+      assert.equal(status, 0, out);
+      assert.equal(
+        readFileSync(join(dir, 'native.a'), 'utf8'),
+        'int x = 1;\n',
+        'a mutated C source left its archive behind',
+      );
+    },
+  );
 });
 
 test('mutant builds get MUTATION_OPT; the restore build gets the caller’s level', () => {

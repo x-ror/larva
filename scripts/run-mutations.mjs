@@ -291,6 +291,9 @@ const ORACLE_SUITE_FILES = {
     'scripts/lib/dom-oracle.mjs',
     'scripts/lib/web-oracle.mjs',
     'tests/dom/known-gaps.txt',
+    // The runner holds corpus gap lines to the recorded corpus views.
+    'scripts/lib/html5lib-corpus.mjs',
+    'tests/dom/html5lib/chrome.jsonl',
   ],
 };
 
@@ -1037,6 +1040,23 @@ try {
   }
 } finally {
   restoreAll();
+  // A mutated C/C++ source can leave a native archive built from the mutant: gateOdin
+  // rebuilds the archives before each build, but nothing does after the last one, and an
+  // odin:-only run never reaches the restore build below. A bare `odin test pkg/html`
+  // afterwards would link the mutant's shim. Rebuilt here from the restored source, on
+  // the failure path too.
+  if (selected.some((m) => /\.(?:c|h|cc|cpp)$/.test(m.source)) && existsSync(NATIVE_DEPS)) {
+    process.stdout.write('\n  restore native archives ... ');
+    const n = capture(NATIVE_DEPS, [], { cwd: ROOT, timeout: GATE_TIMEOUT_MS });
+    if (n.status === 0) {
+      console.log('ok');
+    } else {
+      console.error(
+        `FAILED — a native archive may be built from mutated source (exit ${n.status})`,
+      );
+      if (process.exitCode === 0 || process.exitCode === undefined) process.exitCode = 1;
+    }
+  }
   // In the FINALLY, not as the last statement of the try. It was the latter, so any
   // throw out of the loop — a `replace` that does not compile, a transient build
   // failure — skipped it while `restoreAll` still tidied the sources, leaving a

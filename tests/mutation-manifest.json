@@ -5728,6 +5728,26 @@
       "gate": "node-test:runtime/gates/route-gates.test.mjs",
       "test": "the html5lib corpus and its tooling route pkg/html's Odin tests",
       "expect_detail": "tests/dom/html5lib/chrome.jsonl does not route make test-html-odin"
+    },
+    {
+      "name": "the DOM oracle runner dies when a corpus gap line names no recorded view",
+      "why": "A gap line with a misspelt view or a bare case name excuses nothing and fails nothing; at base such a line failed as an orphan, and it must still.",
+      "source": "scripts/run-dom-oracle.mjs",
+      "find": "  if (unit.startsWith(GENERATED_PREFIX) && !corpusUnits.has(unit)) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/run-dom-oracle.test.mjs",
+      "test": "a corpus gap line naming no recorded case and view fails",
+      "expect_detail": "a corpus gap line naming no recorded view was accepted"
+    },
+    {
+      "name": "the mutation runner dies when a mutated C source leaves its archive behind",
+      "why": "An odin:-only run never reaches the restore build; without rebuilding the native archives after restoring a .c, the shim archive in .deps stays the last mutant's and the next odin test links it.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (selected.some((m) => /\\.(?:c|h|cc|cpp)$/.test(m.source)) && existsSync(NATIVE_DEPS)) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a run that mutated a C source leaves the native archives built from the restored one",
+      "expect_detail": "a mutated C source left its archive behind"
     }
   ]
 }

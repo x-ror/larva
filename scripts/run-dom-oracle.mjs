@@ -34,6 +34,7 @@ import {
   KNOWN_DIR,
   KNOWN_FILE,
   STAGES,
+  SUITE_DIR,
   VIEWS,
   areaOf,
   fragmentContext,
@@ -54,6 +55,7 @@ import {
   parseKnown,
   suiteProblems,
 } from './lib/web-oracle.mjs';
+import { readRecordings } from './lib/html5lib-corpus.mjs';
 
 const args = process.argv.slice(2);
 const update = args[0] === '--update-known';
@@ -86,13 +88,27 @@ if (update) {
 }
 // The html5lib corpus's gaps are listed here too, but its cases are not files in
 // CASES_DIR: pkg/html's html5lib_corpus_matches_chrome judges them, pinned in
-// tests/dom/html5lib/lava-pins.jsonl, and fails an entry naming no generated case.
-// The whole file is still parsed above, so a corpus entry needs a stage and a reason.
+// tests/dom/html5lib/lava-pins.jsonl. The list's shape is still this runner's: the whole
+// file is parsed above (a stage and a reason per entry), and a corpus line must name a
+// view of a case recorded in html5lib/chrome.jsonl, as a hand-case line must name a
+// view of a case file here — a misspelt view would otherwise excuse nothing and fail
+// nothing.
 const handKnown = new Map([...known].filter(([unit]) => !unit.startsWith(GENERATED_PREFIX)));
 const problems = suiteProblems(all, handKnown, CASES_DIR, KNOWN_DIR, {
   units: unitsOf(all),
   label: 'tests/dom',
 });
+const corpusFile = join(SUITE_DIR, 'html5lib', 'chrome.jsonl');
+const corpusUnits = new Set(
+  existsSync(corpusFile)
+    ? unitsOf([...readRecordings(readFileSync(corpusFile, 'utf8')).keys()])
+    : [],
+);
+for (const unit of known.keys()) {
+  if (unit.startsWith(GENERATED_PREFIX) && !corpusUnits.has(unit)) {
+    problems.push(`known-gaps.txt lists ${unit}, which has no recorded corpus view`);
+  }
+}
 
 const JOBS = Number(process.env.DOM_ORACLE_JOBS) || availableParallelism();
 const order = names.length ? names : all;

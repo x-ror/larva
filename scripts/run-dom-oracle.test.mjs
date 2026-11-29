@@ -541,17 +541,51 @@ test('orphans fail: a gap for a view that does not exist, a recording or pin wit
 });
 
 // The html5lib corpus's gaps stay in known-gaps.txt, beside the hand cases', but its
-// cases are not files here: pkg/html's html5lib_corpus_matches_chrome judges them and
-// fails an entry naming no generated case. To this runner they are someone else's.
+// cases are not files here: pkg/html's html5lib_corpus_matches_chrome judges them. This
+// runner still owns the list's shape, so a corpus line must name a view of a case
+// recorded in html5lib/chrome.jsonl — as a hand-case line must name a view of a file.
+const corpusSuite = (gaps) => (dir) => {
+  mkdirSync(join(dir, 'html5lib'));
+  writeFileSync(
+    join(dir, 'html5lib', 'chrome.jsonl'),
+    '{"chrome":"c","date":"d","runs":3}\n' +
+      '{"name":"html5lib-x-001.frag-svg-desc","context":"svg desc","input":"","tree":"","serialize":""}\n',
+  );
+  writeFileSync(join(dir, 'known-gaps.txt'), gaps);
+};
+
 test("a corpus gap in known-gaps.txt is the corpus test's, not an orphan here", () => {
-  const r = runSuite(FLOOR, (dir) =>
-    writeFileSync(
-      join(dir, 'known-gaps.txt'),
-      'html5lib-x-001.frag-svg-desc.tree 3e: a foreign context\n',
-    ),
+  const r = runSuite(
+    FLOOR,
+    corpusSuite('html5lib-x-001.frag-svg-desc.tree 3e: a foreign context\n'),
   );
   assert.doesNotMatch(r.stdout, /lists html5lib-x-001/, 'a corpus gap was reported as an orphan');
   assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('a corpus gap line naming no recorded case and view fails', () => {
+  const r = runSuite(
+    FLOOR,
+    corpusSuite(
+      'html5lib-x-001.frag-svg-desc.trees 3e: no such view\n' +
+        'html5lib-x-001.frag-svg-desc 3e: no view at all\n' +
+        'html5lib-x-002.tree 3e: no such case\n',
+    ),
+  );
+  for (const unit of [
+    'html5lib-x-001.frag-svg-desc.trees',
+    'html5lib-x-001.frag-svg-desc',
+    'html5lib-x-002.tree',
+  ]) {
+    assert.match(
+      r.stdout,
+      new RegExp(
+        `FAIL known-gaps\\.txt lists ${unit.replace(/\./g, '\\.')}, which has no recorded corpus view`,
+      ),
+      'a corpus gap line naming no recorded view was accepted',
+    );
+  }
+  assert.equal(r.status, 1, r.stdout + r.stderr);
 });
 
 test('a suite below the case-count floor fails before running anything', () => {
