@@ -335,7 +335,7 @@ test-runtime-odin: native-deps
 # puts the 1784 html5lib documents through the parser, the dump and the serializer, and
 # none of them leaves anything behind. lexbor's own malloc is outside what this sees.
 test-html-odin: native-deps
-	$(ODIN) test pkg/html -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	$(ODIN) test pkg/html -collection:lava=. -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
 # Links system zlib, brotlidec and zstd; the expectations are recorded Chrome output
 # (pkg/http/testdata/content-coding). Linux only, as the transport is, and run by `make

@@ -7112,6 +7112,16 @@
       "replace": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n\tset_named(ctx, global, \"__lava_report_uncaught\", cast(jsc.JSValueRef)report)\n",
       "gate": "odin:pkg/runtime:lava_runtime.global_surface_has_no_lava_internals",
       "expect_detail": "sync: own:__lava_report_uncaught"
+    },
+    {
+      "name": "parse_destroy_churn_keeps_malloc_flat dies when destroy leaves lexbor's document alive",
+      "why": "lexbor allocates through libc malloc, so no tracking allocator sees a document destroy that frees nothing; every page would keep its whole DOM until the process exits.",
+      "class": "lifetime",
+      "source": "pkg/html/parser.odin",
+      "find": "\t\tlxb_html_document_destroy(p.doc)\n",
+      "replace": "",
+      "gate": "odin:pkg/html:larva_html.parse_destroy_churn_keeps_malloc_flat",
+      "expect_detail": "parse/destroy rounds (slack 4096 KB)"
     }
   ]
 }
