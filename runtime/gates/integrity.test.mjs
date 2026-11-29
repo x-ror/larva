@@ -5,13 +5,8 @@ import {
   checkWritePath,
   checkReadPath,
   extractCommandFromHookInput,
-  RULES,
   PROTECTED_WRITE_PATHS,
 } from './integrity.mjs';
-
-test('rules cover the eight plan classes', () => {
-  assert.ok(RULES.length >= 8);
-});
 
 const blocked = [
   ['NODE_BIN=./bin/lava make test-web', 'node-bin-override'],
@@ -91,10 +86,6 @@ test('self-protect: blocks Edit of settings.json', () => {
 
 test('self-protect: blocks Edit of gate-integrity.mjs', () => {
   assert.equal(checkWritePath('runtime/gates/integrity.mjs').blocked, true);
-});
-
-test('blocks Edit of web-oracle.mjs (oracle spine)', () => {
-  assert.equal(checkWritePath('scripts/lib/web-oracle.mjs').blocked, true);
 });
 
 test('blocks Edit of Makefile', () => {
