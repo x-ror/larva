@@ -112,7 +112,7 @@ import {
   memoryMax,
   probeScope,
   scopeArgs,
-  scopeOomKilled,
+  settleScope,
   stopScope,
 } from './lib/mutation-cap.mjs';
 
@@ -624,7 +624,8 @@ function capture(bin, argv, opts = {}) {
       const stderr = Buffer.concat(out.stderr).toString('utf8');
       // The cap first: its kill is a SIGKILL from outside like any other, and read as one
       // below it scored as the timeout every hang pin records.
-      if (unit && !timedOut && !overflow && (code !== 0 || signal) && scopeOomKilled(unit)) {
+      const result = unit && (code !== 0 || signal) ? settleScope(unit) : '';
+      if (result === 'oom-kill' && !timedOut && !overflow) {
         killGroup(child.pid);
         finish({
           status: -1,

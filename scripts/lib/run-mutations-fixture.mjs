@@ -144,3 +144,47 @@ export function runClean(dir, extra = [], env = {}) {
   delete base.MUTATION_MEMORY_MAX;
   return spawnRunner(dir, extra, { ...base, MUTATION_MEMORY_MAX: 'off', ...env });
 }
+
+// A stand-in for systemd's user manager: `systemd-run` and `systemctl` on PATH, so the
+// memory cap's paths run on every machine without a real cgroup OOM kill (each real one
+// is a kernel OOM event the desktop reports; the real-kernel cases are opt-in, see
+// run-mutations.cap.test.mjs). It feeds the runner the two channels a real scope does:
+//   * `systemd-run … --unit=<u> … -- <cmd>` execs <cmd> in place, as the real one does,
+//     with FAKE_UNIT=<u> in its environment; `fail: true` refuses as a machine without a
+//     user manager does ("Failed to connect to bus"), exit 1.
+//   * `systemctl --user show -p ActiveState -p Result <u>.scope` answers failed/oom-kill
+//     once <dir>/<u>.oom exists — what a gate standing in for a kernel kill writes before
+//     it SIGKILLs itself (OOM_KILL below) — and inactive/success otherwise;
+//     `reset-failed <u>.scope` removes it. Every call is logged to <dir>/systemctl.log,
+//     every systemd-run argv to <dir>/systemd-run.log.
+// Returns { env, dir }: env carries PATH and FAKE_SYSTEMD for runClean.
+export function fakeSystemd(root, { fail = false } = {}) {
+  const dir = join(root, 'fakesd');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'systemd-run'),
+    '#!/bin/sh\n' +
+      'echo "$*" >> "$FAKE_SYSTEMD/systemd-run.log"\n' +
+      (fail ? 'echo "Failed to connect to bus: No medium found" >&2\nexit 1\n' : '') +
+      'unit=\nfor a; do shift; case "$a" in --unit=*) unit="${a#--unit=}" ;; --) break ;; esac; done\n' +
+      'FAKE_UNIT="$unit" exec "$@"\n',
+  );
+  writeFileSync(
+    join(dir, 'systemctl'),
+    '#!/bin/sh\n' +
+      'echo "$*" >> "$FAKE_SYSTEMD/systemctl.log"\n' +
+      'for a; do last="$a"; done\nu="${last%.scope}"\n' +
+      'case "$2" in\n' +
+      '  show) if [ -f "$FAKE_SYSTEMD/$u.oom" ]; then printf "ActiveState=failed\\nResult=oom-kill\\n";\n' +
+      '        else printf "ActiveState=inactive\\nResult=success\\n"; fi ;;\n' +
+      '  reset-failed) rm -f "$FAKE_SYSTEMD/$u.oom" ;;\n' +
+      'esac\n',
+  );
+  chmodSync(join(dir, 'systemd-run'), 0o755);
+  chmodSync(join(dir, 'systemctl'), 0o755);
+  return { dir, env: { PATH: `${dir}:${process.env.PATH}`, FAKE_SYSTEMD: dir } };
+}
+
+// The built test of a gate the cap kills, under fakeSystemd: it marks its scope
+// oom-killed and SIGKILLs itself, as the kernel's OOM killer would.
+export const OOM_KILL = 'touch "$FAKE_SYSTEMD/$FAKE_UNIT.oom"; kill -KILL $$';

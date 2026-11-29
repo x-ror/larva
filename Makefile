@@ -25,7 +25,7 @@ endif
 SOURCE ?= console.log('hello from Lava')
 FILE ?=
 
-.PHONY: test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-odin-graph check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-cli-odin test-adapters-odin test-jsc-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve-smoke test-bench-pages-smoke bench-pages bench-html
+.PHONY: test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-odin-graph check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation test-mutation-cap check-jsc check-native native-deps test test-all test-odin-serial test-odin test-cli-odin test-adapters-odin test-jsc-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve-smoke test-bench-pages-smoke bench-pages bench-html
 
 help:
 	@printf '%s\n' 'Lava commands'
@@ -76,6 +76,7 @@ help:
 	@printf '%s\n' '  make record-dom [CASES=a b]  Re-record tests/dom cases in headless Chrome (html5lib-…: chrome.jsonl)'
 	@printf '%s\n' '  make test-scripts       node:test over scripts/ and runtime/ (also inside check-js)'
 	@printf '%s\n' '  make test-mutation      Mutation gate (CHANGED=1: only what the diff affects; FILTER=name; REPORT=x.tsv; MUTATION_MEMORY_MAX=8G)'
+	@printf '%s\n' '  make test-mutation-cap  The memory cap against real cgroup OOM kills (opt-in; needs systemd-run --user)'
 	@printf '%s\n' ''
 	@printf '%s\n' 'Smokes (bind local ports)'
 	@printf '%s\n' '  make test-fetch-html-smoke  lava fetch (redirect, coding, charset) vs tests/dom recordings'
@@ -233,6 +234,14 @@ test-scripts:
 #                                     # off disables; uncapped, with one line, where systemd-run cannot)
 # A manifest entry may be quarantined ("#N — reason"): it runs and prints its verdict,
 # but a miss of it does not fail the run.
+# The memory cap's real-kernel cases (scripts/run-mutations.cap.test.mjs): each makes the
+# kernel OOM-kill a process in a 64M scope, which the desktop reports as low memory, so
+# the default suite drives those paths through a stand-in systemd instead and this target
+# is opt-in. Needs a working `systemd-run --user --scope`; the cases skip, saying so,
+# without one.
+test-mutation-cap:
+	MUTATION_REAL_CAP_TESTS=1 node --test scripts/run-mutations.cap.test.mjs
+
 test-mutation: build
 	@node scripts/run-mutations.mjs $(if $(FILTER),'--filter=$(FILTER)',) $(if $(CHANGED),--changed,) $(if $(SHARD),--shard=$(SHARD),) $(if $(REPORT),'--report=$(REPORT)',)
 

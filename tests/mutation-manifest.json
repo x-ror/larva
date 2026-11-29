@@ -24,6 +24,10 @@
     "  gate    how to observe red; see GATE KINDS in scripts/run-mutations.mjs",
     "  expect_detail  substring the RED output must contain; '' is a visible opt-out",
     "          — the assertion message or the got: line, never the test's own name",
+    "          A gate the memory cap killed (scripts/lib/mutation-cap.mjs: each gate runs",
+    "          under MemoryMax, default 8G) reports 'killed by the memory cap'; that counts",
+    "          only for an entry whose expect_detail names 'memory cap', never for '' or",
+    "          for any other text the detail happens to contain.",
     "  test    (optional, node-test: gates only) the exact name of the ONE test that",
     "          must kill this mutation; the gate then runs only that test",
     "  rebuild (optional, true) build bin/lava before this entry's gate: for a node-test:",
@@ -7768,14 +7772,14 @@
     },
     {
       "name": "mutation-select's table dies when an odin: package claims its subpackages' test files",
-      "why": "A string-prefix package match made every pkg/runtime entry ride along on an eventloop test edit (184 selected where 36 belonged; audit F9).",
+      "why": "A string-prefix package match made a package claim the packages nested under it: before #189 an event-loop test edit selected every pkg/runtime entry (184 selected where 36 belonged; audit F9).",
       "class": "gate",
       "source": "scripts/lib/mutation-select.mjs",
       "find": "  if (f.endsWith('_test.odin') && dirname(f) === pkg) return true;",
       "replace": "  if (f.endsWith('_test.odin') && f.startsWith(pkg + '/')) return true;",
       "gate": "node-test:scripts/lib/mutation-select.test.mjs",
-      "test": "--changed: an eventloop test file (pkg/runtime/eventloop/eventloop_test.odin) selects eventloop",
-      "expect_detail": "pkg/runtime/eventloop/eventloop_test.odin selected the wrong entries"
+      "test": "--changed: a nested package test file (pkg/http/cookie/jar_test.odin) selects cookie, http make",
+      "expect_detail": "pkg/http/cookie/jar_test.odin selected the wrong entries"
     },
     {
       "name": "mutation-select's table dies when a make: gate sees only the Makefile",
@@ -7818,7 +7822,7 @@
       "find": "  if (machinery.length > 0) return { machinery, kept: entries };",
       "replace": "",
       "gate": "node-test:scripts/lib/mutation-select.test.mjs",
-      "test": "--changed: machinery scripts/lib/hang-bound.mjs (scripts/lib/hang-bound.mjs) selects runtime, eventloop, http make, http odin, h2 smoke, corpus, html other, html make, node, web",
+      "test": "--changed: machinery scripts/lib/hang-bound.mjs (scripts/lib/hang-bound.mjs) selects runtime, cookie, http make, http odin, h2 smoke, corpus, html other, html make, node, web",
       "expect_detail": "scripts/lib/hang-bound.mjs selected the wrong entries"
     },
     {
@@ -8247,6 +8251,61 @@
       "replace": "\t@(static) shared: f64\n\n\tif shared == 0 {\n\t\tshared = f64(time.to_unix_nanoseconds(time.now())) / 1e6\n\t}\n\n\tstate.perf_time_origin_ms = shared\n",
       "gate": "odin:pkg/runtime:lava_runtime.performance_time_origin_is_the_pages",
       "expect_detail": "the second page's timeOrigin is"
+    },
+    {
+      "name": "the cap tests die when a cap kill reads as a timeout again",
+      "why": "Read as any outside SIGKILL, a cap kill is \"timed out\", which every hang pin records: a runaway mutant would score as the hang it is not.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      if (result === 'oom-kill' && !timedOut && !overflow) {",
+      "replace": "      if (false) {",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a gate the cap kills is reported as killed by the memory cap, and its scope reset",
+      "expect_detail": "a cap kill was not reported as one"
+    },
+    {
+      "name": "the cap tests die when the gates stop running in a capped scope",
+      "why": "The cap exists so a runaway mutant takes down its gate, not the machine; a gate spawned outside its scope has no cap whatever the header says.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    CAP !== null && opts.cap !== false ? `lava-mutation-${process.pid}-${++scopeSeq}` : null;",
+      "replace": "    null;",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a gate the cap kills is reported as killed by the memory cap, and its scope reset",
+      "expect_detail": "want the gates' builds and runs scoped"
+    },
+    {
+      "name": "the cap tests die when a cap-killed scope is left failed",
+      "why": "A scope the kernel OOM-killed in stays loaded and failed until reset; a run left lava-mutation-* units piling up in the user manager.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "  if (state.ActiveState === 'failed') {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a gate the cap kills is reported as killed by the memory cap, and its scope reset",
+      "expect_detail": "the cap-killed scope was left failed"
+    },
+    {
+      "name": "the cap tests die when a cap kill satisfies any text of its detail",
+      "why": "Matched as plain text, an entry recording \"killed\" would take a cap kill as killed as recorded; only an entry naming the memory cap may.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "        r.capKilled\n          ? !capKillRecorded(m.expect_detail, r.detail)",
+      "replace": "        false\n          ? !capKillRecorded(m.expect_detail, r.detail)",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a cap kill does not satisfy an expect_detail that is only a substring of its detail",
+      "expect_detail": "a cap kill satisfied \"killed\""
+    },
+    {
+      "name": "mutation-select's table dies when a packages row drifts from its make recipe",
+      "why": "A package the target tests but the row omits: edits to its tests stop selecting the target's entries, and CHANGED=1 passes them unseen.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "'pkg/tls', 'pkg/http/proxy'] },",
+      "replace": "'pkg/tls'] },",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "a MAKE_GATE_INPUTS packages row names exactly the packages its recipe tests",
+      "expect_detail": "disagrees with its recipe"
     }
   ]
 }
