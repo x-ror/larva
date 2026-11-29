@@ -23,9 +23,9 @@
     "  expect_detail  substring the RED output must contain; '' is a visible opt-out",
     "  test    (optional, node-test: gates only) the exact name of the ONE test that",
     "          must kill this mutation; the gate then runs only that test",
-    "  (`rebuild` is gone: it was derivable from the gate kind, and a run filtered to",
-    "   only `make:` entries then skipped the restore build and left bin/lava holding",
-    "   the mutated source with a clean git tree and a success message.)"
+    "  rebuild (optional, true) build bin/lava before this entry's gate: for a node-test:",
+    "          gate that spawns bin/lava (tests/stdio). web:/dom: gates build without it;",
+    "          make: gates build through their own `build` prerequisite."
   ],
   "mutations": [
     {
@@ -711,9 +711,9 @@
     },
     {
       "name": "the runner's own tests die when a machinery change stops widening --changed to every entry",
-      "why": "A changed runner, Makefile or build script means no earlier verdict is evidence; without the widening --changed runs only the entries whose own paths moved and reports a narrow pass for a changed gate.",
+      "why": "A changed runner or build script means no earlier verdict is evidence; without the widening --changed runs only the entries whose own paths moved and reports a narrow pass for a changed gate.",
       "source": "scripts/run-mutations.mjs",
-      "find": "const MACHINERY = ['scripts/run-mutations.mjs', 'scripts/build.sh', 'Makefile'];",
+      "find": "const MACHINERY = ['scripts/run-mutations.mjs', 'scripts/build.sh'];",
       "replace": "const MACHINERY = [];",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed runs everything when the build machinery changed",
@@ -773,8 +773,8 @@
       "name": "the runner's own tests die when --changed stops selecting an entry by its gate file",
       "why": "Editing the test an entry runs can make it stop pinning anything; without this line that edit selects nothing.",
       "source": "scripts/run-mutations.mjs",
-      "find": "if (kind === 'compat' || kind === 'node-test') return changed.has(norm(rest.join(':')));",
-      "replace": "if (kind === 'compat' || kind === 'node-test') return false;",
+      "find": "if (kind === 'node-test') return changed.has(norm(rest.join(':')));",
+      "replace": "if (kind === 'node-test') return false;",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed keeps an entry whose gate file changed",
       "expect_detail": "--changed keeps an entry whose gate file changed"

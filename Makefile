@@ -223,8 +223,9 @@ gates:
 #   node scripts/run-mutations.mjs --list
 #   MUTATION_TIMEOUT_MS=N             # default per-gate timeout ms (default 120000); hang pins use manifest timeout_ms
 #   make test-mutation SHARD=2/3      # one of N disjoint slices (CI runs three side by side)
+#   make test-mutation REPORT=m.tsv   # also one TSV row per entry: index, name, gate, verdict, seconds, detail
 test-mutation: build
-	@node scripts/run-mutations.mjs $(if $(FILTER),'--filter=$(FILTER)',) $(if $(CHANGED),--changed,) $(if $(SHARD),--shard=$(SHARD),)
+	@node scripts/run-mutations.mjs $(if $(FILTER),'--filter=$(FILTER)',) $(if $(CHANGED),--changed,) $(if $(SHARD),--shard=$(SHARD),) $(if $(REPORT),'--report=$(REPORT)',)
 
 test-stdio: build
 	LAVA_BIN="$(LAVA)" node --test 'tests/stdio/**/*.test.mjs'
