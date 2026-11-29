@@ -394,20 +394,35 @@ output under its oracle and under `bin/lava`. The oracle is output **recorded fr
 Chrome** (roadmap stage 0), kept with its source: page scripts in `tests/web/cases`
 (`make record-web`, `make test-web`) and HTML documents in `tests/dom/cases`
 (`make record-dom`, `make test-dom`); never hand-edit a `.expected`. Until a
-recording exists the behavior is unverified, not passing. Lava-only Odin tests (`cmd/lava/*_test.odin`,
-`pkg/runtime/*_test.odin`) are for what no oracle can see: allocator pairing, probe
-latching, pollution resistance, FFI ABI, and isolation between pages and VMs — a
-second page in a reused VM must see nothing of the first, which a single-page
-test cannot show.
+recording exists the behavior is unverified, not passing.
+
+**Which test, where.** Take the first row that can observe the behavior.
+
+| Kind                    | Lives in                                                                                                           | Use it for                                                                                                                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Chrome oracle, script   | `tests/web/cases/<area>-<topic>.js` + `.expected`                                                                  | Anything one page's script can observe                                                                                                                                                                                                                             |
+| Chrome oracle, document | `tests/dom/cases/*.html` (`*.page.html` for scripted pages)                                                        | Parsing, serialization, the DOM after load                                                                                                                                                                                                                         |
+| Wire oracle             | `tests/{tls,h2,headers}`, read by `pkg/tls` and `pkg/http` tests                                                   | Bytes on the wire                                                                                                                                                                                                                                                  |
+| Odin unit test          | `pkg/<p>/<subject>_test.odin`, in the package that owns the code                                                   | Only what no oracle can see: allocator pairing, lifetimes, probe latching, pollution resistance, FFI ABI, limits and kills, and isolation between pages and VMs — a second page in a reused VM must see nothing of the first, which a single-page test cannot show |
+| Odin serial test        | the same files, gated on `testutil.RUNNER_THREADS == 1` (`pkg/testutil`)                                           | Reads or changes process-wide state: the fd table, rlimits, fd 0–2, RSS, process-wide counters                                                                                                                                                                     |
+| CLI test                | `cmd/lava/*_test.odin`                                                                                             | Symbols of `cmd/lava` only (argument parsing)                                                                                                                                                                                                                      |
+| Process smoke           | `scripts/run-*-smoke.mjs`                                                                                          | Only what needs a real child: signals, flags, pipes, TLS end to end. Never re-asserts what a row above covers                                                                                                                                                      |
+| Build-tooling test      | `scripts/**/*.test.mjs`, `runtime/gates/*.test.mjs` (`node:test`, `make test-scripts`, run inside `make check-js`) | In-process by default; one subprocess test per CLI for its wiring                                                                                                                                                                                                  |
+
+- A behavior a known-gaps file names, or an oracle case covers, is not asserted again in Odin.
+- A serial test skips, and logs that it skips, on more than one runner thread;
+  `make test-odin-serial` is the run where it counts.
+- An assertion inside a callback or a promise reaction needs a sentinel that fails the
+  test when the callback never ran.
+- A test never reads a source file to assert on its text.
+- A sleep is a last resort, and carries a comment saying what it waits for and why
+  no signal exists.
+- A recorded mutation's `expect_detail` is the failing assertion's message, never the
+  test's own name.
 
 Widening `tests/web/known-gaps.txt` or `tests/dom/known-gaps.txt` is a regression
 and needs an explicit reason; each gap is pinned to its current Lava output, so a
 gap that changes fails too.
-
-One more kind:
-
-- **Build-tooling tests** — `scripts/**/*.test.mjs` under `node:test`,
-  `make test-scripts`, run inside `make check-js`.
 
 **Order: contract → red test → implementation.** Write the contract comment
 (§4/§5) from a real Chrome recording, then the tests, and watch them fail _before_
