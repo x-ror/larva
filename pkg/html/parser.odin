@@ -336,7 +336,7 @@ take_inserted :: proc(p: ^Parser) -> []Node {
 //   context  html5lib's notation: `<name>` for an HTML element, `svg <name>` or
 //            `math <name>` for one in the SVG or MathML namespace, the name spelled as
 //            createElementNS would take it (`svg foreignObject`). Exactly one space;
-//            any other context holding a space is refused.
+//            any other context holding a space, and an empty one, is refused.
 // Returns:
 //   The context element, which holds the fragment's nodes as its children — as its
 //   template content when `context` is `template` — so inner_html serializes them;
@@ -346,12 +346,14 @@ take_inserted :: proc(p: ^Parser) -> []Node {
 //   `doc.createElement(name).innerHTML = data` — `createElementNS(svg|mathml, name)`
 //   for a foreign context — in a no-quirks document with scripting off; tests/dom's
 //   `*.frag-<context>` cases (the html5lib corpus, `frag-svg-*`/`frag-math-*` among
-//   them) compare it with Chrome 158's.
-// Deviates:
-//   lexbor keys the context by its lowercased tag, so `svg foreignobject` is an HTML
-//   integration point here where Chrome's case-sensitive `foreignobject` is not. html5lib
-//   only ever names the adjusted spelling; pinned by
-//   a_foreign_fragment_context_is_a_foreign_element for the spelling it keeps.
+//   them) compare it with Chrome 158's. Known gap (tests/dom/known-gaps.txt,
+//   unplanned): a foreign context spelled other than its element's own case — the
+//   frag-foreign-case.frag-svg-foreignobject, frag-svg-DESC and frag-math-MI cases — is a
+//   plain foreign element in Chrome, whose integration-point checks compare localName
+//   case-sensitively, so `<a>` in it is `svg a`/`math a`. lexbor keys the context by its
+//   lowercased tag, so here it still acts as foreignObject/desc/mi and `<a>` parses as
+//   HTML. The canonical spelling (frag-svg-foreignObject, and every html5lib context)
+//   matches; the context element keeps the spelling it was given either way.
 //
 // The context is always created in a no-quirks document: a quirks-mode page's fragment
 // needs a live tree with the page's mode, which innerHTML (mutate.odin) parses into.
@@ -374,8 +376,9 @@ parse_fragment :: proc(
 
 	if !valid {
 		// Refused rather than taken for an HTML element with a space in its name, which
-		// no DOM call can create, or parsed in a namespace the caller did not name.
-		p.err = "pkg/html: a fragment context with a space must be `svg <name>` or `math <name>`"
+		// no DOM call can create, or parsed in a namespace the caller did not name; an
+		// empty name would crash lexbor (SIGSEGV in lxb_dom_document_create_element).
+		p.err = "pkg/html: a fragment context is `<name>`, `svg <name>` or `math <name>`, the name not empty"
 		return nil, false
 	}
 
@@ -440,10 +443,14 @@ fail :: proc(p: ^Parser, why: string) -> Pump_Status {
 }
 
 // fragment_context splits html5lib's context notation: no space names an HTML element,
-// `svg <name>`/`math <name>` a foreign one; valid false for anything else with a space
-// (an empty name, a second space, another prefix).
+// `svg <name>`/`math <name>` a foreign one; valid false for an empty context and for
+// anything else with a space (an empty name, a second space, another prefix).
 @(private = "file")
 fragment_context :: proc(context_name: string) -> (ns: Fragment_Namespace, name: string, valid: bool) {
+	if context_name == "" {
+		return .HTML, "", false
+	}
+
 	prefix, _, rest := strings.partition(context_name, " ")
 
 	if len(prefix) == len(context_name) {

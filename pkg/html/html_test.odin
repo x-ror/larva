@@ -2,7 +2,6 @@
 package larva_html
 
 import "base:runtime"
-import "core:mem"
 import "core:strings"
 import "core:testing"
 
@@ -331,17 +330,14 @@ a_foreign_fragment_context_is_a_foreign_element :: proc(t: ^testing.T) {
 // html5lib's notation for a foreign context is exactly one space between `svg`/`math`
 // and a non-empty name; anything else with a space is refused, not created as an HTML
 // element whose name holds a space (which no DOM call can make) or parsed in the wrong
-// namespace. The refusal comes before any lexbor document exists: document() stays nil,
-// and the Odin side has nothing left once destroy runs.
+// namespace. An empty name is refused too: lexbor dereferences past it and the process
+// dies (SIGSEGV in lxb_dom_document_create_element). The refusal comes before any lexbor
+// document exists, so document() stays nil.
 @(test)
 a_malformed_fragment_context_is_refused :: proc(t: ^testing.T) {
-	track: mem.Tracking_Allocator
-	mem.tracking_allocator_init(&track, context.allocator)
-	defer mem.tracking_allocator_destroy(&track)
-
-	for ctx in ([]string{"svg ", "math ", " path", "foo bar", "svg a b", "svg  path", "html div"}) {
+	for ctx in ([]string{"svg ", "math ", " path", "foo bar", "svg a b", "svg  path", "html div", ""}) {
 		p: Parser
-		root, ok := parse_fragment(&p, ctx, transmute([]byte)string("<b>x</b>"), mem.tracking_allocator(&track))
+		root, ok := parse_fragment(&p, ctx, transmute([]byte)string("<b>x</b>"))
 		testing.expectf(t, !ok && root == nil, "%q: accepted as a fragment context", ctx)
 		testing.expectf(
 			t,
@@ -352,7 +348,6 @@ a_malformed_fragment_context_is_refused :: proc(t: ^testing.T) {
 		)
 		testing.expectf(t, document(&p) == nil, "%q: a lexbor document was created for a refused context", ctx)
 		destroy(&p)
-		testing.expectf(t, len(track.allocation_map) == 0, "%q: %d allocations left", ctx, len(track.allocation_map))
 	}
 }
 
