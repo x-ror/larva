@@ -123,8 +123,8 @@ if (reportPath === '') die('--report wants a path');
 
 // Optimization level for every build made while mutating (the baseline build, each
 // mutant, and what a `make:` gate builds through its own prerequisite). The gates
-// compare OBSERVABLE output — node vs lava, a test's assertion — and none of that
-// depends on how hard LLVM worked, while 74 of the manifest's 132 entries rebuild
+// compare OBSERVABLE output — a Chrome recording vs lava, a test's assertion — and none
+// of that depends on how hard LLVM worked, while every web:/dom:/make: entry rebuilds
 // bin/lava and used to pay `-o:speed` each time. The baseline is built at the same
 // level, so "green before, red after" still compares like with like.
 //
@@ -186,13 +186,18 @@ function formatExpectDetail(expect) {
 // Required, and from this list: a missing or misspelt class must not read as a keep.
 const CLASSES = ['security', 'isolation', 'lifetime', 'parity', 'gate'];
 
-// The names a failing gate prints for its test: `test` for a node-test: entry, and the
-// odin test name with and without its package for an odin: one.
+// The names a failing gate prints for its test: `test` for a node-test: entry, the odin
+// test name with and without its package for an odin: one, and for a web:/dom: case its
+// name and the `FAIL` line its runner prints for any failure (per view for dom:).
 function testNames(m) {
   if (m.test) return [m.test];
   const odin = /^odin:[^:]*:(.+)$/.exec(m.gate);
-  if (!odin) return [];
-  return [odin[1], odin[1].slice(odin[1].indexOf('.') + 1)];
+  if (odin) return [odin[1], odin[1].slice(odin[1].indexOf('.') + 1)];
+  const oracle = /^(web|dom):(.+)$/.exec(m.gate);
+  if (!oracle) return [];
+  const units =
+    oracle[1] === 'dom' ? [oracle[2], ...DOM_VIEWS.map((v) => `${oracle[2]}.${v}`)] : [oracle[2]];
+  return units.flatMap((u) => [u, `FAIL ${u}`]);
 }
 
 for (const [i, m] of manifest.mutations.entries()) {
@@ -899,7 +904,14 @@ function writeJournal(m) {
   const sources = [
     ...new Set([...originals.keys()].map((f) => relative(ROOT, f)).concat(m.source)),
   ];
-  writeFileSync(JOURNAL, JSON.stringify({ pid: process.pid, entry: m.name, sources }) + '\n');
+  // A write that fails is the tree's fault, not the entry's: thrown, it read as STALE.
+  try {
+    writeFileSync(JOURNAL, JSON.stringify({ pid: process.pid, entry: m.name, sources }) + '\n');
+  } catch (err) {
+    die(
+      `cannot write the mutation journal ${JOURNAL}: ${err.message} — without it a killed run cannot be recovered`,
+    );
+  }
 }
 
 function clearJournal() {
@@ -943,9 +955,10 @@ async function checkLeftover() {
   const list = sources.join(' ');
   die(
     `a previous mutation run (pid ${j.pid}) was killed while ${list} carried the mutation ` +
-      `"${j.entry}", so the tree still holds the mutant.\n` +
-      `restore it with:  git checkout -- ${list}\n` +
-      `(that discards any edit made to it since), then run again.`,
+      `"${j.entry}" (journal: ${JOURNAL}).\n` +
+      `if ${list} still holds that mutant, restore it:  git checkout -- ${list}\n` +
+      `if ${list} now holds your own edit, keep it and delete ${JOURNAL}\n` +
+      `then run again.`,
   );
 }
 

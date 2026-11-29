@@ -222,6 +222,13 @@ describe('a signalled run', { concurrency: true, skip: process.platform !== 'lin
           'the next run did not say how to restore',
         );
         assert.doesNotMatch(out, /commit or stash/, 'the next run advised committing a mutant');
+        // The file may hold a real later edit instead of the mutant: the refusal names the
+        // journal, so that edit can be kept by deleting it rather than checked out over.
+        assert.match(
+          out,
+          /if fx\/src\.mjs now holds your own edit, keep it and delete .*lava-mutation-journal\.json/,
+          'the refusal offered no way to keep a real edit',
+        );
         // …and every run after it, until the file is restored: a run that stops on the
         // leftover must not discard the journal that names it.
         const again = await start(dir, { MARK: mark }).done;
