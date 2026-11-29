@@ -2602,7 +2602,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tif argument_count < 1 {\n\t\tweb_throw_type_error(ctx, \"setTimeout\", ",
       "replace": "\tif false {\n\t\tweb_throw_type_error(ctx, \"setTimeout\", ",
-      "gate": "make:test-web",
+      "gate": "web:timers-errors",
       "expect_detail": "FAIL timers-errors"
     },
     {
@@ -2611,7 +2611,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\treturn x > 0 ? u64(x) : 0, true\n",
       "replace": "\treturn x > 0 ? u64(x) : 1, true\n",
-      "gate": "make:test-web",
+      "gate": "web:timers-delay-coercion",
       "expect_detail": "FAIL timers-delay-coercion"
     },
     {
@@ -2620,7 +2620,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tx := webidl_long(n)\n",
       "replace": "\tx := math.is_nan(n) || math.is_inf(n) ? 0 : math.trunc(n)\n",
-      "gate": "make:test-web",
+      "gate": "web:timers-delay-coercion",
       "expect_detail": "FAIL timers-delay-coercion"
     },
     {
@@ -2629,7 +2629,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tn, ok := web_to_number(ctx, arguments[1], op, exception)\n",
       "replace": "\tn, ok := jsc.JSValueToNumber(ctx, arguments[1], nil), true\n",
-      "gate": "make:test-web",
+      "gate": "web:timers-delay-coercion",
       "expect_detail": "FAIL timers-delay-coercion"
     },
     {
@@ -2647,7 +2647,7 @@
       "source": "pkg/runtime/eventloop/loop.odin",
       "find": "\t\trun_timer_task(loop, ready_pop(loop))\n\t\tqueue_due_timers(loop)\n",
       "replace": "\t\trun_timer_task(loop, ready_pop(loop))\n",
-      "gate": "make:test-web",
+      "gate": "web:timers-ready-order",
       "expect_detail": "FAIL timers-ready-order"
     },
     {
@@ -2665,7 +2665,7 @@
       "source": "pkg/runtime/eventloop/loop.odin",
       "find": "\t\tdelay = next.repeat_ms - behind % next.repeat_ms\n",
       "replace": "\t\tdelay = next.repeat_ms\n",
-      "gate": "make:test-web",
+      "gate": "web:timers-interval-overrun",
       "expect_detail": "FAIL timers-interval-overrun"
     },
     {
@@ -2692,7 +2692,7 @@
       "source": "pkg/runtime/eventloop/loop.odin",
       "find": "\tif parent > TIMER_NESTING_LEVEL_MAX {\n",
       "replace": "\tif false {\n",
-      "gate": "make:test-web",
+      "gate": "web:timers-nesting-clamp",
       "expect_detail": "FAIL timers-nesting-clamp"
     },
     {
@@ -2737,7 +2737,7 @@
       "source": "pkg/runtime/eventloop/loop.odin",
       "find": "\tif timer.nesting > TIMER_NESTING_LEVEL_MAX {\n",
       "replace": "\tif false {\n",
-      "gate": "make:test-web",
+      "gate": "web:timers-interval-nesting-clamp",
       "expect_detail": "FAIL timers-interval-nesting-clamp"
     },
     {
@@ -3132,7 +3132,7 @@
       "source": "pkg/runtime/deferred.odin",
       "find": "\t\t\targs := [3]jsc.JSValueRef{state.fr_engine, cast(jsc.JSValueRef)list, new_target}",
       "replace": "\t\t\targs := [3]jsc.JSValueRef{state.fr_engine, cast(jsc.JSValueRef)list, state.fr_engine}",
-      "gate": "make:test-web",
+      "gate": "web:finalization-shape",
       "expect_detail": "FAIL finalization-shape"
     },
     {
@@ -3141,7 +3141,7 @@
       "source": "pkg/runtime/deferred.odin",
       "find": "jsc.host_function_create(ctx, \"FinalizationRegistry\", fr_call_host, 1, ctor = fr_construct_host)",
       "replace": "jsc.host_function_create(ctx, \"FinalizationRegistry\", fr_call_host, 1)",
-      "gate": "make:test-web",
+      "gate": "web:finalization-shape",
       "expect_detail": "FAIL finalization-shape"
     },
     {
@@ -3150,7 +3150,7 @@
       "source": "pkg/runtime/wasm.odin",
       "find": "\t\tcompile = host_native_create(ctx, \"compile\", wasm_compile_cb, 1, constructible = false)",
       "replace": "\t\tcompile = host_native_create(ctx, \"compile\", wasm_compile_cb, 1)",
-      "gate": "make:test-web",
+      "gate": "web:wasm-async",
       "expect_detail": "FAIL wasm-async"
     },
     {
@@ -3159,7 +3159,7 @@
       "source": "pkg/runtime/wasm.odin",
       "find": "\t\treturn nil, make_native_error(ctx, \"TypeError\", message), nil",
       "replace": "\t\treturn nil, exc, nil",
-      "gate": "make:test-web",
+      "gate": "web:wasm-errors",
       "expect_detail": "FAIL wasm-errors"
     },
     {
@@ -3204,7 +3204,7 @@
       "source": "pkg/runtime/wasm.odin",
       "find": "\tif !is_module {\n\t\tjob.kind = .Instantiate_Bytes",
       "replace": "\tif true {\n\t\tjob.kind = .Instantiate_Bytes",
-      "gate": "make:test-web",
+      "gate": "web:wasm-async",
       "expect_detail": "FAIL wasm-async"
     },
     {
@@ -3213,7 +3213,7 @@
       "source": "pkg/runtime/wasm.odin",
       "find": "\t\t\tresult := wasm_result_object(ctx)",
       "replace": "\t\t\tresult := jsc.JSObjectMake(ctx, nil, nil)",
-      "gate": "make:test-web",
+      "gate": "web:wasm-async",
       "expect_detail": "FAIL wasm-async"
     },
     {
@@ -3222,7 +3222,7 @@
       "source": "pkg/runtime/wasm.odin",
       "find": "\t\tis_module = brand_exc == nil",
       "replace": "\t\tis_module = jsc.JSValueIsInstanceOfConstructor(ctx, source, cast(jsc.JSObjectRef)state.wasm_module, nil)",
-      "gate": "make:test-web",
+      "gate": "web:wasm-async",
       "expect_detail": "FAIL wasm-async"
     },
     {
@@ -3276,7 +3276,7 @@
       "source": "pkg/runtime/js/internal/web_errors.js",
       "find": "    return pageError(new TypeErrorP(context(iface, op) + detail));",
       "replace": "    var e = pageError(new TypeErrorP(context(iface, op) + detail));\n    e.code = 'ERR_INVALID_ARG_TYPE';\n    return e;",
-      "gate": "make:test-web",
+      "gate": "web:crypto-random-errors",
       "expect_detail": "FAIL crypto-random-errors"
     },
     {
@@ -3285,7 +3285,7 @@
       "source": "pkg/runtime/js/internal/domexception.js",
       "find": "        if (typeof o !== 'object' || o === null || !(#name in o)) {",
       "replace": "        if (typeof o !== 'object' || o === null) {",
-      "gate": "make:test-web",
+      "gate": "web:domexception-errors",
       "expect_detail": "FAIL domexception-errors"
     },
     {
@@ -3294,7 +3294,7 @@
       "source": "pkg/runtime/js/internal/domexception.js",
       "find": "  var CODES = {\n    __proto__: null,\n",
       "replace": "  var CODES = {\n",
-      "gate": "make:test-web",
+      "gate": "web:domexception-class",
       "expect_detail": "FAIL domexception-class"
     },
     {
@@ -3303,7 +3303,7 @@
       "source": "pkg/runtime/js/internal/crypto/random.js",
       "find": "    if (kind === undefined || INTEGER_VIEWS[kind] !== true) {",
       "replace": "    if (kind === undefined) {",
-      "gate": "make:test-web",
+      "gate": "web:crypto-random",
       "expect_detail": "FAIL crypto-random"
     },
     {
@@ -3312,7 +3312,7 @@
       "source": "pkg/runtime/js/internal/url.js",
       "find": "    if (typeof value === 'symbol') {",
       "replace": "    if (false) {",
-      "gate": "make:test-web",
+      "gate": "web:url-webidl",
       "expect_detail": "FAIL url-webidl"
     },
     {
@@ -3321,7 +3321,7 @@
       "source": "pkg/runtime/js/internal/web_errors.js",
       "find": "      e.stack = scrubStack(StringP(e.stack));",
       "replace": "      e.stack = StringP(e.stack);",
-      "gate": "make:test-web",
+      "gate": "web:errors-stack",
       "expect_detail": "FAIL errors-stack"
     },
     {
@@ -3330,7 +3330,7 @@
       "source": "pkg/runtime/js/internal/domexception.js",
       "find": "      delete self.line;\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:domexception-class",
       "expect_detail": "FAIL domexception-class"
     },
     {
@@ -3339,7 +3339,7 @@
       "source": "pkg/runtime/js/internal/structured_clone.js",
       "find": "    var domException = cloneDOMException(value);",
       "replace": "    var domException = undefined;",
-      "gate": "make:test-web",
+      "gate": "web:clone-domexception",
       "expect_detail": "FAIL clone-domexception"
     },
     {
@@ -3478,7 +3478,7 @@
       "source": "pkg/html/dump.odin",
       "find": "\t\t\tline(d, depth + 1, \"content\")\n",
       "replace": "",
-      "gate": "make:test-dom",
+      "gate": "dom:template-contents",
       "expect_detail": "FAIL template-contents.tree"
     },
     {
@@ -3487,7 +3487,7 @@
       "source": "pkg/html/node.odin",
       "find": "\ts := lxb_dom_element_qualified_name(node, &n)\n\treturn string(s[:n]) if s != nil else \"\"",
       "replace": "\ts := lxb_dom_element_qualified_name(node, &n)\n\treturn strings.to_lower(string(s[:n]), context.temp_allocator) if s != nil else \"\"",
-      "gate": "make:test-dom",
+      "gate": "dom:foreign-svg",
       "expect_detail": "FAIL foreign-svg.tree"
     },
     {
@@ -3496,7 +3496,7 @@
       "source": "cmd/lava/main.odin",
       "find": "\t\troot, ok = html.parse_fragment(&p, fragment, data)",
       "replace": "\t\troot, ok = html.parse_fragment(&p, \"body\", data)",
-      "gate": "make:test-dom",
+      "gate": "dom:frag-cell.frag-tr",
       "expect_detail": "FAIL frag-cell.frag-tr"
     },
     {
@@ -3580,7 +3580,7 @@
       "source": "pkg/html/serialize.odin",
       "find": "ESCAPE_ATTR := #partial [256]Escape {\n\t'&'  = .Amp,\n\t'<'  = .Lt,\n",
       "replace": "ESCAPE_ATTR := #partial [256]Escape {\n\t'&'  = .Amp,\n",
-      "gate": "make:test-dom",
+      "gate": "dom:attr-escaping",
       "expect_detail": "FAIL attr-escaping.serialize"
     },
     {
@@ -3589,7 +3589,7 @@
       "source": "pkg/html/serialize.odin",
       "find": "ESCAPE_TEXT := #partial [256]Escape {\n\t'&'  = .Amp,\n\t'<'  = .Lt,\n\t'>'  = .Gt,\n\t0xC2 = .Nbsp_Lead,\n",
       "replace": "ESCAPE_TEXT := #partial [256]Escape {\n\t'&'  = .Amp,\n\t'<'  = .Lt,\n\t'>'  = .Gt,\n",
-      "gate": "make:test-dom",
+      "gate": "dom:attr-text-escaping",
       "expect_detail": "FAIL attr-text-escaping.serialize"
     },
     {
@@ -3598,7 +3598,7 @@
       "source": "pkg/html/serialize.odin",
       "find": "\tcase TAG_STYLE, TAG_SCRIPT, TAG_XMP, TAG_IFRAME, TAG_NOEMBED, TAG_NOFRAMES, TAG_PLAINTEXT:\n\t\treturn true",
       "replace": "\tcase TAG_STYLE, TAG_SCRIPT, TAG_XMP, TAG_IFRAME, TAG_NOEMBED, TAG_NOFRAMES, TAG_PLAINTEXT:\n\t\treturn false",
-      "gate": "make:test-dom",
+      "gate": "dom:rawtext-script",
       "expect_detail": "FAIL rawtext-script.serialize"
     },
     {
@@ -3607,7 +3607,7 @@
       "source": "pkg/html/serialize.odin",
       "find": "\tcase TAG_AREA, TAG_BASE, TAG_BASEFONT, TAG_BGSOUND, TAG_BR, TAG_COL, TAG_EMBED, TAG_FRAME, TAG_HR, TAG_IMG, TAG_INPUT, TAG_KEYGEN, TAG_LINK, TAG_META, TAG_PARAM, TAG_SOURCE, TAG_TRACK, TAG_WBR:\n\t\treturn true",
       "replace": "\tcase TAG_AREA, TAG_BASE, TAG_BASEFONT, TAG_BGSOUND, TAG_BR, TAG_COL, TAG_EMBED, TAG_FRAME, TAG_HR, TAG_IMG, TAG_INPUT, TAG_KEYGEN, TAG_LINK, TAG_META, TAG_PARAM, TAG_SOURCE, TAG_TRACK, TAG_WBR:\n\t\treturn false",
-      "gate": "make:test-dom",
+      "gate": "dom:void-elements",
       "expect_detail": "FAIL void-elements.serialize"
     },
     {
@@ -3634,7 +3634,7 @@
       "source": "pkg/html/shim/larva_html.c",
       "find": "\treturn lxb_dom_interface_node(ctx);\n}",
       "replace": "\treturn root;\n}",
-      "gate": "make:test-dom",
+      "gate": "dom:html5lib-tests4-004.frag-style",
       "expect_detail": "html5lib-tests4-004.frag-style.serialize"
     },
     {
@@ -3643,7 +3643,7 @@
       "source": "pkg/html/parser.odin",
       "find": "\tif strings.contains_rune(context_name, ' ') {",
       "replace": "\tif false {",
-      "gate": "make:test-dom",
+      "gate": "dom:html5lib-foreign-fragment-001.frag-svg-path",
       "expect_detail": "frag-svg-"
     },
     {
@@ -3712,7 +3712,7 @@
       "source": "pkg/runtime/js/internal/domexception.js",
       "find": "    members: P.ArrayPrototypeConcat(['code', 'name', 'message'], CONSTANT_NAMES, [\n      'constructor',\n",
       "replace": "    members: P.ArrayPrototypeConcat(['code', 'name', 'message'], CONSTANT_NAMES, [\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-domexception",
       "expect_detail": "FAIL shape-domexception"
     },
     {
@@ -3721,7 +3721,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "  ObjectDefineProperty(FunctionProto, 'toString', { __proto__: null, value: maskedToString });\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:shape-url",
       "expect_detail": "FAIL shape-url"
     },
     {
@@ -3730,7 +3730,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "    } else if (length === 1) {\n      fn = {\n        op(_a) {\n",
       "replace": "    } else if (length === 1) {\n      fn = {\n        op: function (_a) {\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-operations",
       "expect_detail": "FAIL shape-operations"
     },
     {
@@ -3739,7 +3739,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "    if (length === 0) {\n      fn = {\n        op() {\n",
       "replace": "    if (length === 0) {\n      fn = {\n        op: function () {\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-url",
       "expect_detail": "FAIL shape-url"
     },
     {
@@ -3748,7 +3748,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "      natural = 0;\n      fn = {\n        op() {\n",
       "replace": "      natural = 0;\n      fn = {\n        op: function () {\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-url",
       "expect_detail": "FAIL shape-url"
     },
     {
@@ -3757,7 +3757,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "    var fn = {\n      attr() {\n",
       "replace": "    var fn = {\n      attr: function () {\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-url",
       "expect_detail": "FAIL shape-url"
     },
     {
@@ -3766,7 +3766,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "      attr(value) {\n",
       "replace": "      attr: function (value) {\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-url",
       "expect_detail": "FAIL shape-url"
     },
     {
@@ -3775,7 +3775,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "      if (!keep && ObjectHasOwn(target, key)) delete target[key];\n",
       "replace": "      if (false) delete target[key];\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-domexception",
       "expect_detail": "FAIL shape-domexception"
     },
     {
@@ -3784,7 +3784,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "        stringRun = j < count;\n",
       "replace": "        stringRun = true;\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-domexception",
       "expect_detail": "FAIL shape-domexception"
     },
     {
@@ -3793,7 +3793,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "      entryLength = +StringPrototypeSlice(entry, at + 1, entry.length);\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:shape-url",
       "expect_detail": "FAIL shape-url"
     },
     {
@@ -3802,7 +3802,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "        desc.value = ctor;\n        desc.writable = true;\n        desc.enumerable = false;\n",
       "replace": "        desc.value = ctor;\n        desc.writable = true;\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-domexception",
       "expect_detail": "FAIL shape-domexception"
     },
     {
@@ -3811,7 +3811,7 @@
       "source": "pkg/runtime/js/internal/url.js",
       "find": "    if (record === FAILURE) return null;\n    var url = ObjectCreate(URL.prototype);\n",
       "replace": "    return null;\n",
-      "gate": "make:test-web",
+      "gate": "web:location-basic",
       "expect_detail": "FAIL location-basic"
     },
     {
@@ -3820,7 +3820,7 @@
       "source": "pkg/runtime/js/internal/web_errors.js",
       "find": "    if (desc.writable) e.stack = scrubStack(stack);\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:shape-stacks",
       "expect_detail": "FAIL shape-stacks"
     },
     {
@@ -3829,7 +3829,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "  var NEW_TEXT =\n    \"Please use the 'new' operator, this DOM object constructor cannot be called as a function.\";\n",
       "replace": "  var NEW_TEXT = 'Class constructor cannot be invoked without new';\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-url",
       "expect_detail": "FAIL shape-url"
     },
     {
@@ -3838,7 +3838,7 @@
       "source": "pkg/runtime/js/internal/primordials.js",
       "find": "      delete FunctionProto[FUNCTION_PROTOTYPE_ORDER[i]];\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:shape-tostring",
       "expect_detail": "FAIL shape-tostring"
     },
     {
@@ -3847,7 +3847,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "        if (name === PROXY_NAME || isBoundName(this, name)) name = '';\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:shape-tostring",
       "expect_detail": "FAIL shape-tostring"
     },
     {
@@ -3856,7 +3856,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "      if (typeof this !== 'function') {\n",
       "replace": "      if (false) {\n",
-      "gate": "make:test-web",
+      "gate": "web:shape-tostring",
       "expect_detail": "FAIL shape-tostring"
     },
     {
@@ -3874,7 +3874,7 @@
       "source": "pkg/runtime/js/internal/encoding.js",
       "find": "    if (TypedArrayPrototypeGetSymbolToStringTag(dest) === 'Uint8Array') {\n      return TypedArrayPrototypeGetLength(dest);",
       "replace": "    if (ArrayBufferIsView(dest)) {\n      return TypedArrayPrototypeGetLength(dest);",
-      "gate": "make:test-web",
+      "gate": "web:encoding-webidl",
       "expect_detail": "FAIL encoding-webidl"
     },
     {
@@ -3883,7 +3883,7 @@
       "source": "pkg/runtime/js/internal/encoding.js",
       "find": "context('TextDecoder') + \"The encoding label provided ('\" + text + \"') is invalid.\",",
       "replace": "\"The \\\"\" + text + \"\\\" encoding is not supported\",",
-      "gate": "make:test-web",
+      "gate": "web:encoding-errors",
       "expect_detail": "FAIL encoding-errors"
     },
     {
@@ -3892,7 +3892,7 @@
       "source": "pkg/runtime/js/internal/encoding.js",
       "find": "        if (fast !== '') return this.#stripBOM(fast);",
       "replace": "        return this.#stripBOM(fast);",
-      "gate": "make:test-web",
+      "gate": "web:encoding-webidl",
       "expect_detail": "FAIL encoding-webidl"
     },
     {
@@ -3901,7 +3901,7 @@
       "source": "pkg/runtime/js/internal/blob.js",
       "find": "    get size() {\n      if (!isBlob(this)) throw invalidThis();",
       "replace": "    get size() {",
-      "gate": "make:test-web",
+      "gate": "web:blob-errors",
       "expect_detail": "FAIL blob-errors"
     },
     {
@@ -3910,7 +3910,7 @@
       "source": "pkg/runtime/js/internal/xhr.js",
       "find": "      if (isForbiddenHeader(key, value)) return;\n",
       "replace": "      isForbiddenHeader(key, value);\n",
-      "gate": "make:test-web",
+      "gate": "web:xhr-basic",
       "expect_detail": "FAIL xhr-basic"
     },
     {
@@ -3919,7 +3919,7 @@
       "source": "pkg/runtime/js/internal/xhr.js",
       "find": "        if (name === 'set-cookie' || name === 'set-cookie2') continue;\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:xhr-basic",
       "expect_detail": "FAIL xhr-basic"
     },
     {
@@ -3928,7 +3928,7 @@
       "source": "pkg/runtime/js/internal/xhr.js",
       "find": "    if (!x.uploadComplete && (x.uploadBody || type !== 'error')) {",
       "replace": "    if (!x.uploadComplete) {",
-      "gate": "make:test-web",
+      "gate": "web:xhr-events",
       "expect_detail": "FAIL xhr-events"
     },
     {
@@ -3937,7 +3937,7 @@
       "source": "pkg/runtime/js/internal/xhr.js",
       "find": "      if (x.state !== OPENED) {\n        x.state = OPENED;",
       "replace": "      if (true) {\n        x.state = OPENED;",
-      "gate": "make:test-web",
+      "gate": "web:xhr-basic",
       "expect_detail": "FAIL xhr-basic"
     },
     {
@@ -3946,7 +3946,7 @@
       "source": "pkg/runtime/js/internal/blob.js",
       "find": "      var list = convertParts(parts, 'Blob');\n      var bag = convertBag(options, 'Blob');",
       "replace": "      var bag = convertBag(options, 'Blob');\n      var list = convertParts(parts, 'Blob');",
-      "gate": "make:test-web",
+      "gate": "web:blob-errors",
       "expect_detail": "FAIL blob-errors"
     },
     {
@@ -3955,7 +3955,7 @@
       "source": "pkg/runtime/js/internal/file.js",
       "find": "      var list = convertParts(parts, 'File');\n      var fileName = toStringArg(name, 'File', undefined, '');",
       "replace": "      var fileName = toStringArg(name, 'File', undefined, '');\n      var list = convertParts(parts, 'File');",
-      "gate": "make:test-web",
+      "gate": "web:blob-errors",
       "expect_detail": "FAIL blob-errors"
     },
     {
@@ -3964,7 +3964,7 @@
       "source": "pkg/runtime/js/internal/blob.js",
       "find": "      if (StringPrototypeCharCodeAt(text, 0) === 0xfeff) text = StringPrototypeSlice(text, 1);\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:blob-errors",
       "expect_detail": "FAIL blob-errors"
     },
     {
@@ -3973,7 +3973,7 @@
       "source": "pkg/runtime/js/internal/blob.js",
       "find": "    if (n >= -TWO_63 && n < TWO_63) return n + 0;\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:blob-errors",
       "expect_detail": "FAIL blob-errors"
     },
     {
@@ -3982,7 +3982,7 @@
       "source": "pkg/runtime/js/internal/fetch.js",
       "find": "    if (req.url.slice(0, 5) === 'blob:') return fetchObjectURL(req); // primordials-ok: method — req.url is the parser's href, a primitive string\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:blob-object-url",
       "expect_detail": "FAIL blob-object-url"
     },
     {
@@ -3991,7 +3991,7 @@
       "source": "pkg/runtime/js/internal/structured_clone.js",
       "find": "    for (var j = 0; j < transfer.length; j++)\n      ReflectApply(ArrayBufferPrototypeTransfer, transfer[j], []);\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:clone-transfer",
       "expect_detail": "FAIL clone-transfer"
     },
     {
@@ -4000,7 +4000,7 @@
       "source": "pkg/runtime/js/internal/structured_clone.js",
       "find": "    var blobClone = cloneBlobOrFile(value);",
       "replace": "    var blobClone = undefined;",
-      "gate": "make:test-web",
+      "gate": "web:clone-transfer",
       "expect_detail": "FAIL clone-transfer"
     },
     {
@@ -4009,7 +4009,7 @@
       "source": "pkg/runtime/js/internal/structured_clone.js",
       "find": "    if (tag === '[object BigInt]') {",
       "replace": "    if (false) {",
-      "gate": "make:test-web",
+      "gate": "web:clone-structured",
       "expect_detail": "FAIL clone-structured"
     },
     {
@@ -4054,7 +4054,7 @@
       "source": "pkg/runtime/js/internal/base64.js",
       "find": "      context('Window', op) +\n      (op === 'btoa'",
       "replace": "      (op === 'btoa'",
-      "gate": "make:test-web",
+      "gate": "web:base64-errors",
       "expect_detail": "FAIL base64-errors"
     },
     {
@@ -4063,7 +4063,7 @@
       "source": "pkg/runtime/js/internal/url.js",
       "find": "    return typeError('URL', undefined, badBase ? 'Invalid base URL' : 'Invalid URL');",
       "replace": "    return new TypeErrorG('Invalid URL');",
-      "gate": "make:test-web",
+      "gate": "web:url-errors",
       "expect_detail": "FAIL url-errors"
     },
     {
@@ -4072,7 +4072,7 @@
       "source": "pkg/runtime/js/internal/url.js",
       "find": "    if (list === undefined) throw invalidThis();",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:url-webidl",
       "expect_detail": "FAIL url-webidl"
     },
     {
@@ -4081,7 +4081,7 @@
       "source": "pkg/runtime/js/internal/crypto/random.js",
       "find": "    if (this !== cryptoObject) {",
       "replace": "    if (false) {",
-      "gate": "make:test-web",
+      "gate": "web:crypto-random-errors",
       "expect_detail": "FAIL crypto-random-errors"
     },
     {
@@ -4090,7 +4090,7 @@
       "source": "pkg/runtime/js/internal/encoding.js",
       "find": "      if (!TextDecoder.#is(this)) throw invalidThis();\n      var hasOptions = options !== undefined && options !== null;",
       "replace": "      var hasOptions = options !== undefined && options !== null;",
-      "gate": "make:test-web",
+      "gate": "web:encoding-webidl",
       "expect_detail": "FAIL encoding-webidl"
     },
     {
@@ -4099,7 +4099,7 @@
       "source": "pkg/runtime/js/internal/encoding.js",
       "find": "      else text = toDOMString(input, 'TextEncoder', 'encode');",
       "replace": "      else text = String(input);",
-      "gate": "make:test-web",
+      "gate": "web:encoding-webidl",
       "expect_detail": "FAIL encoding-webidl"
     },
     {
@@ -4108,7 +4108,7 @@
       "source": "pkg/runtime/js/internal/encoding.js",
       "find": "      if (arguments.length < 2) {\n        throw typeError('TextEncoder', 'encodeInto'",
       "replace": "      if (false) {\n        throw typeError('TextEncoder', 'encodeInto'",
-      "gate": "make:test-web",
+      "gate": "web:encoding-webidl",
       "expect_detail": "FAIL encoding-webidl"
     },
     {
@@ -4117,7 +4117,7 @@
       "source": "pkg/runtime/js/internal/encoding.js",
       "find": "      bytes = toBytes(input);\n      len = bytesLength;\n      if (hasOptions && (bad = badOptions(options, 'decode')) !== null) throw bad;",
       "replace": "      if (hasOptions && (bad = badOptions(options, 'decode')) !== null) throw bad;\n      bytes = toBytes(input);\n      len = bytesLength;",
-      "gate": "make:test-web",
+      "gate": "web:encoding-errors",
       "expect_detail": "FAIL encoding-errors"
     },
     {
@@ -4126,7 +4126,7 @@
       "source": "pkg/runtime/js/internal/encoding.js",
       "find": "    return typeError('TextDecoder', 'decode', 'The encoded data was not valid.');",
       "replace": "    return new TypeError('The encoded data was not valid for encoding utf-8');",
-      "gate": "make:test-web",
+      "gate": "web:encoding-errors",
       "expect_detail": "FAIL encoding-errors"
     },
     {
@@ -4135,7 +4135,7 @@
       "source": "pkg/runtime/js/internal/blob.js",
       "find": "    if (!isBlob(obj)) {\n      throw typeError('URL', 'createObjectURL', 'Overload resolution failed.');",
       "replace": "    if (obj === null || typeof obj !== 'object') {\n      throw typeError('URL', 'createObjectURL', 'Overload resolution failed.');",
-      "gate": "make:test-web",
+      "gate": "web:blob-errors",
       "expect_detail": "FAIL blob-errors"
     },
     {
@@ -4144,7 +4144,7 @@
       "source": "pkg/runtime/js/internal/blob.js",
       "find": "    var id = 'blob:' + pageOrigin() + '/' + require.pristineRandomUUID();",
       "replace": "    var id = 'blob:nodedata:' + require.pristineRandomUUID();",
-      "gate": "make:test-web",
+      "gate": "web:blob-object-url",
       "expect_detail": "FAIL blob-object-url"
     },
     {
@@ -4153,7 +4153,7 @@
       "source": "pkg/runtime/js/internal/structured_clone.js",
       "find": "    return pageError(new DOMException(cloneContext + detail, 'DataCloneError'));",
       "replace": "    return pageError(new DOMException(detail, 'DataCloneError'));",
-      "gate": "make:test-web",
+      "gate": "web:clone-transfer",
       "expect_detail": "FAIL clone-transfer"
     },
     {
@@ -4189,7 +4189,7 @@
       "source": "pkg/runtime/js/internal/location.js",
       "find": "    if (replace || href === now || loading()) replaceEntry(url, null);\n",
       "replace": "    if (replace || href === now) replaceEntry(url, null);\n",
-      "gate": "make:test-web",
+      "gate": "web:history-state",
       "expect_detail": "FAIL history-state"
     },
     {
@@ -4198,7 +4198,7 @@
       "source": "pkg/runtime/js/internal/location.js",
       "find": "        copy = parse('#' + text, current);\n",
       "replace": "        copy = new URLP(read(urlHref, current));\n        ReflectApply(URL_SETTERS.hash, copy, [text]);\n",
-      "gate": "make:test-web",
+      "gate": "web:history-state",
       "expect_detail": "FAIL history-state"
     },
     {
@@ -4207,7 +4207,7 @@
       "source": "pkg/runtime/js/internal/location.js",
       "find": "    setTimeoutP(function () {\n",
       "replace": "    (function (f) {\n      f();\n    })(function () {\n",
-      "gate": "make:test-web",
+      "gate": "web:history-state",
       "expect_detail": "FAIL history-state"
     },
     {
@@ -4216,7 +4216,7 @@
       "source": "pkg/runtime/js/internal/location.js",
       "find": "      if (url === null || !canRewrite(current, url)) {\n",
       "replace": "      if (url === null) {\n",
-      "gate": "make:test-web",
+      "gate": "web:location-errors",
       "expect_detail": "FAIL location-errors"
     },
     {
@@ -4225,7 +4225,7 @@
       "source": "pkg/runtime/js/internal/location.js",
       "find": "        set: m[2] === null ? undefined : wrapSetter(m[0], m[2]),\n        enumerable: true,\n        configurable: false,\n",
       "replace": "        set: m[2] === null ? undefined : wrapSetter(m[0], m[2]),\n        enumerable: true,\n        configurable: true,\n",
-      "gate": "make:test-web",
+      "gate": "web:location-basic",
       "expect_detail": "FAIL location-basic"
     },
     {
@@ -4243,7 +4243,7 @@
       "source": "pkg/runtime/js/internal/navigator.js",
       "find": "    ? StringPrototypeSlice(USER_AGENT, MOZILLA.length, USER_AGENT.length)\n",
       "replace": "    ? USER_AGENT\n",
-      "gate": "make:test-web",
+      "gate": "web:navigator-profile",
       "expect_detail": "FAIL navigator-profile"
     },
     {
@@ -4275,7 +4275,7 @@
       "source": "pkg/runtime/js/internal/storage.js",
       "find": "if (receiver === proxy && typeof p === 'string' && !ReflectHas(t, p)) {",
       "replace": "if (typeof p === 'string' && !ReflectHas(t, p)) {",
-      "gate": "make:test-web",
+      "gate": "web:storage-named",
       "expect_detail": "FAIL storage-named"
     },
     {
@@ -4284,7 +4284,7 @@
       "source": "pkg/runtime/js/internal/storage.js",
       "find": "if (next > QUOTA) {",
       "replace": "if (false) {",
-      "gate": "make:test-web",
+      "gate": "web:storage-errors",
       "expect_detail": "FAIL storage-errors"
     },
     {
@@ -4293,7 +4293,7 @@
       "source": "pkg/runtime/js/internal/xpath.js",
       "find": "if (ns === NS_HTML) return nLocalName(el) === s.lower;",
       "replace": "if (ns === NS_HTML) return nLocalName(el) === s.local;",
-      "gate": "make:test-dom",
+      "gate": "dom:xpath-result.page",
       "expect_detail": "xpath-result.page"
     },
     {
@@ -4302,7 +4302,7 @@
       "source": "pkg/runtime/js/internal/event_target.js",
       "find": "if (state.type !== 'load' && hostIsDocument(top)) {",
       "replace": "if (false) {",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-window-events.page",
       "expect_detail": "dom-window-events.page"
     },
     {
@@ -4311,7 +4311,7 @@
       "source": "pkg/runtime/js/internal/event_target.js",
       "find": "        if (entry.removed) continue;\n        if (entry.once) removeEntry(listeners, state.type, entry);\n        invoke(entry, target, event, state);\n        yield;\n",
       "replace": "        if (entry.removed) continue;\n        if (entry.once) removeEntry(listeners, state.type, entry);\n        invoke(entry, target, event, state);\n",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-load.page",
       "expect_detail": "dom-load.page"
     },
     {
@@ -4320,7 +4320,7 @@
       "source": "pkg/runtime/js/internal/dom.js",
       "find": "      if (lists.childNodes === null) lists.childNodes = liveList(NodeList, nChildNodes, this, null);\n",
       "replace": "      lists.childNodes = liveList(NodeList, nChildNodes, this, null);\n",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-live-collections.page",
       "expect_detail": "dom-live-collections.page"
     },
     {
@@ -4329,7 +4329,7 @@
       "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
       "find": "var transferred = transferBuffer(buffer);",
       "replace": "var transferred = buffer;",
-      "gate": "make:test-web",
+      "gate": "web:streams-bytes",
       "expect_detail": "FAIL streams-bytes"
     },
     {
@@ -4338,7 +4338,7 @@
       "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
       "find": "var maxAlignedBytes = maxBytesFilled - (maxBytesFilled % desc.elementSize);",
       "replace": "var maxAlignedBytes = maxBytesFilled;",
-      "gate": "make:test-web",
+      "gate": "web:streams-bytes",
       "expect_detail": "FAIL streams-bytes"
     },
     {
@@ -4347,7 +4347,7 @@
       "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
       "find": "minimumFill: min * type.size,",
       "replace": "minimumFill: type.size,",
-      "gate": "make:test-web",
+      "gate": "web:streams-bytes",
       "expect_detail": "FAIL streams-bytes"
     },
     {
@@ -4356,7 +4356,7 @@
       "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
       "find": "return cloneAsUint8Array(chunk);",
       "replace": "return chunk;",
-      "gate": "make:test-web",
+      "gate": "web:streams-bytes",
       "expect_detail": "FAIL streams-bytes"
     },
     {
@@ -4365,7 +4365,7 @@
       "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
       "find": "if (first.bytesFilled % first.elementSize !== 0) {",
       "replace": "if (false) {",
-      "gate": "make:test-web",
+      "gate": "web:streams-byob-errors",
       "expect_detail": "FAIL streams-byob-errors"
     },
     {
@@ -4374,7 +4374,7 @@
       "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
       "find": "copyOut(chunk, TypedArrayPrototypeGetLength(chunk));",
       "replace": "chunk = parts[index++]; remaining -= TypedArrayPrototypeGetLength(chunk);",
-      "gate": "make:test-web",
+      "gate": "web:streams-body-bytes",
       "expect_detail": "FAIL streams-body-bytes"
     },
     {
@@ -4383,7 +4383,7 @@
       "source": "pkg/runtime/js/internal/fetch/body.js",
       "find": "if (state.bodyStream && state.bodyStream._reader !== undefined) {",
       "replace": "if (false) {",
-      "gate": "make:test-web",
+      "gate": "web:fetch-body-consume",
       "expect_detail": "FAIL fetch-body-consume"
     },
     {
@@ -4392,7 +4392,7 @@
       "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
       "find": "// when it is not paused).\n        hooks.pull();",
       "replace": "// when it is not paused).",
-      "gate": "make:test-web",
+      "gate": "web:fetch-body-consume",
       "expect_detail": "FAIL fetch-body-consume"
     },
     {
@@ -4401,7 +4401,7 @@
       "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
       "find": "        settle(e, true);",
       "replace": "        settle(undefined, false);",
-      "gate": "make:test-web",
+      "gate": "web:fetch-body-consume",
       "expect_detail": "FAIL fetch-body-consume"
     },
     {
@@ -4410,7 +4410,7 @@
       "source": "pkg/runtime/js/internal/fetch/body.js",
       "find": "var text = typeof body === 'string' ? body : StringP(body);",
       "replace": "var text = typeof body === 'string' ? body : StringP(body); if (text === '') return null;",
-      "gate": "make:test-web",
+      "gate": "web:fetch-body-empty",
       "expect_detail": "FAIL fetch-body-empty"
     },
     {
@@ -4419,7 +4419,7 @@
       "source": "pkg/runtime/js/internal/mutation_observer.js",
       "find": "    ReflectApply(PromiseThen, resolved, [notify]);",
       "replace": "    notify();",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-mutation-observer.page",
       "expect_detail": "FAIL dom-mutation-observer.page"
     },
     {
@@ -4428,7 +4428,7 @@
       "source": "pkg/runtime/js/internal/mutation_observer.js",
       "find": "      while (j >= 0 && list[j].id > s.id) {",
       "replace": "      while (false) {",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-mutation-observer.page",
       "expect_detail": "FAIL dom-mutation-observer.page"
     },
     {
@@ -4437,7 +4437,7 @@
       "source": "pkg/runtime/js/internal/mutation_observer.js",
       "find": "      addTransients(parent, node);\n      queueTree(parent, [], [node], prev, next);\n      return result;",
       "replace": "      queueTree(parent, [], [node], prev, next);\n      return result;",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-mutation-observer.page",
       "expect_detail": "FAIL dom-mutation-observer.page"
     },
     {
@@ -4446,7 +4446,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif !dom_parser_checkpoint(cast(jsc.JSContextRef)page.ctx, page) {",
       "replace": "\tif false {",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-mutation-observer-parser.page",
       "expect_detail": "FAIL dom-mutation-observer-parser.page"
     },
     {
@@ -4455,7 +4455,7 @@
       "source": "pkg/html/shim/larva_html.c",
       "find": "\tif (!h->parsing || !h->observe || node->owner_document != h->doc) {",
       "replace": "\tif (!h->observe || node->owner_document != h->doc) {",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-mutation-observer-parser.page",
       "expect_detail": "FAIL dom-mutation-observer-parser.page"
     },
     {
@@ -4482,7 +4482,7 @@
       "source": "pkg/runtime/page_html.odin",
       "find": "\t\tif !scripts_run_deferred(page) {\n\t\t\treturn page_dom_live(page)\n\t\t}\n",
       "replace": "",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-script-defer.page",
       "expect_detail": "FAIL dom-script-defer.page"
     },
     {
@@ -4500,7 +4500,7 @@
       "source": "pkg/runtime/page_script.odin",
       "find": "\t\tscript, status := html.pump_written(&dom.parser)\n",
       "replace": "\t\tscript, status := html.Node(nil), html.Pump_Status.Need_Input\n",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-script-write.page",
       "expect_detail": "FAIL dom-script-write.page"
     },
     {
@@ -4509,7 +4509,7 @@
       "source": "pkg/runtime/page_script.odin",
       "find": "\ts.current = job.node\n",
       "replace": "",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-script-external.page",
       "expect_detail": "FAIL dom-script-external.page"
     },
     {
@@ -4518,7 +4518,7 @@
       "source": "pkg/runtime/page_script.odin",
       "find": "\tfor n in found {\n\t\tscripts_prepare_inserted(dom, n)\n\t}\n",
       "replace": "",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-script-dynamic.page",
       "expect_detail": "FAIL dom-script-dynamic.page"
     },
     {
@@ -4545,7 +4545,7 @@
       "source": "pkg/runtime/js/internal/navigator_apis.js",
       "find": "if (rec === undefined || rec.iface !== iface) {\n        return PromiseReject(typeError(iface, op, 'Illegal invocation'));",
       "replace": "if (rec === undefined || rec.iface !== iface) {\n        throw illegalInvocation();",
-      "gate": "make:test-web",
+      "gate": "web:navigator-apis",
       "expect_detail": "FAIL navigator-apis"
     },
     {
@@ -4674,7 +4674,7 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\treturn cookie_path[len(cookie_path) - 1] == '/' || request_path[len(cookie_path)] == '/'\n",
       "replace": "\treturn true\n",
-      "gate": "make:test-web",
+      "gate": "web:cookie-fetch",
       "expect_detail": "FAIL cookie-fetch"
     },
     {
@@ -4701,7 +4701,7 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\tif c.http_only && access == .Script {\n\t\treturn .Http_Only\n\t}\n",
       "replace": "",
-      "gate": "make:test-dom",
+      "gate": "dom:cookie-document-attributes.page",
       "expect_detail": "FAIL cookie-document-attributes.page"
     },
     {
@@ -4710,7 +4710,7 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\t\tif jar.cookies[old].value == c.value {\n",
       "replace": "\t\tif true {\n",
-      "gate": "make:test-dom",
+      "gate": "dom:cookie-document-basic.page",
       "expect_detail": "FAIL cookie-document-basic.page"
     },
     {
@@ -4719,7 +4719,7 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "DOMAIN_PURGE_TO :: 150\n",
       "replace": "DOMAIN_PURGE_TO :: 140\n",
-      "gate": "make:test-dom",
+      "gate": "dom:cookie-document-limits.page",
       "expect_detail": "FAIL cookie-document-limits.page"
     },
     {
@@ -4728,7 +4728,7 @@
       "source": "pkg/runtime/js/internal/cookie.js",
       "find": "    if (credentials === 'include') return true;\n",
       "replace": "    return true;\n",
-      "gate": "make:test-web",
+      "gate": "web:cookie-fetch",
       "expect_detail": "FAIL cookie-fetch"
     },
     {
@@ -4863,7 +4863,7 @@
       "source": "pkg/runtime/js/internal/location.js",
       "find": "    if (fragmentOf(oldHref) === fragmentOf(newHref)) return;\n",
       "replace": "    return;\n",
-      "gate": "make:test-web",
+      "gate": "web:history-events",
       "expect_detail": "FAIL history-events"
     },
     {
@@ -4872,7 +4872,7 @@
       "source": "pkg/runtime/js/internal/location.js",
       "find": "    firePopState(null);\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:history-events",
       "expect_detail": "FAIL history-events"
     },
     {
@@ -4881,7 +4881,7 @@
       "source": "pkg/runtime/js/internal/location.js",
       "find": "      firePopState(entries[target].state);\n",
       "replace": "      firePopState(null);\n",
-      "gate": "make:test-web",
+      "gate": "web:history-events",
       "expect_detail": "FAIL history-events"
     },
     {
@@ -4890,7 +4890,7 @@
       "source": "pkg/runtime/js/internal/event_target.js",
       "find": "    ObjectSetPrototypeOf(ObjectGetPrototypeOf(global), PublicEventTarget.prototype);\n",
       "replace": "",
-      "gate": "make:test-web",
+      "gate": "web:history-events",
       "expect_detail": "FAIL history-events"
     },
     {
@@ -4899,7 +4899,7 @@
       "source": "pkg/runtime/js/internal/event_handlers.js",
       "find": "      if (typeof handler !== 'function') return;\n",
       "replace": "      if (handler === null) return;\n",
-      "gate": "make:test-web",
+      "gate": "web:history-events",
       "expect_detail": "FAIL history-events"
     },
     {
@@ -4917,7 +4917,7 @@
       "source": "pkg/runtime/js/internal/dom_reflect.js",
       "find": "    if (ok[nInterface(o)] !== true) throw illegalInvocation();",
       "replace": "",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-reflect-shape.page",
       "expect_detail": "FAIL dom-reflect-shape.page"
     },
     {
@@ -4926,7 +4926,7 @@
       "source": "pkg/runtime/js/internal/dom_reflect.js",
       "find": "    WeakMapPrototypeSet(forceAsync, el, true);",
       "replace": "",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-reflect-elements.page",
       "expect_detail": "FAIL dom-reflect-elements.page"
     },
     {
@@ -4935,7 +4935,7 @@
       "source": "pkg/runtime/js/internal/dom_reflect.js",
       "find": "          var state = o.keywords[asciiLower(v)];",
       "replace": "          var state = o.keywords[v];",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-reflect-elements.page",
       "expect_detail": "FAIL dom-reflect-elements.page"
     },
     {
@@ -4944,7 +4944,7 @@
       "source": "pkg/runtime/js/internal/dom_reflect.js",
       "find": "    if (!always && set.length === 0 && nGetAttribute(rec.node, rec.arg) === null) return;",
       "replace": "",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-reflect-tokenlist.page",
       "expect_detail": "FAIL dom-reflect-tokenlist.page"
     },
     {
@@ -4953,7 +4953,7 @@
       "source": "pkg/runtime/js/internal/dom_reflect.js",
       "find": "      if (url !== null) return ReflectApply(urlHref, url, EMPTY);",
       "replace": "",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-reflect-elements.page",
       "expect_detail": "FAIL dom-reflect-elements.page"
     },
     {
@@ -5124,7 +5124,7 @@
       "source": "pkg/runtime/js/internal/event_handlers.js",
       "find": "    for (var i = 0; i < scopes.length; i++) head += 'with (arguments[' + i + ']) ';\n",
       "replace": "",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-event-handlers.page",
       "expect_detail": "FAIL dom-event-handlers.page.tree"
     },
     {
@@ -5133,7 +5133,7 @@
       "source": "pkg/runtime/js/internal/event_handlers.js",
       "find": "    if (rec.entry === null) rec.entry = attachListener(rec.target, rec.type, processorOf(rec));",
       "replace": "    deactivate(rec);\n    rec.entry = attachListener(rec.target, rec.type, processorOf(rec));",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-event-handlers.page",
       "expect_detail": "FAIL dom-event-handlers.page.tree"
     },
     {
@@ -5142,7 +5142,7 @@
       "source": "pkg/runtime/js/internal/error_event.js",
       "find": "    if (reporting) return false;\n",
       "replace": "    if (reporting || true) return false;\n",
-      "gate": "make:test-dom",
+      "gate": "dom:dom-error-events.page",
       "expect_detail": "FAIL dom-error-events.page.tree"
     },
     {
