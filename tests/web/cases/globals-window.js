@@ -1,6 +1,10 @@
 // The Window profile's global surface: no Node name is reachable from a page, and
-// the Web APIs this suite covers are. Pins `lava run --surface=web` (the flag the
-// runner uses) against what a Chrome page sees.
+// the Web APIs this suite covers are, against what a Chrome page sees. Each name is
+// read twice: as a property of the global object, and as a free name (an indirect
+// eval resolves it through the global scope, as a bare `typeof name` would). A name
+// one way reaches and the other does not — a global lexical binding, a property the
+// scope lookup misses — is a divergence on its own.
+const both = (name) => typeof globalThis[name] + ' ' + (0, eval)('typeof ' + name);
 const names = [
   'process',
   'require',
@@ -16,9 +20,7 @@ const names = [
   '__lavaDrainNextTicks',
   '__lava_tl_drain',
 ];
-for (const name of names) print(name + ' ' + typeof globalThis[name]);
-print('typeof require ' + typeof require);
-print('typeof process ' + typeof process);
+for (const name of names) print(name + ' ' + both(name));
 
 const web = [
   'fetch',
@@ -45,7 +47,7 @@ const web = [
   'clearTimeout',
   'clearInterval',
 ];
-for (const name of web) print(name + ' ' + typeof globalThis[name]);
+for (const name of web) print(name + ' ' + both(name));
 print('crypto ' + typeof crypto + ' ' + typeof crypto.getRandomValues);
 print('performance ' + typeof performance + ' ' + typeof performance.now);
 print('console ' + typeof console + ' ' + typeof console.log);

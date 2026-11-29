@@ -1400,6 +1400,15 @@
       "expect_detail": "want push-hijack=0 a=1&b=2&c=3 http://a/b?c got push-hijack="
     },
     {
+      "name": "globals-window dies when a bootstrap script leaves a global lexical binding a page can reach by name",
+      "why": "A top-level let/const in a script the runtime evaluates in the page's global scope is reachable as a bare name but is no property of window, so typeof globalThis.x alone reads it as absent; only the free-name probe sees it.",
+      "source": "pkg/runtime/js/bootstrap/console.js",
+      "find": "(function (out, err) {\n  'use strict';",
+      "replace": "let setImmediate = function () {};\n(function (out, err) {\n  'use strict';",
+      "gate": "web:globals-window",
+      "expect_detail": "FAIL globals-window"
+    },
+    {
       "name": "base64-errors dies when the InvalidCharacterError code stops being the number 5",
       "why": "DOMException's code getter answers from its names table; a string there reads '5' as 5 does, so base64-errors prints the code's type beside it.",
       "source": "pkg/runtime/js/internal/domexception.js",
