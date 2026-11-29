@@ -62,17 +62,8 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           install-native: ${{ needs.scope.outputs.scope != 'docs' }}
-          install-sqlite: 'false'
           install-odin: ${{ needs.scope.outputs.scope != 'docs' }}
           cache-native-deps: ${{ needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full' }}
-
-      # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
-      - name: Cache nghttp2
-        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
-        uses: actions/cache@v6
-        with:
-          path: .deps/nghttp2
-          key: nghttp2-${{ runner.os }}-${{ hashFiles('scripts/build-nghttp2.sh') }}
 
       - name: Type-check
         if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
@@ -129,17 +120,8 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           install-native: 'true'
-          install-sqlite: 'true'
           install-odin: 'true'
           cache-native-deps: 'true'
-
-      # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
-      - name: Cache nghttp2
-        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
-        uses: actions/cache@v6
-        with:
-          path: .deps/nghttp2
-          key: nghttp2-${{ runner.os }}-${{ hashFiles('scripts/build-nghttp2.sh') }}
 
       - name: Build
         run: make build
@@ -169,25 +151,22 @@ jobs:
       - name: Test (Odin, pkg/http, pkg/tls)
         run: make test-http-odin
 
-      # The SQLite binding has no caller since node:sqlite went; its own tests keep it
-      # honest until storage (#14) picks it up.
-      - name: Test (Odin, pkg/std/sqlite)
-        run: make test-sqlite-odin
-
       # bench/pages is report-only, so this is the only place it runs: a small valid run
       # must report no failed page, and a budget-0 run must exit 1 with every page
       # counted failed — a refused page is never timed as a start-up again (#26 made it so).
       - name: Pages bench smoke
         run: make test-bench-pages-smoke
 
-      # `lava serve` (#15): its Odin tests over loopback (test-odin-green runs them
-      # too; a few seconds), then the CLI stopped by SIGTERM/SIGINT with a request in
-      # flight, which only a real process can show.
-      - name: Serve (Odin tests + SIGTERM smoke)
-        run: make test-serve
+      # `lava serve` (#15): its Odin tests already ran above in test-odin-green (both
+      # parallel and SERIAL=1); this runs only the CLI SIGTERM/SIGINT smoke process.
+      - name: Serve SIGTERM smoke
+        run: make test-serve-smoke
 
       - name: Fetch HTML smoke
         run: make test-fetch-html-smoke
+
+      - name: Page fetch HTTP/2 smoke
+        run: make test-page-fetch-h2-smoke
 
       - name: Stdio write tests
         run: make test-stdio
@@ -228,17 +207,8 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           install-native: 'true'
-          install-sqlite: 'true'
           install-odin: 'true'
           cache-native-deps: 'true'
-
-      # nghttp2 (#7), likewise pinned by scripts/build-nghttp2.sh and keyed on its hash.
-      - name: Cache nghttp2
-        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
-        uses: actions/cache@v6
-        with:
-          path: .deps/nghttp2
-          key: nghttp2-${{ runner.os }}-${{ hashFiles('scripts/build-nghttp2.sh') }}
 
       - name: Test (mutation gate)
         run: make test-mutation SHARD=${{ matrix.shard }}/3 ${{ needs.scope.outputs.scope != 'full' && 'CHANGED=1' || '' }}

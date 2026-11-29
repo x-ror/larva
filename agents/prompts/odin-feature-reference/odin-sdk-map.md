@@ -128,8 +128,7 @@ Extending one of these costs nothing at build time:
 | Library                           | Where                                         |
 | --------------------------------- | --------------------------------------------- |
 | JavaScriptCore (GTK 6.0 on Linux) | `pkg/jsc/bindings_*.odin`                     |
-| OpenSSL (`libssl`/`libcrypto`)    | `pkg/runtime/tls*.odin`                       |
-| SQLite3                           | `pkg/std/sqlite`                              |
+| BoringSSL                         | `pkg/tls`                                     |
 | libc / POSIX                      | `core:sys/posix`, `foreign import libc`       |
 | `picohttpparser` (vendored C)     | `pkg/runtime/picohttpparser`                  |
 | `libdl`                           | dynamic symbol lookup for the JSC private ABI |

@@ -37,9 +37,10 @@ export const TIERS = {
     'make test-runtime-odin',
     'make test-html-odin',
     'make test-http-odin',
-    'make test-sqlite-odin',
     'make test-fetch-html-smoke',
+    'make test-page-fetch-h2-smoke',
     'make test-serve',
+    'make test-serve-smoke',
     'make test-bench-pages-smoke',
     'make test-stdio',
     'make bench-gate',
@@ -116,26 +117,49 @@ const ROUTES = [
     targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-serve'],
   },
   {
-    // tls_darwin.odin: fetch's TLS on darwin.
-    re: globToRe('pkg/runtime/tls*.odin'),
-    targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-serve'],
-  },
-  {
     // The BoringSSL client both HTTP stacks share (fetch and pkg/http).
     re: globToRe('pkg/tls/**'),
-    targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-serve'],
+    targets: [
+      'make test-http-odin',
+      'make test-fetch-html-smoke',
+      'make test-page-fetch-h2-smoke',
+      'make test-serve',
+    ],
   },
   {
     re: globToRe('pkg/runtime/fetch*.odin'),
-    targets: ['make test-web', 'make test-odin-green', 'make test-fetch-html-smoke'],
+    targets: [
+      'make test-web',
+      'make test-odin-green',
+      'make test-fetch-html-smoke',
+      'make test-page-fetch-h2-smoke',
+    ],
   },
   {
     re: globToRe('**/js/internal/fetch.js'),
-    targets: ['make test-web', 'make test-odin-green', 'make test-fetch-html-smoke'],
+    targets: [
+      'make test-web',
+      'make test-odin-green',
+      'make test-fetch-html-smoke',
+      'make test-page-fetch-h2-smoke',
+    ],
   },
   {
     re: globToRe('**/js/internal/fetch/*.js'),
-    targets: ['make test-web', 'make test-odin-green', 'make test-fetch-html-smoke'],
+    targets: [
+      'make test-web',
+      'make test-odin-green',
+      'make test-fetch-html-smoke',
+      'make test-page-fetch-h2-smoke',
+    ],
+  },
+  {
+    re: globToRe('**/js/internal/xhr.js'),
+    targets: ['make test-web', 'make test-odin-green', 'make test-page-fetch-h2-smoke'],
+  },
+  {
+    re: globToRe('scripts/run-page-fetch-h2-smoke.mjs'),
+    targets: ['make test-page-fetch-h2-smoke'],
   },
   {
     re: globToRe('pkg/runtime/eventloop/**'),
@@ -225,7 +249,7 @@ const ROUTES = [
   {
     // Linux only, as the transport is; make check type-checks pkg/http but runs nothing.
     re: globToRe('pkg/http/**'),
-    targets: ['make test-http-odin', 'make test-fetch-html-smoke'],
+    targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-page-fetch-h2-smoke'],
   },
   {
     re: globToRe('pkg/adapters/**'),
@@ -249,11 +273,12 @@ const ROUTES = [
   },
   {
     re: globToRe('pkg/profile/**'),
-    targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-web'],
-  },
-  {
-    re: globToRe('pkg/std/sqlite/**'),
-    targets: ['make test-sqlite-odin'],
+    targets: [
+      'make test-http-odin',
+      'make test-fetch-html-smoke',
+      'make test-page-fetch-h2-smoke',
+      'make test-web',
+    ],
   },
   {
     // Predicate: mutation-manifest sources — loaded at route time

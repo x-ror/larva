@@ -25,7 +25,7 @@ endif
 SOURCE ?= console.log('hello from Lava')
 FILE ?=
 
-.PHONY: gates test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build-sqlite-windows build run eval check check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin test-sqlite-odin test-odin-green bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve test-bench-pages-smoke bench-pages bench-html
+.PHONY: gates test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin test-odin-green bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve test-serve-smoke test-bench-pages-smoke bench-pages bench-html
 
 help:
 	@printf '%s\n' 'Lava commands'
@@ -36,9 +36,8 @@ help:
 	@printf '%s\n' ''
 	@printf '%s\n' 'Build / run'
 	@printf '%s\n' '  make build              Build the lava CLI'
-	@printf '%s\n' '  make native-deps        Build vendored C deps (picohttpparser, lexbor, BoringSSL)'
+	@printf '%s\n' '  make native-deps        Build vendored C deps (picohttpparser, lexbor, BoringSSL, nghttp2)'
 	@printf '%s\n' '  make bootstrap-windows-deps Fetch ignored Windows native deps into .deps/'
-	@printf '%s\n' '  make build-sqlite-windows Build build/sqlite3.lib via MSVC'
 	@printf '%s\n' '  make run FILE=page.js   Run a classic script with the Window globals'
 	@printf '%s\n' '  make eval SOURCE=...    Evaluate a classic script with the Window globals'
 	@printf '%s\n' '  make clean              Remove build artifacts'
@@ -68,7 +67,6 @@ help:
 	@printf '%s\n' '  make test-runtime-odin  Odin tests for pkg/runtime'
 	@printf '%s\n' '  make test-html-odin     Odin tests for pkg/html (lexbor + shim)'
 	@printf '%s\n' '  make test-http-odin     Odin tests for pkg/http, its cookie jar and pkg/tls (against recorded Chrome)'
-	@printf '%s\n' '  make test-sqlite-odin   Odin tests for pkg/std/sqlite'
 	@printf '%s\n' '  make test-stdio         node:test over tests/stdio (needs bin/lava)'
 	@printf '%s\n' '  make test-web           Window-profile cases vs their Chrome recordings (tests/web)'
 	@printf '%s\n' '  make record-web [CASES=a b]  Re-record tests/web cases in headless Chrome'
@@ -82,6 +80,7 @@ help:
 	@printf '%s\n' '  make test-fetch-html-smoke  lava fetch (redirect, coding, charset) vs tests/dom recordings'
 	@printf '%s\n' '  make test-page-fetch-h2-smoke  a page'"'"'s fetch()/XHR over h2, fields vs tests/headers'
 	@printf '%s\n' '  make test-serve         lava serve: its Odin tests over loopback, then the SIGTERM smoke'
+	@printf '%s\n' '  make test-serve-smoke   lava serve CLI SIGTERM/SIGINT smoke only'
 	@printf '%s\n' '  make test-bench-pages-smoke  bench/pages builds, runs, and fails on a refused page'
 	@printf '%s\n' ''
 	@printf '%s\n' 'Bench / report'
@@ -95,14 +94,6 @@ help:
 
 bootstrap-windows-deps:
 	$(RUNSCRIPT) ./scripts/bootstrap-windows-deps.sh
-
-ifeq ($(OS),Windows_NT)
-build-sqlite-windows:
-	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-sqlite-windows.ps1
-else
-build-sqlite-windows:
-	bash ./scripts/build-sqlite-windows.sh
-endif
 
 ifeq ($(OS),Windows_NT)
 build:
@@ -145,7 +136,6 @@ check-runtime:
 	$(ODIN) check pkg/runtime -no-entry-point -collection:lava=.
 	$(ODIN) check pkg/runtime/eventloop -no-entry-point
 	$(ODIN) check pkg/runtime/picohttpparser -no-entry-point
-	$(ODIN) check pkg/std/sqlite -no-entry-point
 	# Cross-platform front-end check (no link): catches a compile/symbol regression in the
 	# non-Linux stubs (net_other.odin) and the linux,windows TLS bindings before they reach a
 	# Windows/macOS build. `odin check` doesn't link, so it can't fully prove symbol elision.
@@ -269,7 +259,7 @@ check-native:
 	$(RUNSCRIPT) ./scripts/check-native-deps.sh
 
 ifeq ($(OS),Windows_NT)
-test: test-odin test-eventloop-odin test-sqlite-odin
+test: test-odin test-eventloop-odin
 else
 test: test-all
 endif
@@ -324,7 +314,7 @@ test-odin-green: native-deps
 test-eventloop-odin:
 	$(ODIN) test pkg/runtime/eventloop -define:ODIN_TEST_THREADS=1
 
-test-runtime-odin:
+test-runtime-odin: native-deps
 	$(ODIN) test pkg/runtime -collection:lava=.
 
 # native-deps first: the tests link the C shim, and build-lexbor.sh rebuilds it when
@@ -346,14 +336,6 @@ test-http-odin: native-deps
 	$(ODIN) test pkg/tls -collection:lava=. -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	$(ODIN) test pkg/http/proxy -collection:lava=. -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
-ifeq ($(OS),Windows_NT)
-test-sqlite-odin:
-	powershell -NoProfile -ExecutionPolicy Bypass -Command "if (!(Test-Path 'build/sqlite3.lib')) { Write-Host 'skipping pkg/std/sqlite Odin link test (missing build/sqlite3.lib; run Windows bootstrap/MSVC build first)'; exit 0 }; $$env:LIB = (Resolve-Path 'build').Path + ';' + $$env:LIB; & '$(ODIN)' test pkg/std/sqlite; exit $$LASTEXITCODE"
-else
-test-sqlite-odin:
-	$(ODIN) test pkg/std/sqlite
-endif
-
 # `lava fetch` end to end (DOM stage 3c): tests/dom navigation cases served behind a
 # redirect, compressed, with their Content-Type; stdout must equal each case's Chrome
 # `#serialize` view. Binds a 127.0.0.1 port, so not in `make test`; needs no Chrome.
@@ -373,6 +355,9 @@ test-serve: build
 	@names=$$(sed -n 's/^\(serve_[a-z_]*\) :: proc.*/main.\1/p' cmd/lava/serve_test.odin | paste -sd, -); \
 	echo "$(ODIN) test cmd/lava -collection:lava=. -define:ODIN_TEST_NAMES=$$names"; \
 	$(ODIN) test cmd/lava -collection:lava=. -define:ODIN_TEST_NAMES=$$names $(if $(SERIAL),-define:ODIN_TEST_THREADS=1,)
+	LAVA_BIN="$(LAVA)" node scripts/run-serve-smoke.mjs
+
+test-serve-smoke: build
 	LAVA_BIN="$(LAVA)" node scripts/run-serve-smoke.mjs
 
 # bench/pages, small: a valid run must report no failed page and a budget-0 run must
@@ -416,14 +401,14 @@ ODINFMT ?= odinfmt
 # picohttpparser opts out (its own .clang-format).
 fmt:
 	@if command -v $(ODINFMT) >/dev/null 2>&1; then \
-		for d in cmd/lava pkg/jsc pkg/runtime pkg/std/sqlite pkg/html pkg/http pkg/tls pkg/profile pkg/adapters bench/pages bench/html bench/jsc-vm; do $(ODINFMT) -w $$d >/dev/null; done; \
+		for d in cmd/lava pkg/jsc pkg/runtime pkg/html pkg/http pkg/tls pkg/profile pkg/adapters bench/pages bench/html bench/jsc-vm; do $(ODINFMT) -w $$d >/dev/null; done; \
 	else echo 'make fmt: odinfmt not found; set ODINFMT=/path/to/odinfmt'; fi
 	$(ODIN) strip-semicolon cmd/lava -collection:lava=.
 	$(ODIN) strip-semicolon pkg/jsc -no-entry-point
 	clang-format -i pkg/jsc/*.cpp pkg/html/shim/*.c
 	# Multi-line blocks after if/else/for and blank lines around if: no formatter does
 	# either (scripts/fmt-if.mjs). Run after odinfmt, whose convert_do makes the braces.
-	node scripts/fmt-if.mjs cmd/lava pkg/jsc pkg/runtime pkg/std/sqlite pkg/html pkg/http pkg/tls pkg/profile pkg/adapters bench/pages bench/html bench/jsc-vm
+	node scripts/fmt-if.mjs cmd/lava pkg/jsc pkg/runtime pkg/html pkg/http pkg/tls pkg/profile pkg/adapters bench/pages bench/html bench/jsc-vm
 
 # `rm` isn't a Windows command and can't take the $(RUNSCRIPT) prefix (bash would treat
 # `rm` as a script), so invoke the shell explicitly: $(SHELL) is Git Bash on Windows and

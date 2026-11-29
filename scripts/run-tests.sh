@@ -37,13 +37,4 @@ if [ "$(uname -s)" = Linux ]; then
 	"$ODIN" test "$ROOT_DIR/pkg/tls" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 fi
 
-if [ "$is_windows" = 1 ] && [ ! -f "$ROOT_DIR/build/sqlite3.lib" ]; then
-	printf '%s\n' 'skip pkg/std/sqlite Odin link test (missing build/sqlite3.lib)'
-else
-	if [ "$is_windows" = 1 ]; then
-		export LIB="$(cygpath -w "$ROOT_DIR/build");${LIB:-}"
-	fi
-	"$ODIN" test "$ROOT_DIR/pkg/std/sqlite"
-fi
-
 printf '%s\n' 'all tests passed'

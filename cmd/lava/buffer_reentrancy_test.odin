@@ -21,11 +21,13 @@ import lava "lava:pkg/runtime"
 // post-detach (empty) target: 0 bytes written / not found — never the stale view.
 
 @(private = "file")
-reentrancy_eval :: proc(ctx: jsc.JSContextRef, src: cstring) -> jsc.JSValueRef {
+reentrancy_eval :: proc(t: ^testing.T, ctx: jsc.JSContextRef, src: cstring) -> jsc.JSValueRef {
 	js_src := jsc.JSStringCreateWithUTF8CString(src)
 	defer jsc.JSStringRelease(js_src)
 	exc: jsc.JSValueRef
-	return jsc.JSEvaluateScript(ctx, js_src, nil, nil, 1, &exc)
+	v := jsc.JSEvaluateScript(ctx, js_src, nil, nil, 1, &exc)
+	testing.expectf(t, exc == nil, "setup eval %q threw an exception", src)
+	return v
 }
 
 @(private = "file")
@@ -39,8 +41,9 @@ reentrancy_global :: proc(ctx: jsc.JSContextRef, name: cstring) -> jsc.JSValueRe
 // `evil` offset object whose valueOf detaches the target's ArrayBuffer and
 // returns 0. Fresh per case: a detached buffer stays detached.
 @(private = "file")
-reentrancy_setup :: proc(ctx: jsc.JSContextRef) -> (view: jsc.JSValueRef, evil: jsc.JSValueRef) {
+reentrancy_setup :: proc(t: ^testing.T, ctx: jsc.JSContextRef) -> (view: jsc.JSValueRef, evil: jsc.JSValueRef) {
 	reentrancy_eval(
+		t,
 		ctx,
 		`globalThis.__ab = new ArrayBuffer(64);
 globalThis.__view = new Uint8Array(globalThis.__ab);
@@ -63,15 +66,12 @@ buffer_natives_detach_during_coercion :: proc(t: ^testing.T) {
 	defer jsc.JSGlobalContextRelease(gctx)
 	ctx := cast(jsc.JSContextRef)gctx
 
-	// ArrayBuffer.prototype.transfer is the detach primitive; without it (older
-	// JSC) there is nothing to exercise.
 	has_transfer := jsc.JSValueToBoolean(
 		ctx,
-		reentrancy_eval(ctx, "typeof ArrayBuffer.prototype.transfer === 'function'"),
+		reentrancy_eval(t, ctx, "typeof ArrayBuffer.prototype.transfer === 'function'"),
 	)
 
-	if !has_transfer {
-		// Older JSC without the detach primitive: nothing to exercise.
+	if !testing.expect(t, has_transfer, "ArrayBuffer.prototype.transfer is required for reentrancy tests") {
 		return
 	}
 
@@ -79,26 +79,31 @@ buffer_natives_detach_during_coercion :: proc(t: ^testing.T) {
 	defer jsc.JSStringRelease(str)
 	v_str := jsc.JSValueMakeString(ctx, str)
 	v_max := jsc.JSValueMakeNumber(ctx, 64)
-	exc: jsc.JSValueRef
 
 	// The three write-into natives: (target, string, offset=evil, max). The evil
 	// valueOf detaches target before the native may borrow it — 0 bytes written.
 	{
-		view, evil := reentrancy_setup(ctx)
+		view, evil := reentrancy_setup(t, ctx)
+		exc: jsc.JSValueRef
 		args := [4]jsc.JSValueRef{view, v_str, evil, v_max}
 		r := lava.buffer_utf8_write_into_cb(ctx, nil, nil, 4, raw_data(args[:]), &exc)
+		testing.expect(t, exc == nil, "utf8WriteInto threw unexpectedly")
 		testing.expect(t, jsc.JSValueToNumber(ctx, r, nil) == 0, "utf8WriteInto wrote through a detached target")
 	}
 	{
-		view, evil := reentrancy_setup(ctx)
+		view, evil := reentrancy_setup(t, ctx)
+		exc: jsc.JSValueRef
 		args := [4]jsc.JSValueRef{view, v_str, evil, v_max}
 		r := lava.buffer_latin1_write_into_cb(ctx, nil, nil, 4, raw_data(args[:]), &exc)
+		testing.expect(t, exc == nil, "latin1WriteInto threw unexpectedly")
 		testing.expect(t, jsc.JSValueToNumber(ctx, r, nil) == 0, "latin1WriteInto wrote through a detached target")
 	}
 	{
-		view, evil := reentrancy_setup(ctx)
+		view, evil := reentrancy_setup(t, ctx)
+		exc: jsc.JSValueRef
 		args := [4]jsc.JSValueRef{view, v_str, evil, v_max}
 		r := lava.buffer_utf16le_write_into_cb(ctx, nil, nil, 4, raw_data(args[:]), &exc)
+		testing.expect(t, exc == nil, "utf16leWriteInto threw unexpectedly")
 		testing.expect(t, jsc.JSValueToNumber(ctx, r, nil) == 0, "utf16leWriteInto wrote through a detached target")
 	}
 
@@ -106,20 +111,24 @@ buffer_natives_detach_during_coercion :: proc(t: ^testing.T) {
 	// pre-detach fill, so a stale hay view would report a hit at 0; the
 	// post-detach hay is empty and must report -1.
 	{
-		view, evil := reentrancy_setup(ctx)
-		needle := reentrancy_eval(ctx, "new Uint8Array([0xAA])")
+		view, evil := reentrancy_setup(t, ctx)
+		needle := reentrancy_eval(t, ctx, "new Uint8Array([0xAA])")
+		exc: jsc.JSValueRef
 		args := [4]jsc.JSValueRef{view, needle, evil, jsc.JSValueMakeBoolean(ctx, true)}
 		r := lava.buffer_index_of_cb(ctx, nil, nil, 4, raw_data(args[:]), &exc)
+		testing.expect(t, exc == nil, "indexOf threw unexpectedly")
 		testing.expect(t, jsc.JSValueToNumber(ctx, r, nil) == -1, "indexOf searched a detached haystack")
 	}
 
 	// swapInPlace: (target, width=evil-returning-2). Detached target has no
 	// bytes; the call must be a no-op (undefined return, no write).
 	{
-		view, _ := reentrancy_setup(ctx)
-		evil2 := reentrancy_eval(ctx, "({ valueOf: function () { globalThis.__ab.transfer(); return 2; } })")
+		view, _ := reentrancy_setup(t, ctx)
+		evil2 := reentrancy_eval(t, ctx, "({ valueOf: function () { globalThis.__ab.transfer(); return 2; } })")
+		exc: jsc.JSValueRef
 		args := [2]jsc.JSValueRef{view, evil2}
 		r := lava.buffer_swap_cb(ctx, nil, nil, 2, raw_data(args[:]), &exc)
+		testing.expect(t, exc == nil, "swapInPlace threw unexpectedly")
 		testing.expect(t, jsc.JSValueIsUndefined(ctx, r), "swapInPlace must no-op on a detached target")
 	}
 }

@@ -58,7 +58,6 @@ reentrant_dispose :: proc(user_data: rawptr) {
 	clear_timeout(rec.loop, rec.other)
 	clear_immediate(rec.loop, rec.pending)
 	set_immediate(rec.loop, never_fires, rec, count_late)
-	queue_io_callback(rec.loop, never_fires, rec, count_late)
 }
 
 @(test)
@@ -85,5 +84,5 @@ dispose_reentering_the_loop_during_destroy_runs_each_dispose_once :: proc(t: ^te
 	}
 
 	testing.expectf(t, rec.immediate == 1, "immediate: dispose ran %d times, want once", rec.immediate)
-	testing.expectf(t, rec.late == 3, "handles armed during destroy: %d disposes, want 3 (each released at once)", rec.late)
+	testing.expectf(t, rec.late == 2, "handles armed during destroy: %d disposes, want 2 (each released at once)", rec.late)
 }

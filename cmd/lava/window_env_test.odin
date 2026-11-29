@@ -191,14 +191,20 @@ if (c.effectiveType !== %q || c.rtt !== %d || c.downlink !== %v || c.saveData !=
 if (navigator.pdfViewerEnabled !== %v || navigator.plugins.length !== %d) fail('pdf', navigator.plugins.length);
 if (navigator.cpuPerformance !== %d) fail('cpuPerformance', navigator.cpuPerformance);
 const hints = ['architecture', 'bitness', 'model', 'platformVersion', 'uaFullVersion', 'wow64', 'fullVersionList'];
+let pending = 2;
+const wd = setTimeout(() => {{ fail('async incomplete', pending); }}, 500);
+const done = () => {{ if (--pending === 0) clearTimeout(wd); }};
+const failAsync = (err) => setTimeout(() => {{ throw err; }}, 0);
 u.getHighEntropyValues(hints).then((v) => setTimeout(() => {{
   const got = JSON.stringify([v.architecture, v.bitness, v.model, v.platformVersion, v.uaFullVersion, v.wow64]);
   if (got !== JSON.stringify([%q, %q, %q, %q, %q, %v])) fail('high entropy', got);
   if (JSON.stringify(v.fullVersionList) !== %q) fail('fullVersionList', v.fullVersionList);
-}}, 0));
+  done();
+}}, 0), failAsync);
 navigator.storage.estimate().then((e) => setTimeout(() => {{
   if (e.quota !== %v || e.usage !== 0) fail('estimate', e);
-}}, 0));
+  done();
+}}, 0), failAsync);
 `
 
 

@@ -1,7 +1,7 @@
 name: Setup build and test environment
 description: >-
   Installs Linux native build/runtime dependencies, Node.js (.nvmrc), Bun (package.json)
-  with a cached JS dependency store, the pinned Odin toolchain, and cached BoringSSL/lexbor
+  with a cached JS dependency store, the pinned Odin toolchain, and cached BoringSSL/lexbor/nghttp2
   static archives.
 
 inputs:
@@ -12,16 +12,12 @@ inputs:
     description: Install JavaScriptCoreGTK and compression dev headers via apt.
     required: false
     default: 'true'
-  install-sqlite:
-    description: Also install libsqlite3-dev via apt.
-    required: false
-    default: 'false'
   install-odin:
     description: Install the pinned Odin compiler toolchain.
     required: false
     default: 'true'
   cache-native-deps:
-    description: Cache .deps/boringssl and .deps/lexbor.
+    description: Cache .deps/boringssl, .deps/lexbor, and .deps/nghttp2.
     required: false
     default: 'true'
 
@@ -31,14 +27,9 @@ runs:
     - name: Install JavaScriptCoreGTK (6.0) and native libraries
       if: inputs.install-native == 'true'
       shell: bash
-      env:
-        INSTALL_SQLITE: ${{ inputs.install-sqlite }}
       run: |
         set -euo pipefail
         pkgs=(libjavascriptcoregtk-6.0-dev libbrotli-dev libzstd-dev zlib1g-dev pkg-config)
-        if [ "$INSTALL_SQLITE" = 'true' ]; then
-          pkgs+=(libsqlite3-dev)
-        fi
         sudo apt-get update
         sudo apt-get install -y "${pkgs[@]}"
 
@@ -87,3 +78,11 @@ runs:
       with:
         path: .deps/lexbor
         key: lexbor-${{ runner.os }}-${{ hashFiles('scripts/build-lexbor.sh', 'pkg/html/shim/larva_html.c') }}
+
+    # nghttp2 (#7), likewise built from a pinned commit by scripts/build-nghttp2.sh.
+    - name: Cache nghttp2
+      if: inputs.cache-native-deps == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .deps/nghttp2
+        key: nghttp2-${{ runner.os }}-${{ hashFiles('scripts/build-nghttp2.sh') }}

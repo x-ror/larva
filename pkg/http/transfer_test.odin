@@ -23,9 +23,9 @@ import eventloop "lava:pkg/runtime/eventloop"
 // and accepted.
 @(test)
 fetch_decodes_the_response_body :: proc(t: ^testing.T) {
-	server, ok := fixture_server_start(t)
+	server: Fixture_Server
 
-	if !ok {
+	if !fixture_server_start(t, &server) {
 		return
 	}
 
@@ -83,154 +83,219 @@ fetch_decodes_the_response_body :: proc(t: ^testing.T) {
 // Decoding runs off the loop thread with the transfer's timer still armed: a timeout that
 // comes due while the body decodes ends the fetch with .Timeout, and the decode, when it
 // returns, frees what it held (the runner fails the test on a leak). Every pool worker is
-// kept busy first, so the decode is still queued when the timer fires; decoded on the loop
-// thread, the body would be ready long before it.
+// kept busy on a Busy_Pool_Gate until the timeout fires, so the decode is still queued when
+// the timer expires; decoded on the loop thread, the body would finish first.
 @(test)
 fetch_times_out_while_the_body_decodes :: proc(t: ^testing.T) {
-	TIMEOUT_MS :: 200
-	BUSY :: 600 * time.Millisecond
+	TIMEOUT_MS :: 50
 
-	server, ok := fixture_server_start(t)
+	server: Fixture_Server
 
-	if !ok {
+	if !fixture_server_start(t, &server) {
 		return
 	}
 
 	defer fixture_server_stop(&server)
 
-	busy :: proc(_: rawptr) {
-		time.sleep(BUSY)
+	State :: struct {
+		resp: Response,
+		gate: Busy_Pool_Gate,
 	}
 
-	resp: Response
+	done :: proc(resp: Response, user_data: rawptr) {
+		s := cast(^State)user_data
+		s.resp = resp
+		busy_gate_release(&s.gate)
+	}
+
+	state: State
 	loop := eventloop.init(real_time = true)
-	for _ in 0 ..< eventloop.THREADPOOL_SIZE {
-		testing.expect(t, eventloop.pool_submit(&loop, busy, nil), "pool_submit")
+	busy_gate_arm(t, &loop, &state.gate)
+	defer {
+		busy_gate_release(&state.gate)
+		eventloop.destroy(&loop)
 	}
 
 	// Above INLINE_DECODE_MAX, so it is the pool's to decode.
 	url := fmt.tprintf("http://127.0.0.1:%d/gzip/gzip-incompressible", server.port)
-	err := fetch(&loop, {url = url, timeout_ms = TIMEOUT_MS}, keep_response, &resp)
+	err := fetch(&loop, {url = url, timeout_ms = TIMEOUT_MS}, done, &state)
 	testing.expectf(t, err == .None, "fetch: %v", err)
+
+	if err != .None {
+		busy_gate_release(&state.gate)
+	}
+
 	eventloop.run(&loop)
-	eventloop.destroy(&loop)
-	defer response_destroy(&resp)
-	testing.expectf(t, resp.error == .Timeout, "want Timeout while the body decodes, got %v", resp.error)
-	testing.expectf(t, len(resp.body) == 0, "a timed-out fetch kept %d body bytes", len(resp.body))
+	defer response_destroy(&state.resp)
+	testing.expectf(t, state.resp.error == .Timeout, "want Timeout while the body decodes, got %v", state.resp.error)
+	testing.expectf(t, len(state.resp.body) == 0, "a timed-out fetch kept %d body bytes", len(state.resp.body))
 }
 
 // A small body with one gzip, deflate or zstd coding is decoded on the loop thread, its
 // output capped (INLINE_DECODE_MAX, INLINE_OUTPUT_MAX); everything else goes to the pool.
-// With every worker kept busy past the timeout, a body sent to the pool times out, and
-// one decoded inline is ready at once: the timeout tells the two apart. br and a chain
+// With every worker kept busy behind Busy_Pool_Gate until all queued cases time out, a body
+// sent to the pool times out while one decoded inline finishes immediately. br and a chain
 // stay off the loop whatever their size, as does a body over the input bound even when its
 // output would fit the cap; a small body whose output passes the cap is handed to the
-// pool, which, once free, still decodes it whole from its original bytes. Bodies just
-// either side of each bound pin the values themselves.
+// pool, which, once free, still decodes it whole from its original bytes.
 @(test)
 small_single_coding_bodies_decode_on_the_loop_thread :: proc(t: ^testing.T) {
-	TIMEOUT_MS :: 200
-	BUSY :: 600 * time.Millisecond
+	TIMEOUT_MS :: 50
 
-	server, ok := fixture_server_start(t)
+	server: Fixture_Server
 
-	if !ok {
+	if !fixture_server_start(t, &server) {
 		return
 	}
 
 	defer fixture_server_stop(&server)
 
-	busy :: proc(_: rawptr) {
-		time.sleep(BUSY)
+	Case :: struct {
+		target:   string,
+		want:     Error,
+		want_len: int,
 	}
 
-	cases := [?]struct {
-		target:    string,
-		busy_pool: bool,
-		want:      Error,
-		want_len:  int,
-	} {
-		{"gzip/gzip", true, .None, 20},
-		{"deflate/deflate-zlib", true, .None, 20},
-		{"zstd/zstd", true, .None, 20},
-		{"br/br", true, .Timeout, 0},
-		{"deflate,gzip/stack-deflate-gzip", true, .Timeout, 0},
-		{"gzip/limit-gzip", true, .Timeout, 0},
+	BATCH_LEN :: 10
+	busy_cases := [BATCH_LEN]Case {
+		{"gzip/gzip", .None, 20},
+		{"deflate/deflate-zlib", .None, 20},
+		{"zstd/zstd", .None, 20},
+		{"br/br", .Timeout, 0},
+		{"deflate,gzip/stack-deflate-gzip", .Timeout, 0},
+		{"gzip/limit-gzip", .Timeout, 0},
 		// Either side of each inline bound (gen.mjs): 2023 and 2063 bytes in, 16000 and
 		// 16896 bytes out.
-		{"gzip/inline-input-under", true, .None, 2000},
-		{"gzip/inline-input-over", true, .Timeout, 0},
-		{"gzip/inline-output-under", true, .None, 16000},
-		{"gzip/inline-output-over", true, .Timeout, 0},
-		{"gzip/limit-gzip", false, .None, 64 * 1024},
+		{"gzip/inline-input-under", .None, 2000},
+		{"gzip/inline-input-over", .Timeout, 0},
+		{"gzip/inline-output-under", .None, 16000},
+		{"gzip/inline-output-over", .Timeout, 0},
 	}
 
-	for c in cases {
-		resp: Response
-		loop := eventloop.init(real_time = true)
+	Batch_Slot :: struct {
+		batch: ^Batch_State,
+		idx:   int,
+	}
+	Batch_State :: struct {
+		resps:     [BATCH_LEN]Response,
+		remaining: int,
+		gate:      Busy_Pool_Gate,
+	}
 
-		if c.busy_pool {
-			for _ in 0 ..< eventloop.THREADPOOL_SIZE {
-				testing.expect(t, eventloop.pool_submit(&loop, busy, nil), "pool_submit")
-			}
+	batch_done :: proc(resp: Response, user_data: rawptr) {
+		slot := cast(^Batch_Slot)user_data
+		slot.batch.resps[slot.idx] = resp
+		slot.batch.remaining -= 1
+
+		if slot.batch.remaining == 0 {
+			busy_gate_release(&slot.batch.gate)
 		}
-
-		url := fmt.tprintf("http://127.0.0.1:%d/%s", server.port, c.target)
-		err := fetch(&loop, {url = url, timeout_ms = TIMEOUT_MS}, keep_response, &resp)
-		testing.expectf(t, err == .None, "%s: fetch: %v", c.target, err)
-		eventloop.run(&loop)
-		eventloop.destroy(&loop)
-		testing.expectf(
-			t,
-			resp.error == c.want,
-			"%s, pool busy %v: want %v, got %v",
-			c.target,
-			c.busy_pool,
-			c.want,
-			resp.error,
-		)
-		testing.expectf(t, len(resp.body) == c.want_len, "%s: want %d bytes, got %d", c.target, c.want_len, len(resp.body))
-		response_destroy(&resp)
 	}
+
+	batch: Batch_State
+	slots: [BATCH_LEN]Batch_Slot
+	loop := eventloop.init(real_time = true)
+	busy_gate_arm(t, &loop, &batch.gate)
+
+	for c, i in busy_cases {
+		slots[i] = {&batch, i}
+		batch.remaining += 1
+		url := fmt.tprintf("http://127.0.0.1:%d/%s", server.port, c.target)
+		err := fetch(&loop, {url = url, timeout_ms = TIMEOUT_MS}, batch_done, &slots[i])
+		testing.expectf(t, err == .None, "%s: fetch: %v", c.target, err)
+
+		if err != .None {
+			batch.remaining -= 1
+		}
+	}
+
+	if batch.remaining == 0 {
+		busy_gate_release(&batch.gate)
+	}
+
+	eventloop.run(&loop)
+	busy_gate_release(&batch.gate)
+	eventloop.destroy(&loop)
+
+	for c, i in busy_cases {
+		resp := &batch.resps[i]
+		testing.expectf(t, resp.error == c.want, "%s, pool busy true: want %v, got %v", c.target, c.want, resp.error)
+		testing.expectf(t, len(resp.body) == c.want_len, "%s: want %d bytes, got %d", c.target, c.want_len, len(resp.body))
+		response_destroy(resp)
+	}
+
+	// Unblocked pool decodes a body exceeding the inline cap cleanly.
+	resp: Response
+	free_loop := eventloop.init(real_time = true)
+	url := fmt.tprintf("http://127.0.0.1:%d/gzip/limit-gzip", server.port)
+	err := fetch(&free_loop, {url = url, timeout_ms = TIMEOUT_MS}, keep_response, &resp)
+	testing.expectf(t, err == .None, "gzip/limit-gzip: fetch: %v", err)
+	eventloop.run(&free_loop)
+	eventloop.destroy(&free_loop)
+	testing.expectf(t, resp.error == .None, "gzip/limit-gzip, pool free: want None, got %v", resp.error)
+	testing.expectf(t, len(resp.body) == 64 * 1024, "gzip/limit-gzip: want 65536 bytes, got %d", len(resp.body))
+	response_destroy(&resp)
 }
 
 // Destroying the loop with a fetch in flight finishes it: on_done runs, inside destroy,
 // with .Cancelled, and nothing the transfer held is left behind (the runner fails the test
-// on a leak). There is no Chrome counterpart: a torn-down engine shows no response at all.
-// Each case stops the loop at a different point: before it ran, while the request waits
-// on a server that never answers, while the lookup is queued behind busy workers, and
-// while the decode is.
+// on a leak). Each case stops the loop at a different point: before it ran, while waiting
+// on a stalled server, while the lookup is queued behind busy workers, and while the decode is.
 @(test)
 destroying_the_loop_cancels_a_fetch_in_flight :: proc(t: ^testing.T) {
-	BUSY :: 600 * time.Millisecond
+	server: Fixture_Server
 
-	server, ok := fixture_server_start(t)
-
-	if !ok {
+	if !fixture_server_start(t, &server) {
 		return
 	}
 
 	defer fixture_server_stop(&server)
 
-	busy :: proc(_: rawptr) {
-		time.sleep(BUSY)
+	Kind :: enum {
+		None,
+		Stalled,
+		Queued_Pool,
 	}
 
-	stop :: proc(loop: ^eventloop.Loop, _: rawptr) {
-		eventloop.begin_force_exit(loop)
+	Wait_Stop :: struct {
+		kind:     Kind,
+		server:   ^Fixture_Server,
+		before:   int,
+		deadline: time.Time,
+	}
+
+	poll_stop :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
+		w := cast(^Wait_Stop)user_data
+		ready := false
+
+		switch w.kind {
+		case .None:
+			ready = true
+		case .Stalled:
+			ready = sync.atomic_load(&w.server.stalled) > w.before
+		case .Queued_Pool:
+			ready = loop.active_async > eventloop.THREADPOOL_SIZE
+		}
+
+		if ready || time.since(w.deadline) > 0 {
+			eventloop.begin_force_exit(loop)
+			return
+		}
+
+		eventloop.set_timeout(loop, poll_stop, 1, w)
 	}
 
 	Case :: struct {
 		name:      string,
 		target:    string,
 		busy_pool: bool,
-		run:       bool,
+		wait:      Kind,
 	}
 	cases := [?]Case {
-		{"not started", "127.0.0.1:%d/gzip/gzip", false, false},
-		{"awaiting the response", "127.0.0.1:%d/stall/none", false, true},
-		{"resolving", "localhost:%d/gzip/gzip", true, true},
-		{"decoding", "127.0.0.1:%d/gzip/gzip-incompressible", true, true},
+		{"not started", "127.0.0.1:%d/gzip/gzip", false, .None},
+		{"awaiting the response", "127.0.0.1:%d/stall/none", false, .Stalled},
+		{"resolving", "localhost:%d/gzip/gzip", true, .Queued_Pool},
+		{"decoding", "127.0.0.1:%d/gzip/gzip-incompressible", true, .Queued_Pool},
 	}
 
 	for c in cases {
@@ -238,27 +303,45 @@ destroying_the_loop_cancels_a_fetch_in_flight :: proc(t: ^testing.T) {
 			error = .None,
 			status = -1,
 		}
+		gate: Busy_Pool_Gate
 		loop := eventloop.init(real_time = true)
 
 		if c.busy_pool {
-			for _ in 0 ..< eventloop.THREADPOOL_SIZE {
-				testing.expect(t, eventloop.pool_submit(&loop, busy, nil), "pool_submit")
-			}
+			busy_gate_arm(t, &loop, &gate)
 		}
 
+		stalled_before := sync.atomic_load(&server.stalled)
 		url := fmt.tprintf(strings.concatenate({"http://", c.target}, context.temp_allocator), server.port)
 		err := fetch(&loop, {url = url}, keep_response, &resp)
 		testing.expectf(t, err == .None, "%s: fetch: %v", c.name, err)
 
-		if c.run {
-			eventloop.set_timeout(&loop, stop, 150)
+		if c.wait != .None {
+			w := Wait_Stop {
+				kind     = c.wait,
+				server   = &server,
+				before   = stalled_before,
+				deadline = time.time_add(time.now(), 2 * time.Second),
+			}
+			eventloop.set_timeout(&loop, poll_stop, 1, &w)
 			eventloop.run(&loop)
 		}
 
 		testing.expectf(t, resp.status == -1, "%s: the fetch finished before the loop was destroyed", c.name)
-		eventloop.destroy(&loop)
-		testing.expectf(t, resp.error == .Cancelled, "%s: want Cancelled from destroy, got %v", c.name, resp.error)
-		testing.expectf(t, resp.status == 0, "%s: on_done did not run", c.name)
+
+		if c.busy_pool {
+			// Release Busy_Pool_Gate AFTER close_begin cancelled/disposed the fetch and BEFORE
+			// close_finish joins the private worker threads.
+			eventloop.close_begin(&loop)
+			testing.expectf(t, resp.error == .Cancelled, "%s: want Cancelled from destroy, got %v", c.name, resp.error)
+			testing.expectf(t, resp.status == 0, "%s: on_done did not run", c.name)
+			busy_gate_release(&gate)
+			eventloop.close_finish(&loop)
+		} else {
+			eventloop.destroy(&loop)
+			testing.expectf(t, resp.error == .Cancelled, "%s: want Cancelled from destroy, got %v", c.name, resp.error)
+			testing.expectf(t, resp.status == 0, "%s: on_done did not run", c.name)
+		}
+
 		response_destroy(&resp)
 	}
 }
@@ -274,9 +357,9 @@ destroying_the_loop_cancels_a_fetch_in_flight :: proc(t: ^testing.T) {
 // machine schedules either thread.
 @(test)
 destroying_the_loop_cancels_a_decode_a_worker_holds :: proc(t: ^testing.T) {
-	server, ok := fixture_server_start(t)
+	server: Fixture_Server
 
-	if !ok {
+	if !fixture_server_start(t, &server) {
 		return
 	}
 
@@ -360,18 +443,21 @@ fetch_from_an_on_done_run_by_destroy_is_refused :: proc(t: ^testing.T) {
 // must not hold the page open until the transfer's timeout.
 @(test)
 cancel_finishes_the_transfer_at_once :: proc(t: ^testing.T) {
-	server, ok := fixture_server_start(t)
+	server: Fixture_Server
 
-	if !ok {
+	if !fixture_server_start(t, &server) {
 		return
 	}
 
 	defer fixture_server_stop(&server)
 
 	Cancel :: struct {
-		handle: Handle,
-		resp:   Response,
-		calls:  int,
+		handle:   Handle,
+		resp:     Response,
+		calls:    int,
+		server:   ^Fixture_Server,
+		before:   int,
+		deadline: time.Time,
 	}
 
 	done :: proc(resp: Response, user_data: rawptr) {
@@ -380,20 +466,31 @@ cancel_finishes_the_transfer_at_once :: proc(t: ^testing.T) {
 		c.calls += 1
 	}
 
-	cancel_now :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
-		cancel((cast(^Cancel)user_data).handle)
+	cancel_when_stalled :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
+		c := cast(^Cancel)user_data
+
+		if sync.atomic_load(&c.server.stalled) > c.before || time.since(c.deadline) > 0 {
+			cancel(c.handle)
+			return
+		}
+
+		eventloop.set_timeout(loop, cancel_when_stalled, 1, c)
 	}
 
 	for started in ([]bool{false, true}) {
 		loop := eventloop.init(real_time = true)
-		c: Cancel
+		c := Cancel {
+			server   = &server,
+			before   = sync.atomic_load(&server.stalled),
+			deadline = time.time_add(time.now(), 2 * time.Second),
+		}
 		url := fmt.tprintf("http://127.0.0.1:%d/stall/none", server.port)
 		err := fetch(&loop, {url = url}, done, &c, handle = &c.handle)
 		testing.expectf(t, err == .None && c.handle != nil, "fetch: %v", err)
 
 		if started {
 			// Once the request is out and the server is sitting on it.
-			eventloop.set_timeout(&loop, cancel_now, 100, &c)
+			eventloop.set_timeout(&loop, cancel_when_stalled, 1, &c)
 		} else {
 			cancel(c.handle)
 			testing.expectf(t, c.calls == 1, "not started: on_done ran %d times inside cancel", c.calls)
@@ -422,9 +519,9 @@ cancel_finishes_the_transfer_at_once :: proc(t: ^testing.T) {
 // own Cookie header wins over the jar's.
 @(test)
 a_redirect_sends_the_cookies_it_set :: proc(t: ^testing.T) {
-	server, ok := fixture_server_start(t)
+	server: Fixture_Server
 
-	if !ok {
+	if !fixture_server_start(t, &server) {
 		return
 	}
 
@@ -476,22 +573,65 @@ keep_response :: proc(resp: Response, user_data: rawptr) {
 }
 
 @(private = "file")
+Busy_Pool_Gate :: struct {
+	started:  int,
+	release:  sync.Sema,
+	released: bool,
+}
+
+@(private = "file")
+busy_gate_work :: proc(user_data: rawptr) {
+	gate := cast(^Busy_Pool_Gate)user_data
+	sync.atomic_add(&gate.started, 1)
+	sync.sema_wait(&gate.release)
+}
+
+@(private = "file")
+busy_gate_arm :: proc(t: ^testing.T, loop: ^eventloop.Loop, gate: ^Busy_Pool_Gate) {
+	for _ in 0 ..< eventloop.THREADPOOL_SIZE {
+		testing.expect(t, eventloop.pool_submit(loop, busy_gate_work, nil, gate), "pool_submit")
+	}
+
+	deadline := time.tick_now()
+	for sync.atomic_load(&gate.started) < eventloop.THREADPOOL_SIZE {
+		if time.duration_seconds(time.tick_since(deadline)) > 2 {
+			testing.fail_now(t, "worker pool did not park in time")
+		}
+
+		time.sleep(time.Millisecond)
+	}
+}
+
+@(private = "file")
+busy_gate_release :: proc(gate: ^Busy_Pool_Gate) {
+	if !sync.atomic_exchange(&gate.released, true) {
+		for _ in 0 ..< eventloop.THREADPOOL_SIZE {
+			sync.sema_post(&gate.release)
+		}
+	}
+}
+
+@(private = "file")
 Fixture_Server :: struct {
 	listener: net.TCP_Socket,
 	port:     int,
 	thread:   ^thread.Thread,
+	stalled:  int,
 }
 
 @(private = "file")
-fixture_server_start :: proc(t: ^testing.T) -> (s: Fixture_Server, ok: bool) {
+fixture_server_start :: proc(t: ^testing.T, s: ^Fixture_Server) -> bool {
 	listener, err := net.listen_tcp({net.IP4_Loopback, 0})
 
 	if !testing.expectf(t, err == nil, "listen: %v", err) {
-		return {}, false
+		return false
 	}
 
 	endpoint, _ := net.bound_endpoint(listener)
-	return {listener, endpoint.port, thread.create_and_start_with_poly_data(listener, serve_fixtures)}, true
+	s.listener = listener
+	s.port = endpoint.port
+	s.thread = thread.create_and_start_with_poly_data(s, serve_fixtures)
+	return true
 }
 
 @(private = "file")
@@ -503,24 +643,24 @@ fixture_server_stop :: proc(s: ^Fixture_Server) {
 	net.close(s.listener)
 }
 
-// serve_fixtures answers each connection on `listener` with the fixture its request
+// serve_fixtures answers each connection on `s.listener` with the fixture its request
 // target names, /<content-encoding>/<fixture>, until the listener is shut down.
 @(private = "file")
-serve_fixtures :: proc(listener: net.TCP_Socket) {
+serve_fixtures :: proc(s: ^Fixture_Server) {
 	for {
-		client, _, err := net.accept_tcp(listener)
+		client, _, err := net.accept_tcp(s.listener)
 
 		if err != nil {
 			return
 		}
 
-		serve_one(client)
+		serve_one(s, client)
 		net.close(client)
 	}
 }
 
 @(private = "file")
-serve_one :: proc(client: net.TCP_Socket) {
+serve_one :: proc(s: ^Fixture_Server, client: net.TCP_Socket) {
 	request: [4096]byte
 	n := 0
 	for !strings.contains(string(request[:n]), "\r\n\r\n") {
@@ -541,6 +681,7 @@ serve_one :: proc(client: net.TCP_Socket) {
 	head: [256]byte
 
 	if encoding == "stall" {
+		sync.atomic_add(&s.stalled, 1)
 		// Never answer: hold the connection until the client closes it, or for 2 s, so a
 		// client that never closes fails its test rather than hanging the server's join.
 		net.set_option(client, .Receive_Timeout, 2 * time.Second)

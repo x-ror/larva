@@ -28,12 +28,5 @@
     // followed by the system prompt, and the PR template opens with an HTML comment.
     // Neither may start with an H1 — the frontmatter and the comment are the contract.
     "MD041": false,
-
-    // MD024 (no-duplicate-heading) stays on, but scoped to siblings. The design docs
-    // repeat a per-phase heading under each slice on purpose — e.g. "Safety invariants
-    // (verification checklist)" appears under both Slice 1b and Slice 2 in
-    // docs/lava/io-uring-proactor.md. Those are different checklists under different parents,
-    // not a copy-paste slip, and flattening them would lose the parallel structure.
-    "MD024": { "siblings_only": true },
   },
 }

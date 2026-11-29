@@ -42,11 +42,6 @@
       "why": "Incremental HTML parsing with pause/resume at <script>; must follow the WHATWG tree builder."
     },
     {
-      "ours": "pkg/std/sqlite (system sqlite3)",
-      "match": ["sqlite"],
-      "why": "node:sqlite."
-    },
-    {
       "ours": "pkg/runtime/eventloop (own io_uring/epoll loop)",
       "match": ["^core:nbio"],
       "why": "Design reference only: Lava's loop owns phases and timers with Node semantics. Read new nbio work before changing the loop."

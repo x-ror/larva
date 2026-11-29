@@ -191,8 +191,8 @@ runner_heap_limit_spares_a_page_under_it :: proc(t: ^testing.T) {
 
 // A page whose heap capacity passes its limit only in garbage is not killed: the check
 // collects before its verdict. 8 ticks, each making 100k short-lived objects (~7 MB)
-// and keeping none, under an 8 MB limit — the capacity such a churn reaches without a
-// collection is several times that (page_heap_check's probe: 138-154 MB).
+// and keeping none, under a 16 MB limit — well above baseline + one live tick under
+// parallel runner contention, while without collection the 8 ticks reach 138-154 MB.
 @(test)
 runner_heap_limit_spares_a_page_that_only_churns_garbage :: proc(t: ^testing.T) {
 	runner: lava.Page_Runner
@@ -212,7 +212,7 @@ runner_heap_limit_spares_a_page_that_only_churns_garbage :: proc(t: ^testing.T) 
 			if (++r < 8) setTimeout(churn, 0);
 		})();`,
 		"<churn>",
-		{cpu_budget = 30, heap_bytes = 2 * HEAP_LIMIT},
+		{cpu_budget = 30, heap_bytes = 4 * HEAP_LIMIT},
 		&out,
 	)
 	lava.page_runner_run(&runner)

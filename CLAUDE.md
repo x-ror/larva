@@ -67,8 +67,8 @@ this order and stop at the first real fit:
    `core:text/regex`, `core:container/*`, `core:time`, `core:strconv`). Index:
    [agents/prompts/odin-feature-reference/odin-sdk-map.md](agents/prompts/odin-feature-reference/odin-sdk-map.md).
 3. **Odin `vendor:`** — vendored third-party bindings shipped with the SDK.
-4. **C libraries already linked** — JavaScriptCore, BoringSSL, lexbor, SQLite,
-   zlib/brotli/zstd, libc/POSIX, `picohttpparser`. Extending an existing link costs nothing.
+4. **C libraries already linked** — JavaScriptCore, BoringSSL, lexbor,
+   zlib/brotli/zstd, nghttp2, libc/POSIX, `picohttpparser`. Extending an existing link costs nothing.
 5. **A new C dependency** — allowed, but must justify: license, Linux packaging
    story, CI provisioning, binary-size impact, and why 1–4 do not work. The
    licence must permit linking from both the AGPL core and the commercially

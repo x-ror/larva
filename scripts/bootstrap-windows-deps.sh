@@ -7,4 +7,3 @@ cd "$(dirname "$0")/.."
 WEBKIT_TAG="${WEBKIT_TAG:-autobuild-9cb85a0716065c461bea14a0de9fe7139e5323aa}"
 
 WEBKIT_TAG="$WEBKIT_TAG" "$BASH" scripts/fetch-webkit-windows.sh
-"$BASH" scripts/fetch-sqlite-windows.sh

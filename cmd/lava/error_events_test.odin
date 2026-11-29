@@ -28,10 +28,10 @@ onunhandledrejection = function (e) {
 Promise.reject('r');
 `
 
-// The same rejection, seen and not canceled: the page's failure.
+// The same rejection, seen and not canceled: the page's failure. Checking reason
+// and calling preventDefault on mismatch turns an unreached/corrupt event into exit 0.
 REJECTION_UNCANCELED_SOURCE :: `
-var seen = 0;
-addEventListener('unhandledrejection', function () { seen++; });
+addEventListener('unhandledrejection', function (e) { if (e.reason !== 'r') e.preventDefault(); });
 Promise.reject('r');
 `
 
@@ -43,9 +43,9 @@ onerror = function (message, source, lineno, colno, error) {
 setTimeout(function () { throw 't'; });
 `
 
-// The same throw with a handler that does not cancel.
+// The same throw with a handler that does not cancel; cancels if `error` drifted.
 ERROR_UNCANCELED_SOURCE :: `
-onerror = function () { return false; };
+onerror = function (message, source, lineno, colno, error) { return error !== 't'; };
 setTimeout(function () { throw 't'; });
 `
 

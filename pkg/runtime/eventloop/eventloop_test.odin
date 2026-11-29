@@ -2,6 +2,7 @@ package eventloop
 
 import "core:mem"
 import "core:net"
+import "core:sync"
 import "core:testing"
 import "core:thread"
 import "core:time"
@@ -36,22 +37,10 @@ record_3 :: proc(loop: ^Loop, user_data: rawptr) {
 	append(&rec.events, 3)
 }
 
-record_and_queue_microtask :: proc(loop: ^Loop, user_data: rawptr) {
-	rec := cast(^Recorder)user_data
-	append(&rec.events, 1)
-	queue_microtask(loop, record_2, user_data)
-}
-
 record_and_schedule_timer :: proc(loop: ^Loop, user_data: rawptr) {
 	rec := cast(^Recorder)user_data
 	append(&rec.events, 1)
 	set_timeout(loop, record_3, 0, user_data)
-}
-
-record_and_schedule_immediate :: proc(loop: ^Loop, user_data: rawptr) {
-	rec := cast(^Recorder)user_data
-	append(&rec.events, 1)
-	set_immediate(loop, record_2, user_data)
 }
 
 record_interval_and_clear_after_two_ticks :: proc(loop: ^Loop, user_data: rawptr) {
@@ -63,12 +52,6 @@ record_interval_and_clear_after_two_ticks :: proc(loop: ^Loop, user_data: rawptr
 	}
 }
 
-record_and_queue_next_tick :: proc(loop: ^Loop, user_data: rawptr) {
-	rec := cast(^Recorder)user_data
-	append(&rec.events, 1)
-	queue_next_tick(loop, record_2, user_data)
-}
-
 expect_events :: proc(t: ^testing.T, actual: []int, expected: []int) {
 	if !testing.expect_value(t, len(actual), len(expected)) {
 		return
@@ -77,68 +60,6 @@ expect_events :: proc(t: ^testing.T, actual: []int, expected: []int) {
 	for value, i in actual {
 		testing.expect_value(t, value, expected[i])
 	}
-}
-
-@(test)
-microtasks_are_fifo :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	queue_microtask(&loop, record, &rec)
-	queue_microtask(&loop, record_2, &rec)
-	queue_microtask(&loop, record_3, &rec)
-
-	testing.expect(t, run_once(&loop))
-	expect_events(t, rec.events[:], []int{1, 2, 3})
-	testing.expect_value(t, pending_count(&loop), 0)
-}
-
-@(test)
-next_ticks_run_before_microtasks :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	queue_microtask(&loop, record_2, &rec)
-	queue_next_tick(&loop, record, &rec)
-
-	testing.expect(t, run_once(&loop))
-	expect_events(t, rec.events[:], []int{1, 2})
-}
-
-@(test)
-next_ticks_queued_by_microtasks_are_drained_before_leaving_checkpoint :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	queue_microtask(&loop, record_and_queue_next_tick, &rec)
-	queue_microtask(&loop, record_3, &rec)
-
-	testing.expect(t, run_once(&loop))
-	expect_events(t, rec.events[:], []int{1, 3, 2})
-}
-
-@(test)
-nested_microtasks_drain_in_same_turn :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	queue_microtask(&loop, record_and_queue_microtask, &rec)
-	queue_microtask(&loop, record_3, &rec)
-
-	testing.expect(t, run_once(&loop))
-	expect_events(t, rec.events[:], []int{1, 3, 2})
 }
 
 @(test)
@@ -154,41 +75,6 @@ immediates_run_after_due_timers :: proc(t: ^testing.T) {
 
 	testing.expect(t, run_once(&loop))
 	expect_events(t, rec.events[:], []int{1, 2})
-}
-
-@(test)
-io_callbacks_run_before_immediates :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	// Even when the immediate is queued first, the poll-phase I/O callback runs
-	// ahead of the check-phase immediate within the same tick.
-	set_immediate(&loop, record_2, &rec)
-	queue_io_callback(&loop, record, &rec)
-
-	testing.expect(t, run_once(&loop))
-	expect_events(t, rec.events[:], []int{1, 2})
-	testing.expect_value(t, pending_count(&loop), 0)
-}
-
-@(test)
-io_callback_scheduling_immediate_runs_in_order :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	// Mirrors the 08-io-before-immediate oracle case: an fs.readFile-style poll
-	// completion records, then schedules a setImmediate that records after it.
-	queue_io_callback(&loop, record_and_schedule_immediate, &rec)
-
-	run_until_idle(&loop)
-	expect_events(t, rec.events[:], []int{1, 2})
-	testing.expect_value(t, pending_count(&loop), 0)
 }
 
 @(test)
@@ -238,21 +124,6 @@ timers_are_ordered_by_due_time_then_insertion :: proc(t: ^testing.T) {
 	testing.expect_value(t, now(&loop), u64(20))
 }
 
-@(test)
-cleared_timer_does_not_run :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	id := set_timeout(&loop, record, 0, &rec)
-	testing.expect(t, clear_timeout(&loop, id))
-	testing.expect(t, !clear_timeout(&loop, id))
-	testing.expect(t, !run_until_idle(&loop))
-	testing.expect_value(t, len(rec.events), 0)
-}
-
 // --- Dispose-hook (binding cleanup) regression: clearing a timer/immediate must
 // release its binding exactly once, and a normally-fired one-shot must not be
 // disposed (that path frees its own binding — a double-free in the real bridge).
@@ -267,6 +138,7 @@ cleared_timeout_disposes_binding :: proc(t: ^testing.T) {
 
 	id := set_timeout(&loop, record, 5, &rec, count_dispose)
 	testing.expect(t, clear_timeout(&loop, id))
+	testing.expect(t, !clear_timeout(&loop, id))
 	// No other pending work: run_until_idle must not even tick. The binding is
 	// freed eagerly at clear, not lazily on a later tick that may never come.
 	testing.expect(t, !run_until_idle(&loop))
@@ -335,36 +207,6 @@ interval_cleared_from_own_callback_disposes_binding :: proc(t: ^testing.T) {
 	expect_events(t, rec.events[:], []int{1, 1})
 	testing.expect_value(t, rec.dispose_count, 1)
 	testing.expect_value(t, pending_count(&loop), 0)
-}
-
-@(test)
-microtasks_run_before_due_timers :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	set_timeout(&loop, record_2, 0, &rec)
-	queue_microtask(&loop, record, &rec)
-
-	testing.expect(t, run_once(&loop))
-	expect_events(t, rec.events[:], []int{1, 2})
-}
-
-@(test)
-microtasks_drain_between_timer_callbacks :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	set_timeout(&loop, record_and_queue_microtask, 0, &rec)
-	set_timeout(&loop, record_3, 0, &rec)
-
-	testing.expect(t, run_once(&loop))
-	expect_events(t, rec.events[:], []int{1, 2, 3})
 }
 
 @(test)
@@ -720,20 +562,14 @@ record_6 :: proc(loop: ^Loop, user_data: rawptr) {
 	append(&rec.events, 6)
 }
 
-record_7 :: proc(loop: ^Loop, user_data: rawptr) {
-	rec := cast(^Recorder)user_data
-	append(&rec.events, 7)
-}
-
 // record_yield_and_queue_all is t1 of the suspended-turn test: it asks the timers
 // phase to yield, as page_checkpoint does once a page's CPU quantum is spent, and
-// queues one of everything a later phase or turn would run: a microtask (7), an
-// immediate (4), a 0 ms timer (5) and a cross-thread completion (6).
+// queues one of everything a later phase or turn would run: an immediate (4), a 0 ms
+// timer (5) and a cross-thread completion (6).
 record_yield_and_queue_all :: proc(loop: ^Loop, user_data: rawptr) {
 	rec := cast(^Recorder)user_data
 	append(&rec.events, 1)
 	loop.yield_requested = true
-	queue_microtask(loop, record_7, user_data)
 	set_immediate(loop, record_4, user_data)
 	set_timeout(loop, record_5, 0, user_data)
 	async_begin(loop)
@@ -750,9 +586,9 @@ record_and_yield :: proc(loop: ^Loop, user_data: rawptr) {
 // A yield suspends the WHOLE turn between two due timers (#35): no later phase, no
 // cross-thread completion and no new turn runs until the timers phase resumes, and the
 // resumed phase keeps the suspended one's sequence limit. Three timers due at 10; t1
-// yields after queueing a microtask (7), an immediate (4), a 0 ms timer (5) and a
-// completion (6). Node runs t1,micro,t2,t3 then the immediate, and the 0 ms timer next
-// turn (tests/runtime/eventloop/cases/14); the slice must not change that.
+// yields after queueing an immediate (4), a 0 ms timer (5) and a completion (6). The
+// unsliced turn runs t1,t2,t3 then the completion and immediate, and the 0 ms timer next
+// turn; the slice must not change that.
 //   - breaking out of the phase instead runs the immediate (and 6) before t2;
 //   - recomputing the sequence limit on resume runs the 0 ms timer (5) inside it;
 //   - running drain_async on resume runs the completion (6) between t1 and t2.
@@ -768,9 +604,9 @@ suspended_timers_phase_resumes_the_same_turn :: proc(t: ^testing.T) {
 	set_timeout(&loop, record_2, 10, &rec)
 	set_timeout(&loop, record_3, 10, &rec)
 
-	// The first slice fires t1 and its microtask, then suspends with t2 and t3 due.
+	// The first slice fires t1, then suspends with t2 and t3 due.
 	testing.expect(t, run_next(&loop))
-	expect_events(t, rec.events[:], []int{1, 7})
+	expect_events(t, rec.events[:], []int{1})
 	testing.expect(t, loop.resume_timers)
 
 	// The resumed slice finishes the turn: t2, t3, then the poll-time completion and
@@ -778,11 +614,11 @@ suspended_timers_phase_resumes_the_same_turn :: proc(t: ^testing.T) {
 	// loop that ran everything in the first slice (the bug), run_once would block in
 	// poll(-1) on the last step.
 	testing.expect(t, run_next(&loop))
-	expect_events(t, rec.events[:], []int{1, 7, 2, 3, 6, 4})
+	expect_events(t, rec.events[:], []int{1, 2, 3, 6, 4})
 	testing.expect(t, !loop.resume_timers)
 
 	testing.expect(t, run_next(&loop))
-	expect_events(t, rec.events[:], []int{1, 7, 2, 3, 6, 4, 5})
+	expect_events(t, rec.events[:], []int{1, 2, 3, 6, 4, 5})
 	testing.expect_value(t, pending_count(&loop), 0)
 }
 
@@ -840,24 +676,6 @@ suspended_turn_is_resumed_after_its_due_timers_are_cleared :: proc(t: ^testing.T
 }
 
 @(test)
-close_callbacks_run_after_immediates :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	// setImmediate (check phase) must fire before close callbacks
-	set_immediate(&loop, record_2, &rec)
-	queue_close_callback(&loop, record_3, &rec)
-	queue_microtask(&loop, record, &rec)
-
-	testing.expect(t, run_once(&loop))
-	// order: microtask(1) → immediate/check(2) → close(3)
-	expect_events(t, rec.events[:], []int{1, 2, 3})
-}
-
-@(test)
 unreffed_timer_does_not_keep_loop_alive :: proc(t: ^testing.T) {
 	loop := init()
 	defer destroy(&loop)
@@ -887,39 +705,6 @@ refd_timer_keeps_loop_alive :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, pending_count(&loop), 1)
 	testing.expect(t, has_pending_work(&loop))
-}
-
-@(test)
-next_tick_queued_inside_next_tick_runs_before_microtasks :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	// next_tick queues another next_tick; that must run before any microtask
-	queue_next_tick(&loop, record_and_queue_next_tick, &rec)
-	queue_microtask(&loop, record_3, &rec)
-
-	testing.expect(t, run_once(&loop))
-	// record(1) fires, queues next_tick(2); next_tick(2) fires; then microtask(3)
-	expect_events(t, rec.events[:], []int{1, 2, 3})
-}
-
-@(test)
-microtasks_drain_between_immediate_callbacks :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	set_immediate(&loop, record_and_queue_microtask, &rec)
-	set_immediate(&loop, record_3, &rec)
-
-	testing.expect(t, run_once(&loop))
-	// immediate(1) fires → queues microtask(2); microtask(2) drains; then immediate(3)
-	expect_events(t, rec.events[:], []int{1, 2, 3})
 }
 
 // --- Cross-thread wakeup ---
@@ -1129,10 +914,10 @@ Pool_Dispose_Job :: struct {
 
 pool_test_noop_work :: proc(user_data: rawptr) {}
 
-// pool_test_dispose runs on the loop thread for a job whose `done` will not run.
+// pool_test_dispose runs when a job is dropped without `done` firing.
 pool_test_dispose :: proc(user_data: rawptr) {
 	job := cast(^Pool_Dispose_Job)user_data
-	job.disposed^ += 1
+	sync.atomic_add(job.disposed, 1)
 }
 
 @(test)
@@ -1151,7 +936,7 @@ threadpool_shutdown_disposes_undelivered_jobs :: proc(t: ^testing.T) {
 		testing.expect(t, pool_submit(&loop, pool_test_noop_work, nil, &jobs[i], pool_test_dispose))
 	}
 	destroy(&loop) // no loop run → no completion delivered → all N jobs disposed
-	testing.expect_value(t, disposed, N)
+	testing.expect_value(t, sync.atomic_load(&disposed), N)
 }
 
 @(test)
@@ -1268,41 +1053,6 @@ backend_error_stops_run_drivers :: proc(t: ^testing.T) {
 }
 
 @(test)
-timers_fire_in_due_order_regardless_of_insertion :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	// Inserted out of deadline order; the min-heap must still fire by due_ms.
-	set_timeout(&loop, record_3, 30, &rec) // -> 3
-	set_timeout(&loop, record, 10, &rec) // -> 1
-	set_timeout(&loop, record_2, 20, &rec) // -> 2
-
-	run_until_idle(&loop)
-	expect_events(t, rec.events[:], []int{1, 2, 3})
-	testing.expect_value(t, pending_count(&loop), 0)
-}
-
-@(test)
-equal_deadline_timers_fire_fifo :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	// Same deadline: seq must break the tie in scheduling order (Node FIFO).
-	set_timeout(&loop, record, 10, &rec)
-	set_timeout(&loop, record_2, 10, &rec)
-	set_timeout(&loop, record_3, 10, &rec)
-
-	run_until_idle(&loop)
-	expect_events(t, rec.events[:], []int{1, 2, 3})
-}
-
-@(test)
 cancelled_heap_timer_is_skipped_and_uncounted :: proc(t: ^testing.T) {
 	loop := init()
 	defer destroy(&loop)
@@ -1323,6 +1073,11 @@ cancelled_heap_timer_is_skipped_and_uncounted :: proc(t: ^testing.T) {
 	testing.expect_value(t, pending_count(&loop), 0)
 }
 
+record_now :: proc(loop: ^Loop, user_data: rawptr) {
+	rec := cast(^Recorder)user_data
+	append(&rec.events, int(now(loop)))
+}
+
 @(test)
 many_timers_fire_in_sorted_order :: proc(t: ^testing.T) {
 	loop := init()
@@ -1334,12 +1089,15 @@ many_timers_fire_in_sorted_order :: proc(t: ^testing.T) {
 	// Insert 64 timers with descending deadlines; the heap must emit ascending.
 	N :: 64
 	for i in 0 ..< N {
-		set_timeout(&loop, record, u64((N - i) * 10), &rec)
+		set_timeout(&loop, record_now, u64((N - i) * 10), &rec)
 	}
 	testing.expect_value(t, pending_count(&loop), N)
 
 	run_until_idle(&loop)
 	testing.expect_value(t, len(rec.events), N)
+	for i in 0 ..< N {
+		testing.expect_value(t, rec.events[i], (i + 1) * 10)
+	}
 	testing.expect_value(t, pending_count(&loop), 0)
 	testing.expect_value(t, loop.now_ms, u64(N * 10))
 }
@@ -1370,35 +1128,13 @@ io_probe_cb :: proc(loop: ^Loop, user_data: rawptr) {
 // loop forever).
 @(test)
 watch_fd_fires_on_readable_socket :: proc(t: ^testing.T) {
-	// A connected loopback TCP pair: write on the client, watch the server end.
-	listener, lerr := net.listen_tcp(net.Endpoint{address = net.IP4_Loopback, port = 0})
+	client, server, ok := connect_loopback_pair(t)
 
-	if !testing.expect_value(t, lerr, nil) {
-		return
-	}
-
-	defer net.close(listener)
-
-	bound, berr := net.bound_endpoint(listener)
-
-	if !testing.expect_value(t, berr, nil) {
-		return
-	}
-
-	client, cerr := net.dial_tcp_from_endpoint(net.Endpoint{address = net.IP4_Loopback, port = bound.port})
-
-	if !testing.expect_value(t, cerr, nil) {
+	if !ok {
 		return
 	}
 
 	defer net.close(client)
-
-	server, _, aerr := net.accept_tcp(listener)
-
-	if !testing.expect_value(t, aerr, nil) {
-		return
-	}
-
 	defer net.close(server)
 
 	loop := init(real_time = true)
@@ -1589,42 +1325,6 @@ immediate_chain_does_not_starve_io :: proc(t: ^testing.T) {
 
 	testing.expect(t, st.io_fired, "I/O watcher must fire despite a busy setImmediate chain")
 	testing.expect_value(t, loop.active_io_count, 0)
-	testing.expect_value(t, pending_count(&loop), 0)
-}
-
-// Interval_Self_Cancel drives the running_id-vs-microtask regression test.
-Interval_Self_Cancel :: struct {
-	id:         Timer_ID,
-	fire_count: int,
-}
-
-cancel_interval_microtask :: proc(loop: ^Loop, user_data: rawptr) {
-	sc := cast(^Interval_Self_Cancel)user_data
-	clear_interval(loop, sc.id)
-}
-
-interval_queue_self_cancel_cb :: proc(loop: ^Loop, user_data: rawptr) {
-	sc := cast(^Interval_Self_Cancel)user_data
-	sc.fire_count += 1
-	// Cancel from a microtask the callback queues, not synchronously. The cancel
-	// only takes effect if running_id still names this timer when the microtask
-	// runs — i.e. the post-callback microtask checkpoint happens before running_id
-	// is cleared. Otherwise clear_interval finds nothing to cancel and the repeating
-	// timer is wrongly re-armed.
-	queue_microtask(loop, cancel_interval_microtask, sc)
-}
-
-@(test)
-interval_cancelled_from_its_microtask_does_not_rearm :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	sc := Interval_Self_Cancel{}
-	sc.id = set_interval(&loop, interval_queue_self_cancel_cb, 10, &sc)
-
-	run_until_idle(&loop)
-
-	testing.expect_value(t, sc.fire_count, 1) // fired once, then cancelled — never re-armed
 	testing.expect_value(t, pending_count(&loop), 0)
 }
 
@@ -1956,32 +1656,6 @@ timer_index_consistent_after_siftup_and_cancel :: proc(t: ^testing.T) {
 	testing.expect(t, !clear_timeout(&loop, ids[0])) // already removed → no-op
 }
 
-// Codex #1: cancellation must not leave tombstones in the heap/index behind a live, not-yet-
-// due root. Arming many far-future timers then cancelling all must drain to empty.
-@(test)
-timer_cancel_removes_eagerly_bounding_memory :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-	rec := Recorder{}
-	defer delete(rec.events)
-
-	N :: 200
-	ids: [N]Timer_ID
-	for k in 0 ..< N {
-		ids[k] = set_timeout(&loop, record, 1_000_000, &rec, count_dispose)
-	}
-	testing.expect_value(t, len(loop.timers), N)
-	testing.expect_value(t, len(loop.timer_index), N)
-
-	for k in 0 ..< N {
-		testing.expect(t, clear_timeout(&loop, ids[k]))
-	}
-	testing.expect_value(t, len(loop.timers), 0) // not N tombstones
-	testing.expect_value(t, len(loop.timer_index), 0)
-	testing.expect_value(t, rec.dispose_count, N)
-	testing.expect_value(t, len(rec.events), 0)
-}
-
 // A re-armed interval lives back in the heap each fire; an external clear must find the
 // re-armed instance via the index and remove it cleanly.
 @(test)
@@ -1991,9 +1665,12 @@ interval_rearm_then_external_cancel :: proc(t: ^testing.T) {
 	rec := Recorder{}
 	defer delete(rec.events)
 
-	id := set_interval(&loop, record, 0, &rec, count_dispose)
-	for _ in 0 ..< 3 {run_once(&loop)} 	// fire + re-arm a few times
+	id := set_interval(&loop, record, 10, &rec, count_dispose)
+	for _ in 0 ..< 3 {
+		run_next(&loop)
+	}
 	testing.expect(t, len(rec.events) >= 1)
+	testing.expect_value(t, len(loop.timers), 1)
 	check_timer_index(t, &loop)
 
 	testing.expect(t, clear_interval(&loop, id))

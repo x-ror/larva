@@ -104,6 +104,7 @@ dom_wrapper_identity_and_a_second_page_sees_nothing_of_the_first :: proc(t: ^tes
 	)
 	defer delete(first)
 	testing.expectf(t, strings.contains(first, `data-r="true,true,true,true,true,true"`), "first page: %s", first)
+	_, created_before, _ := lava.vm_pool_stats(lava.thread_vm_pool())
 
 	second := run_page(
 		`<div id=a><b>x</b></div><script>
@@ -112,6 +113,8 @@ dom_wrapper_identity_and_a_second_page_sees_nothing_of_the_first :: proc(t: ^tes
 		</script>`,
 	)
 	defer delete(second)
+	_, created_after, _ := lava.vm_pool_stats(lava.thread_vm_pool())
+	testing.expect_value(t, created_after, created_before)
 	testing.expectf(t, strings.contains(second, `data-r="undefined,undefined,true"`), "second page: %s", second)
 }
 

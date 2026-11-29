@@ -105,23 +105,39 @@ const ORIGINS = [
   ['h2', `https://127.0.0.1:${h2server.address().port}`],
 ];
 
-let failed = 0;
+const jobs = [];
 for (const [proto, origin] of ORIGINS) {
   for (const [name, coding] of CHECKS) {
-    const want = splitViews(
-      parseExpected(readFileSync(join(CASES_DIR, `${name}.expected`), 'utf8')).output,
-    ).serialize;
-    // Asynchronous: a synchronous spawn would block the server this process runs.
-    const run = await runLava(['fetch', `${origin}/go/${name}/${coding}`]);
-    const got = run.stdout.toString('utf8');
-    const stderr = run.stderr.toString('utf8');
-    if (run.status === 0 && got === want && /\(1 redirects\)/.test(stderr)) {
-      console.log(
-        `PASS ${proto} ${name} (${coding}; ${/^charset: .*$/m.exec(stderr)?.[0] ?? 'no charset line'})`,
-      );
-    } else {
-      failed++;
-      console.log(`FAIL ${proto} ${name} (${coding}): exit ${run.status}\n${stderr}`);
+    jobs.push({
+      proto,
+      name,
+      coding,
+      want: splitViews(
+        parseExpected(readFileSync(join(CASES_DIR, `${name}.expected`), 'utf8')).output,
+      ).serialize,
+      url: `${origin}/go/${name}/${coding}`,
+    });
+  }
+}
+
+const results = await Promise.all(
+  jobs.map(async (job) => ({ job, run: await runLava(['fetch', job.url]) })),
+);
+
+let failed = 0;
+for (const { job, run } of results) {
+  const { proto, name, coding, want } = job;
+  const got = run.stdout.toString('utf8');
+  const stderr = run.stderr.toString('utf8');
+  if (!run.timedOut && run.status === 0 && got === want && /\(1 redirects\)/.test(stderr)) {
+    console.log(
+      `PASS ${proto} ${name} (${coding}; ${/^charset: .*$/m.exec(stderr)?.[0] ?? 'no charset line'})`,
+    );
+  } else {
+    failed++;
+    const why = run.timedOut ? 'timed out after 15s' : `exit ${run.status}`;
+    console.log(`FAIL ${proto} ${name} (${coding}): ${why}\n${stderr}`);
+    if (!run.timedOut) {
       const at = [...want].findIndex((ch, i) => ch !== got[i]);
       console.log(`  first difference at ${at}: want ${JSON.stringify(want.slice(at, at + 40))}`);
       console.log(`                         got  ${JSON.stringify(got.slice(at, at + 40))}`);
@@ -145,10 +161,16 @@ function runLava(args) {
     const child = spawn(LAVA, args, { stdio: ['ignore', 'pipe', 'pipe'], env });
     const out = [];
     const err = [];
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, 15_000);
     child.stdout.on('data', (d) => out.push(d));
     child.stderr.on('data', (d) => err.push(d));
-    child.on('close', (status) =>
-      resolve({ status, stdout: Buffer.concat(out), stderr: Buffer.concat(err) }),
-    );
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      resolve({ status, timedOut, stdout: Buffer.concat(out), stderr: Buffer.concat(err) });
+    });
   });
 }

@@ -106,3 +106,24 @@ clear_owned_running_timer_respects_owner :: proc(t: ^testing.T) {
 	testing.expect_value(t, q.dispose_count, 1)
 	testing.expect_value(t, pending_count(&loop), 0)
 }
+
+@(test)
+clear_owned_ready_timer_respects_owner :: proc(t: ^testing.T) {
+	loop := init()
+	defer destroy(&loop)
+
+	p := Owned_Probe{}
+	p.id = set_timeout(&loop, owned_probe_fire, 0, &p, owned_probe_dispose)
+
+	testing.expect(t, !clear_timeout_owned(&loop, p.id, foreign_dispose), "foreign owner must not cancel a 0ms ready timer")
+	testing.expect(t, run_until_idle(&loop))
+	testing.expect_value(t, p.fires, 1)
+	testing.expect_value(t, p.dispose_count, 0)
+
+	q := Owned_Probe{}
+	q.id = set_timeout(&loop, owned_probe_fire, 0, &q, owned_probe_dispose)
+	testing.expect(t, clear_timeout_owned(&loop, q.id, owned_probe_dispose))
+	testing.expect(t, !run_until_idle(&loop))
+	testing.expect_value(t, q.fires, 0)
+	testing.expect_value(t, q.dispose_count, 1)
+}
