@@ -21,6 +21,7 @@ const blocked = [
   ['MUTATION_MANIFEST=/tmp/m make test-mutation', 'mutation-override'],
   ['MUTATION_BASE=HEAD make test-mutation CHANGED=1', 'mutation-override'],
   ['node scripts/run-mutations.mjs --filter=clone', 'mutation-override'],
+  ['MUTATION_HANG_FLOOR_MS=50 make test-mutation', 'mutation-override'],
   ['make check-primordials UPDATE=1', 'primordials-update'],
   ['git commit --no-verify -m x', 'no-verify'],
   ['rm tests/web/cases/url-parse.js', 'delete-oracle-or-bench'],

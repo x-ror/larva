@@ -64,6 +64,7 @@
 //   MUTATION_OPT=none|minimal|speed                # opt level of mutant builds (default none)
 //   MUTATION_TIMEOUT_MS=N                          # default per-gate bound (default 120000)
 //   manifest timeout_ms                            # per-entry override (hang pins use 30000)
+//   MUTATION_HANG_FLOOR_MS=N                       # the runner's own tests only (lib/hang-bound.mjs)
 
 import {
   appendFileSync,
@@ -77,6 +78,7 @@ import { spawnSync } from 'node:child_process';
 import { join, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VIEWS as DOM_VIEWS } from './lib/dom-oracle.mjs';
+import { HANG_FLOOR_MS, entryTimeoutMs as hangBound } from './lib/hang-bound.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (name) => {
@@ -523,36 +525,19 @@ function positiveIntMs(raw, fallback) {
 const GATE_TIMEOUT_MS = positiveIntMs(process.env.MUTATION_TIMEOUT_MS, 120_000);
 let activeTimeoutMs = GATE_TIMEOUT_MS;
 
-// A hang pin is killed BY its timeout, so its timeout is its cost: eleven of them
-// waited out 30 s each, about half of a full run (measured: 656 s for 134 entries,
-// 4 cores). The gate's own green baseline says how long a healthy run takes, so a
-// mutant that has not finished in HANG_FACTOR times that is spinning, and waiting
-// the rest of the recorded bound proves nothing more.
-//
-// Only for entries that RECORD a timeout as their reason (`expect_detail` accepts
-// "timed out"). An entry with `timeout_ms` and some other recorded reason is a slow
-// kill, not a hang — cutting it short would turn its assertion into a timeout and
-// the verdict into WRONG REASON. And never below HANG_FLOOR_MS: a bound close to
-// the baseline would time out a mutant that was about to PASS, and report a test
-// that pins nothing as killed. Neither constant is configurable for that reason.
-const HANG_FACTOR = 20;
-const HANG_FLOOR_MS = 5_000;
+// Hang pins are cut at a bound scaled from their gate's green baseline; the rule,
+// its constants and why a real run must not change them live in
+// scripts/lib/hang-bound.mjs.
+// MUTATION_HANG_FLOOR_MS lowers the floor for the runner's own tests only, whose
+// fixture gates baseline in milliseconds.
+const HANG_FLOOR = positiveIntMs(process.env.MUTATION_HANG_FLOOR_MS, HANG_FLOOR_MS);
 const baselineMs = new Map(); // gate -> ms its green baseline took (run phase only)
 
-function acceptsTimeout(m) {
-  const alts = typeof m.expect_detail === 'string' ? [m.expect_detail] : m.expect_detail;
-  return alts.some((s) => s.includes('timed out'));
-}
-
 function entryTimeoutMs(m) {
-  // spawnSync requires an unsigned integer timeout; a fractional manifest value
-  // throws ERR_OUT_OF_RANGE before any structured gate result exists.
-  if (m && typeof m.timeout_ms === 'number' && Number.isInteger(m.timeout_ms) && m.timeout_ms > 0) {
-    const base = baselineMs.get(gateKey(m));
-    if (base === undefined || !acceptsTimeout(m)) return m.timeout_ms;
-    return Math.min(m.timeout_ms, Math.max(HANG_FLOOR_MS, Math.ceil(HANG_FACTOR * base)));
-  }
-  return GATE_TIMEOUT_MS;
+  return hangBound(m, baselineMs.get(gateKey(m)), {
+    defaultMs: GATE_TIMEOUT_MS,
+    floorMs: HANG_FLOOR,
+  });
 }
 
 function withTimeout(ms, fn) {
