@@ -173,6 +173,8 @@ g_cache_index: c.int = -1
 // them. A session is shared by the server thread and the page workers, hence the mutex.
 // The map and its keys are the heap's explicitly: the callback runs under
 // runtime.default_context().
+// Deviation: Chrome partitions its session cache by network isolation key (top-level
+// site); within one Larva session, two sites' pages share resumption to a host.
 Session_Cache :: struct {
 	mutex:    sync.Mutex,
 	sessions: map[string]SSL_SESSION,

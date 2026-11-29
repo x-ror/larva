@@ -86,6 +86,11 @@ FIXTURES := [?]struct {
 		`d.textContent = x.responseText; document.body.appendChild(d); }; x.send(); }));` +
 		`</script></body>`,
 	},
+	// The document's script takes every node out of it, itself included.
+	{"/empty", `<!doctype html><script>while (document.firstChild) document.firstChild.remove()</script>`},
+	// Serializes to more than a socket's buffers hold, so a client that does not read keeps
+	// its response unwritten.
+	{"/big", `<!doctype html><body><script>document.body.textContent = 'x'.repeat(1 << 25)</script></body>`},
 	// Answered after ORIGIN_SLOW_MS: a request that stays in flight for a while.
 	{"/data", "data-from-fetch"},
 	{"/more", "more-from-xhr"},

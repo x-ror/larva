@@ -432,7 +432,9 @@ crawl_tick :: proc(page: ^lava.Page, data: rawptr) -> (alive: bool, did_work: bo
 	}
 }
 
-// crawl_capture serializes the document into job.result.body.
+// crawl_capture serializes the document into job.result.body. A document the page emptied
+// is one like any other, "" and .Ok; .Failed, the contract's capture_failed, is only for
+// one that could not be serialized.
 @(private = "file")
 crawl_capture :: proc(job: ^Crawl_Job, page: ^lava.Page) {
 	markup, ok := lava.page_serialize_html(page, job.allocator)

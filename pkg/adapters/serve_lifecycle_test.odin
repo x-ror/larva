@@ -215,6 +215,8 @@ serve_allocations_pair_through_its_allocator :: proc(t: ^testing.T) {
 		// goes with it.
 		{"/login", "&session=x&cookies=a%3D1", 200},
 		{"/login", "&cookies=a%3D1", 200},
+		// Tried on a copy of the session's jar first (seed_refusal).
+		{"/login", "&session=x&cookies=b%3D1", 200},
 		{"/a", "&cookies=__Host-x%3D1", 400},
 		// The proxy is parsed, cloned into the transfer and freed with both.
 		{"/a", "&proxy=http%3A%2F%2Fu%3Ap%40127.0.0.1%3A1", 502},

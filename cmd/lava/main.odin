@@ -188,7 +188,7 @@ workers_env_error :: proc(raw: string, set: bool) -> string {
 }
 
 // print_result routes through lava_runtime.process_write rather than fmt.println for the
-// reason globals.odin states about itself: fmt goes to core:os directly, which abandons
+// reason stdio.odin states about itself: fmt goes to core:os directly, which abandons
 // its write loop on the first errno, so `lava eval` output and the synchronous throw
 // report truncated to one pipe buffer and exited 0 on a non-blocking stdout. Measured
 // before this change: `lava eval "'x'.repeat(300000)"` delivered 65536 bytes where node -p

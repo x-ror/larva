@@ -116,7 +116,7 @@ The strongest part of the system, and the right thing to have gotten right first
 Thin, per-platform `foreign` declarations of JSC's C API. Highlights:
 
 - The global object is created from a custom `LavaGlobal` JSClass whose private
-  slot stores `Runtime_State` (`g_global_class`, `runtime_state.odin`), so the loop pointer and module
+  slot stores `Runtime_State` (`g_lava_global_class`, `runtime_state.odin`), so the loop pointer and module
   cache are **unreachable from user JavaScript** — no writable `__loop_ptr__`.
 - `jsc_init.odin` carries a Windows-only bring-up shim (`JSC::initialize` +
   disabling a broken baseline-JIT tier in the bun-webkit build) and a
@@ -281,18 +281,10 @@ native codec at every size. Removed rather than left as folklore steering review
   dead code silently disagreeing with the live one. Circular requires terminate via a pre-registered partial-exports
   entry (`__lava_precache`), and a module that throws while loading is _removed_
   from the cache so a later require re-runs it (Node parity).
-- `.mjs`/static `import`/`export` are handled by a **source transform**
-  (`js/bootstrap/esm.js`) that rewrites ESM onto the CommonJS `require`, not by JSC's native
-  module records (the classic C API only runs script-goal source). This is
-  pragmatic and works, with documented divergences (named imports from CJS).
-  Its output is _executed source_, which is why it is the one internal file the
-  runtime hands `primordials` as a factory argument: it lives in `bootstrap/`, which
-  no `#load_directory` reads, so it is never a requireable module (user code cannot
-  reach the transform),
-  and that also denies it a `require`, so `loader.js` exposes the already-built
-  table on the resolver object and `globals.odin` passes it in — failing closed if
-  it is absent, since a forged match group here is code injection into the module
-  body rather than a wrong answer.
+- A page's module scripts are handled by a **source transform**
+  (`js/internal/module_loader.js`, natives in `page_module.odin`), not by JSC's native
+  module records (the C API only runs script-goal source; the survey is in
+  `page_module.odin`). A source named `*.mjs` is refused (`page_preflight`, `page.odin`).
 - Resolution (`module_resolution.odin`) covers file probes, directory `main`/
   `index`, and `node_modules` walking. **`package.json` `"exports"` conditional
   resolution is not yet implemented** — a real gap for modern packages.

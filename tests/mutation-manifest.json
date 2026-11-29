@@ -418,6 +418,16 @@
       "expect_detail": "install JavaScriptCoreGTK"
     },
     {
+      "name": "eval_reports_exhausted_vm_pool dies when a page makes its loop before it has a VM",
+      "why": "A page refused for want of a VM would open the loop's descriptors, and nothing closes them.",
+      "class": "lifetime",
+      "source": "pkg/runtime/page.odin",
+      "find": "\tvm, ctx, vm_err := create_eval_context(pool)\n",
+      "replace": "\teventloop.init(&page.own_loop, context.allocator, real_time = true)\n\tvm, ctx, vm_err := create_eval_context(pool)\n",
+      "gate": "odin:pkg/runtime:lava_runtime.eval_reports_exhausted_vm_pool",
+      "expect_detail": "the refused page made a loop"
+    },
+    {
       "name": "timer_binding_frees_through_its_own_allocator dies when the JS_Callback is new()'d from the ambient allocator",
       "why": "The binding is made inside a proc \"c\" native, whose ambient allocator is the heap, and freed through the captured state allocator; an ambient new() is the original defect (heap memory handed to the embedder's allocator).",
       "class": "lifetime",
@@ -5326,6 +5336,16 @@
       "expect_detail": "the waited-for element is missing"
     },
     {
+      "name": "serve_answers_an_emptied_document dies when an empty document is a capture failure",
+      "why": "A page that removed all its nodes was captured; capture_failed would send the caller to Chrome for a document that is empty there too.",
+      "class": "parity",
+      "source": "pkg/adapters/crawl.odin",
+      "find": "\tif !ok {\n\t\tcrawl_end(job, .Failed, \"the document could not be serialized\")",
+      "replace": "\tif !ok || markup == \"\" {\n\t\tcrawl_end(job, .Failed, \"the document could not be serialized\")",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_answers_an_emptied_document",
+      "expect_detail": "an emptied document: want 200"
+    },
+    {
       "name": "serve_runs_actions_after_load dies when an action does not let the page settle",
       "why": "Starting the next action in the same round as the last one ran reads the page before the click's own timers and promises have, so a click-then-read flow sees the state from before the click.",
       "class": "parity",
@@ -5381,6 +5401,16 @@
       "class": "lifetime",
       "source": "pkg/adapters/serve.odin",
       "find": "\tdelete(job.document)\n",
+      "replace": "",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_allocations_pair_through_its_allocator",
+      "expect_detail": "the server leaked"
+    },
+    {
+      "name": "serve_allocations_pair_through_its_allocator dies when the trial jar is not destroyed",
+      "why": "Every request with seed cookies would leak a copy of its session's jar.",
+      "class": "lifetime",
+      "source": "pkg/adapters/serve.odin",
+      "find": "\tdefer cookie.jar_destroy(&trial)\n",
       "replace": "",
       "gate": "odin:pkg/adapters:larva_adapters.serve_allocations_pair_through_its_allocator",
       "expect_detail": "the server leaked"
@@ -5472,6 +5502,16 @@
       "source": "pkg/runtime/js/internal/cookie.js",
       "find": "    if (credentials === 'include') return true;\n",
       "replace": "    return true;\n",
+      "gate": "web:cookie-fetch",
+      "expect_detail": "got:  \"omit sends none \\\"a=1; b=2; h=1; c=3\\\"\""
+    },
+    {
+      "name": "cookie-fetch dies when the HTTP stack uses the session's jar for a page's fetch",
+      "why": "The jar would answer beside internal/cookie.js: credentials 'omit' would still send and store the session's cookies.",
+      "class": "security",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "own_cookies    = true,",
+      "replace": "own_cookies    = false,",
       "gate": "web:cookie-fetch",
       "expect_detail": "got:  \"omit sends none \\\"a=1; b=2; h=1; c=3\\\"\""
     },
@@ -7218,6 +7258,46 @@
       "expect_detail": "fetch():"
     },
     {
+      "name": "serve_request_repeating_its_sessions_proxy_is_no_override dies when any proxy parameter is an override",
+      "why": "A client that names its session's proxy on every request would never resume a TLS session, as one browser does.",
+      "class": "parity",
+      "source": "pkg/adapters/serve.odin",
+      "find": "if px.host != \"\" && !proxy.equal(px, session.proxy) {",
+      "replace": "if px.host != \"\" {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_request_repeating_its_sessions_proxy_is_no_override",
+      "expect_detail": "the session's own proxy became an override"
+    },
+    {
+      "name": "equal_compares_authority_and_credentials dies when equal ignores the credentials",
+      "why": "Two users of one proxy would count as one hop: a request's other credentials would be dropped for its session's, and its exit address linked to theirs.",
+      "class": "isolation",
+      "source": "pkg/http/proxy/proxy.odin",
+      "find": " && a.authorization == b.authorization",
+      "replace": "",
+      "gate": "odin:pkg/http/proxy:larva_proxy.equal_compares_authority_and_credentials",
+      "expect_detail": "equal took"
+    },
+    {
+      "name": "serve_refused_cookies_change_no_session dies when cookies are first tried on the session itself",
+      "why": "A request answered 400 would leave a session behind with its proxy fixed, so every later request of that name goes through it.",
+      "class": "isolation",
+      "source": "pkg/adapters/serve.odin",
+      "find": "if message := seed_refusal(s, c.req); message != \"\" {",
+      "replace": "if message := seed_refusal(s, c.req); false && message != \"\" {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_refused_cookies_change_no_session",
+      "expect_detail": "the refused request left its session behind"
+    },
+    {
+      "name": "serve_refused_cookies_change_no_session dies when cookies are tried without the session's own",
+      "why": "A cookie refused for what the jar holds would be refused only after the ones before it were stored.",
+      "class": "isolation",
+      "source": "pkg/adapters/serve.odin",
+      "find": "\t\tcookie.jar_copy(&trial, &session.net.jar, s.allocator)\n",
+      "replace": "\t\tcookie.jar_init(&trial, s.allocator)\n",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_refused_cookies_change_no_session",
+      "expect_detail": "the refused request changed its session's cookies"
+    },
+    {
       "name": "serve_does_not_evict_a_session_in_use dies when eviction ignores a session's references",
       "why": "The evicted session's next request makes a second one under its id, with an empty jar, while the first still renders.",
       "class": "lifetime",
@@ -7226,6 +7306,16 @@
       "replace": "if (oldest == nil",
       "gate": "odin:pkg/adapters:larva_adapters.serve_does_not_evict_a_session_in_use",
       "expect_detail": "a was evicted while in use"
+    },
+    {
+      "name": "serve_evicts_a_session_whose_response_is_unread dies when a connection holds its session until it closes",
+      "why": "A client with a new session id per request and a socket it never reads would grow the session table past max_sessions, unbounded by max_inflight.",
+      "class": "lifetime",
+      "source": "pkg/adapters/serve.odin",
+      "find": "\t\tc.network = {}\n\t\tsession_release(s, c.session)\n\t\tc.session = nil\n",
+      "replace": "",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_evicts_a_session_whose_response_is_unread",
+      "expect_detail": "an unread response kept its session in the table"
     },
     {
       "name": "a_polled_function_is_held_to_the_heap_limit dies when a poll skips the heap check",
@@ -7268,14 +7358,24 @@
       "expect_detail": "the page leaked"
     },
     {
-      "name": "page_close_reports_before_the_loop_goes dies when page_close reports after the loop's close",
+      "name": "page_close_reports_before_the_loop_goes dies when page_close reports after its teardown",
       "why": "A top-level throw's report would wait behind the join of a blocked pool worker.",
       "class": "lifetime",
       "source": "pkg/runtime/page.odin",
       "find": "\tif report != nil {\n\t\treport(page.result, report_data)\n\t}\n",
-      "replace": "\tif page.loop != nil {\n\t\tpage.loop.destroyed = true\n\t}\n\n\tif report != nil {\n\t\treport(page.result, report_data)\n\t}\n",
+      "replace": "\tdefer if report != nil {\n\t\treport(page.result, report_data)\n\t}\n",
       "gate": "odin:pkg/runtime:lava_runtime.page_close_reports_before_the_loop_goes",
       "expect_detail": "the report hook ran after the loop was destroyed"
+    },
+    {
+      "name": "eval_reports_a_top_level_throw_before_teardown dies when eval reports after page_close",
+      "why": "A top-level throw's report would wait behind the teardown, which joins a blocked pool worker.",
+      "class": "lifetime",
+      "source": "pkg/runtime/runtime.odin",
+      "find": "\treturn page_close(&page, report = report, report_data = report_data)\n",
+      "replace": "\tresult := page_close(&page)\n\treturn reported(result, report, report_data)\n",
+      "gate": "odin:pkg/runtime:lava_runtime.eval_reports_a_top_level_throw_before_teardown",
+      "expect_detail": "eval reported after its teardown"
     },
     {
       "name": "performance_time_origin_is_the_pages dies when pages share one monotonic origin",

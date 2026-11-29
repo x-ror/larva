@@ -48,7 +48,8 @@ import proxy "lava:pkg/http/proxy"
 //   cookies   seed cookies, stored in the request's jar before navigation as if the
 //             target URL had set them: `name=value; name2=value2`, or a JSON array of
 //             set-cookie-strings (`["a=1; Domain=example.com; HttpOnly"]`) when they
-//             need attributes. A cookie the jar refuses is a bad_request.
+//             need attributes. A cookie the jar refuses is a bad_request, which makes no
+//             session and leaves an existing one as it was.
 //   proxy     `http://[user:password@]host[:port]`: the navigation and the page's own
 //             fetch/XMLHttpRequest go through this HTTP proxy — absolute-form for http
 //             targets, a CONNECT tunnel for https, Basic Proxy-Authorization from the
@@ -143,7 +144,8 @@ Error_Code :: enum {
 	Selector_Not_Found,
 	// The page was killed by its CPU budget (or another per-page limit).
 	Page_Killed,
-	// The document could not be captured (serialized).
+	// The document could not be captured (serialized). Not an emptied one: that is a 200
+	// with an empty body.
 	Capture_Failed,
 	// An action failed: no element matched, a waitFor timed out, an eval threw.
 	// HEADER_ACTIONS says which.

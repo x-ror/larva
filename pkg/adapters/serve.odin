@@ -123,8 +123,8 @@ Conn :: struct {
 	job:       ^Render_Job,
 	// Counted in Server.inflight.
 	counted:   bool,
-	// The request's cookie jar's owner, from admission to conn_close: a named session's
-	// or the request's own. Holds one reference.
+	// The request's cookie jar's owner, from admission to its response (conn_respond): a
+	// named session's or the request's own. Holds one reference.
 	session:   ^Session,
 	// What the navigation and the page both go through: that session, and the request's
 	// proxy when it is not the session's.
@@ -526,16 +526,21 @@ conn_request :: proc(c: ^Conn, method, target: string) {
 	s.inflight += 1
 	c.counted = true
 	c.admitted = time.tick_now()
-	c.session = session_acquire(s, c.req.session, c.req.proxy, c.admitted)
-	c.network = {
-		session = &c.session.net,
+	session_sweep(s, c.admitted)
+
+	// Before the session is made or found: a refused request changes none.
+	if c.req.cookies != "" {
+		if message := seed_refusal(s, c.req); message != "" {
+			conn_fail(c, .Bad_Request, message)
+			return
+		}
 	}
 
-	if c.req.proxy.host != "" && !proxy.equal(c.req.proxy, c.session.net.proxy) {
-		c.network.proxy_override = c.req.proxy
-	}
+	c.session = session_acquire(s, c.req.session, c.req.proxy, c.admitted)
+	c.network = request_network(&c.session.net, c.req.proxy)
 
 	if c.req.cookies != "" {
+		// Refused only when a page of the same session changed the jar since seed_refusal.
 		if message := seed_cookies(&c.session.net.jar, c.req.url, c.req.cookies); message != "" {
 			conn_fail(c, .Bad_Request, message)
 			return
@@ -776,6 +781,13 @@ conn_respond :: proc(c: ^Conn, code: Error_Code, content_type, body: string, ren
 		if header_safe(strings.to_string(jar_json)) {
 			fmt.sbprintf(&b, "%s: %s\r\n", HEADER_COOKIES, strings.to_string(jar_json))
 		}
+
+		// The last use of the session by this request: its navigation has reported and its
+		// page is closed, or neither began. A peer slow to read the response holds it no
+		// longer, so the references are the in-flight requests' alone (session_acquire).
+		c.network = {}
+		session_release(s, c.session)
+		c.session = nil
 	}
 
 	if c.counted {
@@ -887,15 +899,25 @@ conn_close :: proc(c: ^Conn) {
 	free(c)
 }
 
-// session_acquire returns the session named `id` with a reference taken, made on first
-// use with `px` as its proxy, or a fresh unnamed one for id "". Idle sessions past their
-// TTL are swept first, and a new named one evicts the least recently used idle one when
-// the table is full: both are O(sessions), once per admitted request. A session a request
-// still holds is never evicted — a second one would be made under its id, with an empty
-// jar — so the table can exceed max_sessions by as many as max_inflight allows.
+// request_network is what a request whose `proxy` parameter is `px` (zero for none) goes
+// through: its session, and `px` when that is not the session's own. Repeating the
+// session's proxy is not an override, which would never resume the session's TLS
+// sessions. Borrows both.
+@(private)
+request_network :: proc(session: ^net_session.Session, px: proxy.Proxy) -> (network: lava.Page_Network) {
+	network.session = session
+
+	if px.host != "" && !proxy.equal(px, session.proxy) {
+		network.proxy_override = px
+	}
+
+	return
+}
+
+// session_sweep drops the idle sessions past their TTL. O(sessions), like the eviction in
+// session_acquire; each runs once per admitted request.
 @(private = "file")
-session_acquire :: proc(s: ^Server, id: string, px: proxy.Proxy, now: time.Tick) -> ^Session {
-	context.allocator = s.allocator
+session_sweep :: proc(s: ^Server, now: time.Tick) {
 	ttl := time.Duration(s.cfg.session_ttl_ms) * time.Millisecond
 	stale := make([dynamic]^Session, 0, 0, context.temp_allocator)
 	for _, session in s.sessions {
@@ -907,7 +929,17 @@ session_acquire :: proc(s: ^Server, id: string, px: proxy.Proxy, now: time.Tick)
 	for session in stale {
 		session_drop(s, session)
 	}
+}
 
+// session_acquire returns the session named `id` with a reference taken, made on first
+// use with `px` as its proxy, or a fresh unnamed one for id "". A new named one evicts the
+// least recently used idle one when the table is full. A session a request still holds is
+// never evicted — a second one would be made under its id, with an empty jar — so the
+// table can exceed max_sessions by as many as max_inflight allows: a request holds its
+// session no longer than it counts as in flight (conn_respond).
+@(private = "file")
+session_acquire :: proc(s: ^Server, id: string, px: proxy.Proxy, now: time.Tick) -> ^Session {
+	context.allocator = s.allocator
 	session: ^Session
 
 	if id != "" {
@@ -971,6 +1003,23 @@ session_free :: proc(s: ^Server, session: ^Session) {
 	net_session.destroy(&session.net)
 	delete(session.id)
 	free(session)
+}
+
+// seed_refusal is seed_cookies' message for `req` with nothing stored: it seeds a copy of
+// the jar the request would use, because a cookie can be refused for what the jar holds
+// (a Secure one it would shadow) and the list must be stored whole or not at all.
+@(private = "file")
+seed_refusal :: proc(s: ^Server, req: Render_Request) -> string {
+	trial: cookie.Jar
+
+	if session := s.sessions[req.session]; session != nil {
+		cookie.jar_copy(&trial, &session.net.jar, s.allocator)
+	} else {
+		cookie.jar_init(&trial, s.allocator)
+	}
+
+	defer cookie.jar_destroy(&trial)
+	return seed_cookies(&trial, req.url, req.cookies)
 }
 
 // seed_cookies stores a request's `cookies` parameter in `jar` as if `url` had set

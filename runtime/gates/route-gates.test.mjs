@@ -220,7 +220,7 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
     'pkg/http/http.odin',
     'pkg/adapters/serve.odin',
     'pkg/runtime/page_driver.odin',
-    'pkg/runtime/typed_array_test.odin',
+    'pkg/runtime/vm_pool_test.odin',
     'pkg/profile/profile.odin',
     'README.md',
   ];

@@ -139,9 +139,7 @@ Pre_Run_Hook :: proc(user_data: rawptr) -> bool
 //   then killed. The CLI passes its printer here to keep that
 //   order: eval's loop teardown joins the loop's pool workers (in Larva,
 //   eventloop.close_finish in page_close), and printing after eval returned left
-//   Lava hanging with empty stderr. Pinned by
-//   tests/stdio/uncaught-before-teardown.test.mjs and
-//   pkg/runtime/eval_report_hook_test.odin.
+//   Lava hanging with empty stderr. Pinned by pkg/runtime/eval_report_hook_test.odin.
 //
 // The hook runs on eval's thread while the loop and the context are still alive, but
 // must not touch JS or the loop: it is a reporter (the CLI's print_result writes

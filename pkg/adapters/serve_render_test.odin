@@ -438,6 +438,33 @@ serve_reports_a_page_killed_by_its_cpu_budget :: proc(t: ^testing.T) {
 	testing.expectf(t, after.status == 200, "the worker did not serve on after the kill: %s", describe(after))
 }
 
+// A document its script emptied is a document: 200 with nothing in it, not capture_failed.
+@(test)
+serve_answers_an_emptied_document :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	r := render(s.server.port, origin.port, "/empty")
+	defer reply_destroy(&r)
+	testing.expectf(
+		t,
+		r.status == 200 && reply_header(r, "Content-Length") == "0" && r.body == "",
+		"an emptied document: want 200 and no body: %s",
+		describe(r),
+	)
+}
+
 // The proxy fixture's credentials, `u:p`, as Basic.
 @(private = "file")
 PROXY_AUTH :: "Proxy-Authorization: Basic dTpw\r\n"

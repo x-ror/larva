@@ -184,6 +184,20 @@ eval_reports_exhausted_vm_pool :: proc(t: ^testing.T) {
 		!strings.contains(result.message, "JavaScriptCoreGTK"),
 		"pool exhaustion reported as a missing runtime",
 	)
+
+	// A page refused for want of a VM has no context to close a loop with: page_close
+	// must find none, and none of its descriptors may have been opened.
+	page: Page
+	testing.expect(t, !page_create(&page, loop = {clock = .Real_Time}), "a page was made with every pooled VM busy")
+	testing.expectf(
+		t,
+		page.loop == nil && page.own_loop.backend == .Unavailable,
+		"the refused page made a loop: %v, backend %v",
+		page.loop,
+		page.own_loop.backend,
+	)
+	refused := page_close(&page)
+	result_destroy(&refused)
 }
 
 // JSC's job queue belongs to the VM, not the context. When the watchdog cuts an

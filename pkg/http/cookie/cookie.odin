@@ -173,6 +173,24 @@ jar_clear :: proc(jar: ^Jar) {
 	clear(&jar.cookies)
 }
 
+// jar_copy makes `dst`, which no other thread may see yet, a jar of `src`'s cookies with
+// `allocator`; jar_destroy it like any other. A caller that must know whether a list of
+// cookies would be stored whole tries it on one (pkg/adapters' seed_refusal).
+jar_copy :: proc(dst, src: ^Jar, allocator := context.allocator) {
+	jar_init(dst, allocator)
+	sync.guard(&src.mutex)
+	dst.next_id = src.next_id
+	for c in src.cookies {
+		c := c
+		c.name = strings.clone(c.name, allocator)
+		c.value = strings.clone(c.value, allocator)
+		c.domain = strings.clone(c.domain, allocator)
+		c.path = strings.clone(c.path, allocator)
+		c.site = c.domain[len(c.domain) - len(c.site):]
+		append(&dst.cookies, c)
+	}
+}
+
 // set_cookie parses one Set-Cookie value (or one document.cookie assignment) received
 // from `url` and stores, replaces or deletes the cookie it describes.
 //
