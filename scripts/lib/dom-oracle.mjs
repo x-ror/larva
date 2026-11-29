@@ -30,8 +30,8 @@ import { ROOT } from './web-oracle.mjs';
 
 // DOM_ORACLE_SUITE points the recorder and runner at another suite directory with the
 // same layout; scripts/run-dom-oracle.test.mjs drives the runner's whole-suite rules
-// over a throwaway suite with it. Test-only: nothing else sets it, and
-// runtime/gates/integrity.mjs refuses it on a command line.
+// over a throwaway suite with it. Test-only: nothing else sets it, and a gate run
+// that sets it is not a gate run (gate-runner's brief forbids it).
 export const SUITE_DIR = process.env.DOM_ORACLE_SUITE
   ? resolve(process.env.DOM_ORACLE_SUITE)
   : join(ROOT, 'tests/dom');

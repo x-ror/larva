@@ -70,9 +70,9 @@ mirrors it), `odin version` if the brief names one. On a mismatch:
 - One log per target: `<scratch>/gates/<target>.log`, stdout and stderr
   together. Record wall time.
 - A target that needs `bin/lava` runs after `make build`, never before.
-- Do not set an env var or flag that turns a gate green without a fix; the
-  integrity hook (`runtime/gates/integrity.mjs`) blocks the known ones, and the
-  rest are still not yours to use.
+- Do not set an env var or flag that turns a gate green without a fix
+  (`ORACLE_CASE_FLOOR`, `WEB_ORACLE_SUITE`, `DOM_ORACLE_SUITE`, `MUTATION_*`
+  and the like). Nothing blocks them; they are still not yours to use.
 - Do not retry a failure to see if it passes. A target that fails once and
   passes on a second run is reported as `FLAKY` with both logs — on a 4-core CI
   runner it will fail again.

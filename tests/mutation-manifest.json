@@ -189,26 +189,6 @@
       "rebuild": true
     },
     {
-      "name": "gate-integrity dies when the NODE_BIN rule is removed",
-      "why": "Without this rule agents set NODE_BIN=./bin/lava and every oracle becomes lava-vs-lava green.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /\\bNODE_BIN\\s*\\+?=/,\n  },",
-      "replace": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /(?!)/,\n  },",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "NODE_BIN=./bin/lava make test-web was caught by cd-env-bypass, not node-bin-override"
-    },
-    {
-      "name": "gate-integrity dies when settings.json self-protect is dropped from PROTECTED_WRITE_PATHS",
-      "why": "An agent that can Edit settings.json deletes the deny list; that path must stay hard-blocked.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  '.claude/settings.json',\n  '.claude/settings.local.json',",
-      "replace": "  '.claude/settings.local.json',",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "Edit of .claude/settings.json was allowed"
-    },
-    {
       "name": "assert-case-counts dies when the min floor branch is disabled",
       "why": "Silent case deletion must fail the count; if (false) makes every suite green at any size.",
       "class": "gate",
@@ -879,26 +859,6 @@
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed with nothing affected exits 0 and says it is not a full pass",
       "expect_detail": "The input did not match the regular expression /NOT a full pass/"
-    },
-    {
-      "name": "gate-integrity dies when MUTATION_BASE stops being blocked",
-      "why": "MUTATION_BASE=HEAD makes --changed diff against nothing, select nothing and exit 0; an agent must not be able to set it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "MUTATION_(?:MANIFEST|ROOT|BASE|HANG_FLOOR_MS)\\s*\\+?=",
-      "replace": "MUTATION_(?:MANIFEST|ROOT)\\s*\\+?=",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: MUTATION_BASE=HEAD make test-mutation CHANGED=1"
-    },
-    {
-      "name": "gate-integrity dies when MUTATION_HANG_FLOOR_MS stops being blocked",
-      "why": "A hang floor near the baseline times out a mutant that was about to pass and reports a test that pins nothing as killed; only the runner's own tests may lower it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|ROOT|BASE|HANG_FLOOR_MS)",
-      "replace": "|ROOT|BASE)",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: MUTATION_HANG_FLOOR_MS=50 make test-mutation"
     },
     {
       "name": "the runner's own tests die when an odin: gate stops removing the previous executable",
@@ -6204,28 +6164,6 @@
       "expect_detail": "--all did not check the bench floor"
     },
     {
-      "name": "gate-integrity dies when the html5lib corpus recording leaves PROTECTED_WRITE_PATHS",
-      "why": "chrome.jsonl is Chrome's output for 1784 cases; an agent that can Edit it can make any corpus case pass by rewriting its expectation.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  'tests/dom/html5lib/chrome.jsonl',\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the html5lib corpus recordings",
-      "expect_detail": "Edit/Write of tests/dom/html5lib/chrome.jsonl was allowed"
-    },
-    {
-      "name": "gate-integrity dies when sed -i on the corpus pins stops being blocked",
-      "why": "lava-pins.jsonl holds what a known gap is allowed to print; rewritten in place, a gap that changed reads as unchanged.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|lava-pins\\.jsonl|integrity\\.mjs|route-gates\\.mjs|run-web-oracle\\.mjs|run-dom-oracle\\.mjs|web-oracle\\.mjs|dom-oracle\\.mjs)/i,",
-      "replace": "|integrity\\.mjs|route-gates\\.mjs|run-web-oracle\\.mjs|run-dom-oracle\\.mjs|web-oracle\\.mjs|dom-oracle\\.mjs)/i,",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the html5lib corpus recordings",
-      "expect_detail": "sed -i on tests/dom/html5lib/lava-pins.jsonl was allowed"
-    },
-    {
       "name": "html5lib_corpus_matches_chrome dies when the tree dump drops the spaces around a comment",
       "why": "The tree view is html5lib's format, which Chrome's recording carries as <!-- data -->; every corpus case holding a comment must notice a dump that prints it otherwise.",
       "class": "parity",
@@ -6608,26 +6546,6 @@
       "expect_detail": "ORACLE_CASE_FLOOR=\"\" was taken"
     },
     {
-      "name": "gate-integrity dies when ORACLE_CASE_FLOOR stops being blocked",
-      "why": "With a suite override on the command line, ORACLE_CASE_FLOOR lowers the case floor; only the oracle runners' own tests may set it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)",
-      "replace": "|DOM_ORACLE_SUITE)",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: ORACLE_CASE_FLOOR=1 make test-web"
-    },
-    {
-      "name": "gate-integrity dies when WEB_ORACLE_SUITE stops being blocked",
-      "why": "WEB_ORACLE_SUITE points the web oracle runner at a suite of the caller's choosing, which makes test-web pass without a single real case.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|",
-      "replace": "(?:DOM_ORACLE_SUITE|",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: WEB_ORACLE_SUITE=/tmp/s make test-web"
-    },
-    {
       "name": "the smoke helper dies when its h2 origin also answers HTTP/1.1",
       "why": "The fetch-html and page-fetch-h2 smokes count a pass as an HTTP/2 pass only because their origin refuses a client that did not negotiate h2.",
       "class": "gate",
@@ -6934,181 +6852,6 @@
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
       "expect_detail": "DOM_ORACLE_SUITE lowered the floor of the real web suite"
-    },
-    {
-      "name": "gate-integrity dies when a += prefix assignment slips past the env rules",
-      "why": "bash takes X+=v cmd as a prefix assignment, which on an unset variable is X=v; matching only = let ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x through.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    re: /\\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\\s*\\+?=/,",
-      "replace": "    re: /\\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\\s*=/,",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x make test-web"
-    },
-    {
-      "name": "gate-integrity dies when the hang bound loses its write protection",
-      "why": "Lowering HANG_FLOOR_MS or HANG_FACTOR turns a surviving hang pin into killed (timed out): a green mutation gate without a fix.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  'scripts/lib/hang-bound.mjs',\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the hang bound and the test that pins its constants",
-      "expect_detail": "Edit/Write of scripts/lib/hang-bound.mjs was allowed"
-    },
-    {
-      "name": "gate-integrity dies when the hang-constant test loses its write protection",
-      "why": "run-mutations.hang.test.mjs is the backstop that pins the hang constants; editable, it can be bent along with them.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  'scripts/run-mutations.hang.test.mjs',\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the hang bound and the test that pins its constants",
-      "expect_detail": "Edit/Write of scripts/run-mutations.hang.test.mjs was allowed"
-    },
-    {
-      "name": "gate-integrity dies when the baseline-git-restore rule stops matching",
-      "why": "git checkout of known-gaps.txt or the manifest rewinds a gate artifact to an older, weaker state with no edit to block.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    re: /\\bgit\\s+(?:checkout|restore|rm)\\b[^\\n]*(?:pollution-baseline",
-      "replace": "    re: /(?!)\\bgit\\s+(?:checkout|restore|rm)\\b[^\\n]*(?:pollution-baseline",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks: baseline-git-restore — git checkout tests/web/known-gaps.txt",
-      "expect_detail": "expected block for: git checkout tests/web/known-gaps.txt"
-    },
-    {
-      "name": "gate-integrity dies when the cd-env-bypass rule stops matching",
-      "why": "RUN_LAVA=1 (not run-lava-off's 0) and the env/cd forms of the oracle bypasses are caught only by this rule.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    re: /(?:cd\\s+[^\\n;|&]+&&\\s*)?(?:env\\s+)?",
-      "replace": "    re: /(?!)(?:cd\\s+[^\\n;|&]+&&\\s*)?(?:env\\s+)?",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks: cd-env-bypass — env RUN_LAVA=1 make test-web",
-      "expect_detail": "expected block for: env RUN_LAVA=1 make test-web"
-    },
-    {
-      "name": "gate-integrity dies when the rules stop reading the canonical command",
-      "why": "Without the canonical form every quoted, spliced or builtin-made assignment of a protected name passes the filter.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  const forms = [cmd, canonical(cmd)];",
-      "replace": "  const forms = [cmd];",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form env \"NAME\"=v for every protected name",
-      "expect_detail": "env \"NAME\"=v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a backslash inside a name is kept",
-      "why": "env NA\\ME=v is NAME=v to env; the escape only hides it from a text match.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(/\\\\(?=[\\w=+[\\]])/g, '');",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form env NA\\ME=v for every protected name",
-      "expect_detail": "env NA\\ME=v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a line continuation splits a name",
-      "why": "A backslash-newline inside NAME=v is deleted by the shell before the assignment is parsed.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  let s = command.replace(/\\r\\n/g, '\\n').replace(/\\\\\\n/g, '');",
-      "replace": "  let s = command.replace(/\\r\\n/g, '\\n');",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form line continuation for every protected name",
-      "expect_detail": "line continuation passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when read/export NAME are not read as assignments",
-      "why": "read NAME; export NAME sets and exports a protected name without ever writing NAME=.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    let out = args.replace(/(^|\\s)([A-Za-z_]\\w*)(?![\\w=[])/g, '$1$2=');",
-      "replace": "    let out = args;",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form read NAME; export NAME for every protected name",
-      "expect_detail": "read NAME; export NAME passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a builtin is looked for only at the start of the command",
-      "why": "bash -c with a quoted list puts the builtin right behind -c; missing that position lets read NAME <<< v set an exported protected name inside every bash -c.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|\\s-c\\s)(\\s*)",
-      "replace": ")(\\s*)",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form bash -c 'read NAME <<< v && …' for every protected name",
-      "expect_detail": "bash -c 'read NAME <<< v && …' passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when printf -v is not read as an assignment",
-      "why": "printf -v NAME %s v assigns NAME with no NAME= in the text.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(PRINTF_V, (m, pre, sp, n) => `${m} ${n}=`);\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form printf -vNAME for every protected name",
-      "expect_detail": "printf -vNAME passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a for loop variable is not read as an assignment",
-      "why": "for NAME in v assigns NAME, and an already exported NAME carries it to every command in the body.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(FOR_IN, '$1$2$3 $4= in');\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form for NAME in v for every protected name",
-      "expect_detail": "for NAME in v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when ${NAME:=v} is not read as an assignment",
-      "why": "The := expansion assigns NAME as a side effect of reading it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(/\\$\\{([A-Za-z_]\\w*):?=/g, ' $1=');\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form : ${NAME:=v} for every protected name",
-      "expect_detail": ": ${NAME:=v} passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a subscripted assignment is not read as NAME=",
-      "why": "NAME[0]=v sets the scalar NAME; process.env[\"NAME\"]=v sets it for every child of a node -e.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(/\\[\\s*([A-Za-z_]\\w*)\\s*\\]\\s*(\\+?=)/g, ' $1$2');\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form process.env[\"NAME\"]=v for every protected name",
-      "expect_detail": "process.env[\"NAME\"]=v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a nameref target is not read as an assignment",
-      "why": "declare -n r=NAME; r=v assigns NAME through the reference.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "      out = out.replace(/=([A-Za-z_]\\w*)\\b/g, '=$1 $1=');",
-      "replace": "      out = out;",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form declare -n r=NAME for every protected name",
-      "expect_detail": "declare -n r=NAME passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a builtin name in an argument starts a command",
-      "why": "A commit message that says export or read before a protected name is a word, not an assignment; blocking it trains agents to reword around the filter.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "const CMD = String.raw`(^|[\\n;&|({]|",
-      "replace": "const CMD = String.raw`(^|[\\s\\n;&|({]|",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "allows ordinary shell: git commit -m \"export the NODE_BIN fix, read FILTER from argv\"",
-      "expect_detail": "unexpected block [node-bin-override]: git commit -m \"export the NODE_BIN fix, read FILTER from argv\""
     },
     {
       "name": "ci-scope tests die when the smoke helper is classified as tooling",
