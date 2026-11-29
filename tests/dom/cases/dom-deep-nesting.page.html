@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>deep nesting</title></head>
+<body>
+<pre id="log"></pre>
+<div id="host"></div>
+<script>
+// Serializing a deeply nested tree without a stack per level (#183). Chrome's parser
+// stops nesting at 512 levels and lexbor's does not, but every element still
+// serializes as a start and an end tag, so the lengths agree however deep each tree
+// is. 20000 is what Chrome records in time; the depth that crashed (200000) is
+// pkg/html's deep_trees_serialize_without_recursion.
+function log(s) {
+  document.getElementById('log').appendChild(document.createTextNode(String(s) + '\n'));
+}
+function lengths(label, markup) {
+  var e = document.createElement('div');
+  e.innerHTML = markup;
+  log(label + ' inner ' + e.innerHTML.length + ' outer ' + e.outerHTML.length);
+}
+lengths('template x20000', '<template>'.repeat(20000));
+lengths('template>div x10000', '<template><div>'.repeat(10000));
+lengths('div>template x10000', '<div><template>'.repeat(10000));
+lengths('template>b>text x10000', '<template><b>t'.repeat(10000));
+
+// A template's own children (appendChild on the element) are not serialized; its
+// content is. The tree view shows both, the content first.
+var t = document.createElement('template');
+t.innerHTML = '<b>content</b><template><i>inner</i></template>';
+t.appendChild(document.createElement('u'));
+document.getElementById('host').appendChild(t);
+document.getElementById('host').appendChild(document.createElement('s'));
+log('host inner ' + document.getElementById('host').innerHTML);
+</script>
+</body>
+</html>

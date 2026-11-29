@@ -192,6 +192,18 @@ template_content :: proc(node: Node) -> Node {
 	return larva_html_template_content(node)
 }
 
+// template_host is template_content's inverse: the template whose content fragment
+// `node` is; nil for any other node, a plain DocumentFragment included. The walks
+// climb out of a template's content through it, the fragment having no parent.
+@(private)
+template_host :: #force_inline proc(node: Node) -> Node {
+	if node_type(node) != .Document_Fragment {
+		return nil
+	}
+
+	return larva_html_template_host(node)
+}
+
 // namespace_of returns an element's namespace; .None for any other node.
 namespace_of :: proc(node: Node) -> Namespace {
 	if node_type(node) != .Element {

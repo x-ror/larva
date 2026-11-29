@@ -46,6 +46,7 @@ lxb_dom_attr_local_name :: proc(attr: Attr, len: ^c.size_t) -> [^]u8 {len^ = 0; 
 lxb_dom_processing_instruction_target_noi :: proc(pi: Node, len: ^c.size_t) -> [^]u8 {len^ = 0; return nil}
 larva_html_layout :: proc(count: ^c.size_t) -> [^]Layout_Entry {count^ = 0; return nil}
 larva_html_template_content :: proc(node: Node) -> Node {return nil}
+larva_html_template_host :: proc(node: Node) -> Node {return nil}
 larva_html_doctype_part :: proc(node: Node, part: c.int, len: ^c.size_t) -> [^]u8 {len^ = 0; return nil}
 larva_html_parse_fragment :: proc(doc: lxb_document, ctx: [^]u8, ctx_len: c.size_t, html: [^]u8, len: c.size_t) -> Node {
 	return nil

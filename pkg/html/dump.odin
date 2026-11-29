@@ -39,24 +39,89 @@ dump_tree :: proc(node: Node, allocator := context.allocator) -> (dump: string, 
 
 	// A template's parsed children are in its content, a separate tree (serialize.odin's
 	// write_children takes the same turn).
-	parent := node
+	container := node
 
 	if content := template_content(node); content != nil {
-		parent = content
+		container = content
 	}
 
-	for child := first_child(parent); child != nil; child = next_sibling(child) {
-		if !walk(&d, child, 0) || d.failed {
-			strings.builder_destroy(&b)
-			return "", false
-		}
+	if !walk(&d, container) || d.failed {
+		strings.builder_destroy(&b)
+		return "", false
 	}
 
 	return strings.to_string(b), true
 }
 
+// walk dumps what is under `container`, in tree order with a template's content before
+// its own children. Like serialize.odin's write_children it keeps no stack — down
+// through first_child (and template_content), back up through parent (and
+// template_host) — because a tree can be deeper than any thread's stack: the walk
+// recursed once per level until #183, and `lava html --tree` crashed at 50000 nested
+// `<div>` (deep_trees_dump_without_recursion). It stops at the first refused write.
 @(private = "file")
-walk :: proc(d: ^Dump, node: Node, depth: int) -> bool {
+walk :: proc(d: ^Dump, container: Node) -> bool {
+	n := first_child(container)
+	depth := 0
+
+	for n != nil && !d.failed {
+		dump_node(d, n, depth) or_return
+
+		// Down: into the content first, under its `content` line two levels deeper,
+		// then into the element's own children.
+		if node_type(n) == .Element {
+			if first := first_child(template_content(n)); first != nil {
+				n = first
+				depth += 2
+				continue
+			}
+		}
+
+		if first := first_child(n); first != nil {
+			n = first
+			depth += 1
+			continue
+		}
+
+		// Across, or up to the first ancestor with a next sibling. Leaving a template's
+		// content lands on the template, whose own children come next.
+		for {
+			if next := next_sibling(n); next != nil {
+				n = next
+				break
+			}
+
+			up := parent(n)
+
+			if up == container || up == nil {
+				return true
+			}
+
+			if host := template_host(up); host != nil {
+				depth -= 2
+				n = host
+
+				if first := first_child(host); first != nil {
+					n = first
+					depth += 1
+					break
+				}
+
+				continue
+			}
+
+			depth -= 1
+			n = up
+		}
+	}
+
+	return true
+}
+
+// dump_node writes `node`'s own lines: the node, an element's attributes, a template's
+// `content` line. False for a node an HTML parser does not produce.
+@(private = "file")
+dump_node :: proc(d: ^Dump, node: Node, depth: int) -> bool {
 	#partial switch node_type(node) {
 	case .Element:
 		ns := namespace_of(node)
@@ -90,16 +155,8 @@ walk :: proc(d: ^Dump, node: Node, depth: int) -> bool {
 			line(d, depth + 1, attr_prefix, attr_local_name(a), "=\"", attr_value(a), "\"")
 		}
 
-		if content := template_content(node); content != nil {
+		if template_content(node) != nil {
 			line(d, depth + 1, "content")
-
-			for c := first_child(content); c != nil; c = next_sibling(c) {
-				walk(d, c, depth + 2) or_return
-			}
-		}
-
-		for c := first_child(node); c != nil; c = next_sibling(c) {
-			walk(d, c, depth + 1) or_return
 		}
 	case .Text:
 		data, _ := char_data(node)

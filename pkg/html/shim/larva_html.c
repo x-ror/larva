@@ -318,6 +318,24 @@ lxb_dom_node_t *larva_html_template_content(lxb_dom_node_t *node) {
 	return content != NULL ? lxb_dom_interface_node(content) : NULL;
 }
 
+// The inverse: the template whose content `node` is, NULL for any other node. The
+// fragment is not the template's child (its parent is NULL), so this is the only way
+// back up — what lets serialize.odin and dump.odin walk out of a template's content
+// without a stack.
+lxb_dom_node_t *larva_html_template_host(lxb_dom_node_t *node) {
+	if (node == NULL || node->type != LXB_DOM_NODE_TYPE_DOCUMENT_FRAGMENT) {
+		return NULL;
+	}
+
+	lxb_dom_node_t *host = lxb_dom_interface_node(lxb_dom_interface_document_fragment(node)->host);
+
+	if (host == NULL || larva_html_template_content(host) != node) {
+		return NULL;
+	}
+
+	return host;
+}
+
 // One part of a doctype: 0 its name, 1 its public id, 2 its system id. NULL when the
 // node is not a doctype.
 const lxb_char_t *larva_html_doctype_part(lxb_dom_node_t *node, int part, size_t *len) {

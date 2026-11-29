@@ -173,6 +173,61 @@ serialize_allocates_only_through_the_callers_allocator :: proc(t: ^testing.T) {
 	testing.expectf(t, len(track.allocation_map) == 0, "a refused serialize left %d allocations", len(track.allocation_map))
 }
 
+// A tree nested deeper than any thread's stack serializes whole (#183): lexbor nests
+// as deep as the input does, and a page script can build any depth. The walk must not
+// take stack per level — `<template>`×200000 used to SIGSEGV the process, a template's
+// content being the one level the serializer recursed into. Chrome serializes such a
+// tree in full (50000 levels recorded in 7 ms, Chrome 158); the bytes at a depth Chrome
+// can record are tests/dom/cases/dom-deep-nesting.page's.
+@(test)
+deep_trees_serialize_without_recursion :: proc(t: ^testing.T) {
+	DEPTH :: 500_000
+	SHELL :: len("<html><head></head><body></body></html>")
+
+	cases := [?]struct {
+		unit, closing: string,
+	} {
+		{"<template>", "</template>"},
+		{"<div>", "</div>"},
+		{"<template><div>", "</div></template>"},
+		{"<div><template>", "</template></div>"},
+	}
+
+	for c in cases {
+		p: Parser
+		parse(t, &p, strings.repeat(c.unit, DEPTH, context.temp_allocator))
+		markup, ok := serialize(&p)
+		want := DEPTH * (len(c.unit) + len(c.closing)) + SHELL
+		testing.expectf(t, ok && len(markup) == want, "%s x%d: ok=%v, %d bytes, want %d", c.unit, DEPTH, ok, len(markup), want)
+		delete(markup)
+		destroy(&p)
+	}
+}
+
+// The tree dump (`lava html --tree`, `lava page --tree`) walks the same deep trees; it
+// used to recurse once per level and crashed at 50000 nested `<div>`. Its output grows
+// with depth squared (two spaces of indent per level), so the test does not let it
+// finish: an allocator capped at 1 MB refuses the dump long before the bottom, which
+// the walk must report as ok false — after stopping, not by descending the rest of the
+// way with every write dropped.
+@(test)
+deep_trees_dump_without_recursion :: proc(t: ^testing.T) {
+	DEPTH :: 500_000
+
+	for unit in ([?]string{"<div>", "<template>", "<template><div>"}) {
+		p: Parser
+		parse(t, &p, strings.repeat(unit, DEPTH, context.temp_allocator))
+
+		lim := Capped {
+			backing = context.allocator,
+			limit   = 1 << 20,
+		}
+		dump, ok := dump_tree(document(&p), capped(&lim))
+		testing.expectf(t, !ok && dump == "", "%s x%d under a 1 MB cap: ok=%v, %d bytes", unit, DEPTH, ok, len(dump))
+		destroy(&p)
+	}
+}
+
 // innerHTML of a template is its content's markup (the fragment serialization
 // algorithm's first step); the element's own child list is empty.
 @(test)
