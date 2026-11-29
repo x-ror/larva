@@ -7642,6 +7642,78 @@
       "replace": "",
       "gate": "odin:pkg/runtime/eventloop:eventloop.timer_index_invariant_under_random_churn",
       "expect_detail": "Bounds check failed"
+    },
+    {
+      "name": "make-test-one.test.mjs dies when the package targets lose their leak define",
+      "why": "Without ODIN_TEST_FAIL_ON_BAD_MEMORY core/testing prints a leak and still reports success, so every leak-pinned test of the package passes with the leak in.",
+      "class": "gate",
+      "source": "Makefile",
+      "find": "leak_define = $(if $(filter $(1),$(LEAK_CHECKED_PKGS)),$(LEAK_DEFINE))",
+      "replace": "leak_define =",
+      "gate": "node-test:scripts/make-test-one.test.mjs",
+      "test": "the package targets build exactly the leak-checked packages, each with the define",
+      "expect_detail": "no -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true in: odin test pkg/html"
+    },
+    {
+      "name": "make-test-one.test.mjs dies when a package is dropped from LEAK_CHECKED_PKGS",
+      "why": "A package dropped from the list keeps running its tests, just without failing on a leak; a check that reads the list from the Makefile follows the drop and cannot see it.",
+      "class": "gate",
+      "source": "Makefile",
+      "find": "LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls pkg/http/proxy",
+      "replace": "LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls",
+      "gate": "node-test:scripts/make-test-one.test.mjs",
+      "test": "the package targets build exactly the leak-checked packages, each with the define",
+      "expect_detail": "in: odin test pkg/http/proxy"
+    },
+    {
+      "name": "h2_fetch_moves_bodies_past_the_flow_control_windows dies when an h2 request declares a Content-Length its body does not have",
+      "why": "RFC 9113 8.1.1: a Content-Length that disagrees with the DATA makes the request malformed, and a strict server resets the stream.",
+      "class": "parity",
+      "source": "pkg/http/request.odin",
+      "find": "value = length_text(len(body))",
+      "replace": "value = length_text(len(body) + 1)",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_moves_bodies_past_the_flow_control_windows",
+      "expect_detail": "POST echo: HTTP2, 0 of 307200 bytes"
+    },
+    {
+      "name": "dom-attributes.page dies when getAttribute names the wrong operation in its arity error",
+      "why": "Blink's message is page-observable and the case now prints it; a wrong operation name in the WebIDL arity message is a visible difference from Chrome.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "      needArgs(arguments.length, 1, 'Element', 'getAttribute');",
+      "replace": "      needArgs(arguments.length, 1, 'Element', 'getAttributeNS');",
+      "gate": "dom:dom-attributes.page",
+      "expect_detail": "got:  \"missing argument TypeError: Failed to execute 'getAttributeNS' on 'Element'"
+    },
+    {
+      "name": "dom-query.page dies when an invalid selector loses Blink's \"is not a valid selector.\" text",
+      "why": "Blink's message is page-observable and the case now prints it; the SyntaxError used to be logged by name only, so any message passed.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "\"' is not a valid selector.\"",
+      "replace": "\"' is not a selector.\"",
+      "gate": "dom:dom-query.page",
+      "expect_detail": "got:  \"invalid SyntaxError DOMException: Failed to execute 'querySelector' on 'Document': 'a[' is not a selector."
+    },
+    {
+      "name": "dom-query.page dies when document.querySelector reports the Element interface",
+      "why": "Blink's message is page-observable and the case now prints it; Chrome names the receiver's interface, Document, in querySelector's errors.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "return query(this, selectors, false, 'Document', 'querySelector', arguments.length);",
+      "replace": "return query(this, selectors, false, 'Element', 'querySelector', arguments.length);",
+      "gate": "dom:dom-query.page",
+      "expect_detail": "got:  \"invalid SyntaxError DOMException: Failed to execute 'querySelector' on 'Element'"
+    },
+    {
+      "name": "dom-document.page dies when an illegal constructor throws without naming the interface",
+      "why": "Blink's message is page-observable and the case now prints it; Chrome's text is \"Failed to construct '<Interface>': Illegal constructor\".",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "new TypeErrorP(\"Failed to construct '\" + name + \"': Illegal constructor\"),",
+      "replace": "new TypeErrorP('Illegal constructor'),",
+      "gate": "dom:dom-document.page",
+      "expect_detail": "got:  \"illegal TypeError: Illegal constructor | TypeError: Illegal constructor"
     }
   ]
 }

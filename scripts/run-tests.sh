@@ -30,16 +30,13 @@ printf '%s\n' '== Odin tests =='
 # pkg/runtime unit tests (links JSC like cmd/lava).
 "$ODIN" test "$ROOT_DIR/pkg/runtime" -collection:lava="$ROOT_DIR"
 # pkg/html links lexbor, which is built for Linux only (pkg/html/lexbor.odin). pkg/http's
-# tests are Linux only, as its transport is; the flags match `make test-html-odin` and
-# `make test-http-odin`, so a leak fails here as it does there. pkg/adapters (`lava
-# serve`) is Linux only past its refusing stub, and so are its tests.
+# tests are Linux only, as its transport is. They run through their make targets, whose
+# packages and leak define come from the Makefile's LEAK_CHECKED_PKGS, so a leak fails
+# here as it does there and the list is kept in one place. pkg/adapters (`lava serve`)
+# is Linux only past its refusing stub, and so are its tests.
 if [ "$(uname -s)" = Linux ]; then
 	"$ODIN" test "$ROOT_DIR/pkg/adapters" -collection:lava="$ROOT_DIR"
-	"$ODIN" test "$ROOT_DIR/pkg/html" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
-	"$ODIN" test "$ROOT_DIR/pkg/http" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
-	"$ODIN" test "$ROOT_DIR/pkg/http/cookie" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
-	"$ODIN" test "$ROOT_DIR/pkg/http/proxy" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
-	"$ODIN" test "$ROOT_DIR/pkg/tls" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	make -s -C "$ROOT_DIR" ODIN="$ODIN" test-html-odin test-http-odin
 	# The serial lane: the *_serial_test.odin tests, which skipped above, on one runner
 	# thread (`make test-odin-serial`; every one of them is Linux only).
 	ODIN="$ODIN" node "$ROOT_DIR/scripts/run-odin-serial.mjs"

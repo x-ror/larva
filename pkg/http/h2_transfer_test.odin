@@ -104,6 +104,11 @@ H2_Server :: struct {
 	ctx:      openssl.SSL_CTX,
 	// The ALPN protocol the server selects when the client offers it.
 	alpn:     string,
+	// Skip nghttp2's HTTP messaging checks, which reset a stream carrying a
+	// connection-specific field or a Content-Length its DATA does not match. Only the
+	// test that pins those fields' absence turns it off, so it can name the one that
+	// reached the server; every other test keeps the checks as a strict peer would.
+	lax:      bool,
 	// ALPS as the last h2 connection negotiated it: whether the client took it, and
 	// the value it sent (the server offers ALPS for h2, with an empty value of its own).
 	alps:     bool,
@@ -160,9 +165,10 @@ run_fetch :: proc(req: Request) -> (resp: Response, err: Error) {
 }
 
 @(private = "file")
-h2_server_start :: proc(t: ^testing.T, alpn := "h2") -> (s: ^H2_Server, ok: bool) {
+h2_server_start :: proc(t: ^testing.T, alpn := "h2", lax := false) -> (s: ^H2_Server, ok: bool) {
 	s = new(H2_Server, runtime.heap_allocator())
 	s.alpn = alpn
+	s.lax = lax
 	s.ctx = openssl.SSL_CTX_new(openssl.TLS_method())
 
 	if !testing.expect(t, s.ctx != nil, "SSL_CTX_new") ||
@@ -317,12 +323,9 @@ serve_conn :: proc(s: ^H2_Server, client: net.TCP_Socket) {
 	nghttp2_session_callbacks_set_on_header_callback(cbs, srv_on_header)
 	nghttp2_session_callbacks_set_on_frame_recv_callback(cbs, srv_on_frame_recv)
 	nghttp2_session_callbacks_set_on_data_chunk_recv_callback(cbs, srv_on_data_chunk)
-	// No HTTP messaging checks: nghttp2 would otherwise reset a stream that carries a
-	// connection-specific field, and the test that pins their absence could then only say
-	// the fetch failed, not which field reached the server.
 	opt: ^nghttp2_option
 	nghttp2_option_new(&opt)
-	nghttp2_option_set_no_http_messaging(opt, 1)
+	nghttp2_option_set_no_http_messaging(opt, 1 if s.lax else 0)
 	nghttp2_session_server_new2(&conn.session, cbs, &conn, opt)
 	nghttp2_option_del(opt)
 	nghttp2_session_callbacks_del(cbs)
@@ -502,7 +505,8 @@ srv_read_reply :: proc "c" (
 // cover a caller's `TE: trailers`, the one TE value §8.2.2 allows, so this sends `gzip`.
 @(test)
 h2_fetch_follows_a_redirect_with_its_cookie :: proc(t: ^testing.T) {
-	s, ok := h2_server_start(t)
+	// lax: a strict server resets the stream, and the fetch could then only say it failed.
+	s, ok := h2_server_start(t, lax = true)
 	defer h2_server_stop(s)
 
 	if !ok {
