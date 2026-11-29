@@ -14,6 +14,9 @@ package larva_html
 // per KB of input) and 0.83x over the 1648 tests/dom documents (6746 against 8136 ns
 // per KB) — `make bench-html`: medians of 7 launches, each the median of 25 rounds
 // alternating the two serializers on the same parsed trees, -o:speed, Ryzen 7 7700X.
+// Remeasured for #183 the same way but with 15 launches pinned to one core
+// (taskset -c 2): 0.76x on the page (1384 against 1826) and 0.83x over the corpus, now
+// 1710 documents (2714 against 3261).
 //
 // The walk keeps no stack: it descends through first_child and climbs back through
 // parent, both plain loads through the layout mirror, closing a tag on each step up. A
@@ -131,8 +134,14 @@ write_node :: proc(o: ^Out, node: Node) {
 }
 
 // The children of `root` — of its content, for a template — in tree order.
+//
+// Never inlined: once it stopped recursing (#183) LLVM folded it into serialize_markup,
+// and the inlined loop ran slower — 1488 against 1362 ns per KB on bench-html's 1.2 MB
+// page, where the out-of-line walk runs 1384 (base b3278374, inlined, out of line:
+// medians of 15 interleaved launches of each, 25 rounds per launch, -o:speed, taskset -c
+// 2, Ryzen 7 7700X). Corpus unchanged at 2714-2759 for all three.
 @(private = "file")
-write_children :: proc(o: ^Out, root: Node) {
+write_children :: #force_no_inline proc(o: ^Out, root: Node) {
 	container := root
 
 	if is_html(root, TAG_TEMPLATE) {
