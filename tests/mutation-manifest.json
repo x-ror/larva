@@ -5951,6 +5951,56 @@
       "replace": "(?:DOM_ORACLE_SUITE|",
       "gate": "node-test:runtime/gates/integrity.test.mjs",
       "expect_detail": "expected block for: WEB_ORACLE_SUITE=/tmp/s make test-web"
+    },
+    {
+      "name": "the smoke helper dies when its h2 origin also answers HTTP/1.1",
+      "why": "The fetch-html and page-fetch-h2 smokes count a pass as an HTTP/2 pass only because their origin refuses a client that did not negotiate h2.",
+      "source": "scripts/lib/smoke.mjs",
+      "find": "      allowHTTP1: false,",
+      "replace": "      allowHTTP1: true,",
+      "gate": "node-test:scripts/lib/smoke.test.mjs",
+      "test": "h2Origin speaks HTTP/2 over TLS with the test certificate, and only HTTP/2",
+      "expect_detail": "an HTTP/1.1 client reached the handler"
+    },
+    {
+      "name": "the smoke helper dies when run stops killing a command at its timeout",
+      "why": "A lava that hangs must fail its smoke at the bound, not hold the CI job until the runner's own timeout.",
+      "source": "scripts/lib/smoke.mjs",
+      "find": "      timedOut = true;\n      child.kill('SIGKILL');",
+      "replace": "      timedOut = true;",
+      "gate": "node-test:scripts/lib/smoke.test.mjs",
+      "test": "run kills a command that outlives its timeout and says so",
+      "expect_detail": "for a command it should have killed at 200 ms"
+    },
+    {
+      "name": "the smoke helper dies when listen binds beyond loopback",
+      "why": "The smokes serve test pages and accept /render requests; bound to every interface they are reachable from the network for the run.",
+      "source": "scripts/lib/smoke.mjs",
+      "find": "server.listen(0, '127.0.0.1',",
+      "replace": "server.listen(0,",
+      "gate": "node-test:scripts/lib/smoke.test.mjs",
+      "test": "listen binds loopback on a free port and resolves with it",
+      "expect_detail": "listen bound beyond loopback"
+    },
+    {
+      "name": "the smoke helper dies when trustTestCA stops pointing lava at the test CA",
+      "why": "Without SSL_CERT_FILE lava refuses the h2 origin's certificate and both h2 smokes fail on TLS, not on what they check.",
+      "source": "scripts/lib/smoke.mjs",
+      "find": "  return { ...env, SSL_CERT_FILE: join(H2_TESTDATA, 'ca.pem') };",
+      "replace": "  return { ...env };",
+      "gate": "node-test:scripts/lib/smoke.test.mjs",
+      "test": "trustTestCA points SSL_CERT_FILE at the h2 test CA and keeps the rest",
+      "expect_detail": "SSL_CERT_FILE is not the test CA"
+    },
+    {
+      "name": "the smoke helper dies when run reports a fixed exit status",
+      "why": "Every smoke reads lava's exit status from run; a constant 0 turns a crashing lava into a pass wherever the output happens to match.",
+      "source": "scripts/lib/smoke.mjs",
+      "find": "      resolve({ status, timedOut,",
+      "replace": "      resolve({ status: 0, timedOut,",
+      "gate": "node-test:scripts/lib/smoke.test.mjs",
+      "test": "run collects the exit status and both streams as bytes",
+      "expect_detail": "run lost the exit status"
     }
   ]
 }

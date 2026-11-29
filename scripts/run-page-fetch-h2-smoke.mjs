@@ -15,15 +15,11 @@
 //
 // Not in `make test`: it binds a 127.0.0.1 port. Needs bin/lava and node, not Chrome.
 
-import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createSecureServer } from 'node:http2';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LAVA, h2Origin, listen, run as runLava, trustTestCA } from './lib/smoke.mjs';
 import { ROOT } from './lib/web-oracle.mjs';
-
-const LAVA = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
-const H2_TESTDATA = join(ROOT, 'pkg/http/testdata/h2');
 const RECORDING = JSON.parse(
   readFileSync(join(ROOT, 'tests/headers/chrome-158-linux.h2.json'), 'utf8'),
 );
@@ -83,11 +79,7 @@ function differences(name, got) {
 }
 
 const seen = {};
-const server = createSecureServer({
-  key: readFileSync(join(H2_TESTDATA, 'server.key')),
-  cert: readFileSync(join(H2_TESTDATA, 'server.pem')),
-  allowHTTP1: false,
-});
+const server = h2Origin();
 server.on('stream', (stream, headers, _flags, raw) => {
   const port = server.address().port;
   const fields = [];
@@ -100,28 +92,18 @@ server.on('stream', (stream, headers, _flags, raw) => {
 });
 server.on('sessionError', () => {});
 
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const port = server.address().port;
+const port = await listen(server);
 const dir = mkdtempSync(join(tmpdir(), 'larva-page-h2-'));
 let run;
 try {
   const page = join(dir, 'page.html');
   writeFileSync(page, PAGE);
   // Asynchronous, so the server above keeps answering while lava runs.
-  run = await new Promise((resolve) => {
-    const child = spawn(LAVA, ['page', `--origin=https://127.0.0.1:${port}/`, page], {
-      env: { ...process.env, SSL_CERT_FILE: join(H2_TESTDATA, 'ca.pem') },
-    });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (d) => (stdout += d));
-    child.stderr.on('data', (d) => (stderr += d));
-    const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
-    child.on('close', (status) => {
-      clearTimeout(timer);
-      resolve({ status, stdout, stderr });
-    });
+  const r = await runLava(LAVA, ['page', `--origin=https://127.0.0.1:${port}/`, page], {
+    env: trustTestCA(),
+    timeoutMs: 30_000,
   });
+  run = { status: r.status, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
 } finally {
   server.close();
   rmSync(dir, { recursive: true, force: true });

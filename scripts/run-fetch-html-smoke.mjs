@@ -20,17 +20,13 @@
 // Not in `make test`: it binds 127.0.0.1 ports, as test-fetch-smoke does. Needs
 // bin/lava and node (zlib for gzip, brotli and zstd), not Chrome.
 
-import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { createSecureServer } from 'node:http2';
 import { join } from 'node:path';
 import { brotliCompressSync, gzipSync, zstdCompressSync } from 'node:zlib';
 import { CASES_DIR, navCharset, navContentType, splitViews } from './lib/dom-oracle.mjs';
-import { ROOT, parseExpected } from './lib/web-oracle.mjs';
-
-const LAVA = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
-const H2_TESTDATA = join(ROOT, 'pkg/http/testdata/h2');
+import { LAVA, h2Origin, listen, run, trustTestCA } from './lib/smoke.mjs';
+import { parseExpected } from './lib/web-oracle.mjs';
 
 // Each case is one of the encodings' paths through decode_document: a <meta> prescan
 // (http-equiv), Content-Type's label over a contrary <meta>, a BOM, Shift_JIS, and the
@@ -86,23 +82,16 @@ function handle(req, res) {
 }
 
 const server = createServer(handle);
-await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const port = await listen(server);
 let h2Streams = 0;
-const h2server = createSecureServer(
-  {
-    key: readFileSync(join(H2_TESTDATA, 'server.key')),
-    cert: readFileSync(join(H2_TESTDATA, 'server.pem')),
-    allowHTTP1: false,
-  },
-  (req, res) => {
-    if (req.httpVersion === '2.0') h2Streams++;
-    handle(req, res);
-  },
-);
-await new Promise((r) => h2server.listen(0, '127.0.0.1', r));
+const h2server = h2Origin((req, res) => {
+  if (req.httpVersion === '2.0') h2Streams++;
+  handle(req, res);
+});
+const h2port = await listen(h2server);
 const ORIGINS = [
-  ['http/1.1', `http://127.0.0.1:${server.address().port}`],
-  ['h2', `https://127.0.0.1:${h2server.address().port}`],
+  ['http/1.1', `http://127.0.0.1:${port}`],
+  ['h2', `https://127.0.0.1:${h2port}`],
 ];
 
 const jobs = [];
@@ -121,7 +110,10 @@ for (const [proto, origin] of ORIGINS) {
 }
 
 const results = await Promise.all(
-  jobs.map(async (job) => ({ job, run: await runLava(['fetch', job.url]) })),
+  jobs.map(async (job) => ({
+    job,
+    run: await run(LAVA, ['fetch', job.url], { env: trustTestCA(), timeoutMs: 15_000 }),
+  })),
 );
 
 let failed = 0;
@@ -154,23 +146,3 @@ if (h2Streams !== 2 * CHECKS.length) {
 const total = ORIGINS.length * CHECKS.length;
 console.log(`fetch html smoke: ${total - failed} pass, ${failed} fail`);
 process.exit(failed ? 1 : 0);
-
-function runLava(args) {
-  return new Promise((resolve) => {
-    const env = { ...process.env, SSL_CERT_FILE: join(H2_TESTDATA, 'ca.pem') };
-    const child = spawn(LAVA, args, { stdio: ['ignore', 'pipe', 'pipe'], env });
-    const out = [];
-    const err = [];
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill('SIGKILL');
-    }, 15_000);
-    child.stdout.on('data', (d) => out.push(d));
-    child.stderr.on('data', (d) => err.push(d));
-    child.on('close', (status) => {
-      clearTimeout(timer);
-      resolve({ status, timedOut, stdout: Buffer.concat(out), stderr: Buffer.concat(err) });
-    });
-  });
-}
