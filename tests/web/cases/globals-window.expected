@@ -43,3 +43,5 @@ clearInterval function function
 crypto object function
 performance object function
 console object function
+__lava on the global chain, top level: []
+__lava on the global chain, after a timer: []

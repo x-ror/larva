@@ -739,10 +739,15 @@ async function gateOdin(pkg, testName, timeout) {
   }
   // A crash has no [ERROR] line. When the Odin runner catches the signal it
   // exits 1 and names it in its summary ("Signal caught: Segmentation_Fault");
-  // surface that, or a crash records as the same "exited 1" as any other red.
-  const err = text
-    .split('\n')
-    .find((l) => l.includes('[ERROR]') || l.includes('Error:') || l.includes('Signal caught:'));
+  // surface that, or a crash records as the same "exited 1" as any other red. An
+  // assert that fires has none of those lines, only "[FATAL] … runtime assertion:",
+  // so [FATAL] is the fallback: first, it would shadow the signal summary, which a
+  // caught signal also prints a [FATAL] line ahead of.
+  const lines = text.split('\n');
+  const err =
+    lines.find(
+      (l) => l.includes('[ERROR]') || l.includes('Error:') || l.includes('Signal caught:'),
+    ) ?? lines.find((l) => l.includes('[FATAL]'));
   // "odin test exited N" is the text manifest entries record for a signal-killed
   // or runner-caught crash, so it stays worded as it was when `odin test` ran both.
   return { ok: false, detail: err ? err.trim() : `odin test exited ${r.status}` };

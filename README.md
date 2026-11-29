@@ -103,7 +103,7 @@ make bench
   primordials baseline, and the mutation manifest
 - `bench` - Lava new-vs-base micro-benchmarks (`bench/micro`), `bench/pages`,
   `bench/html`, and `bench/jsc-vm`
-- `runtime/gates` - gate integrity checks, path routing, and oracle case-count assertions
+- `runtime/gates` - gate path routing and oracle case-count assertions
 - `scripts` - build, check and test-runner scripts
 - `agents` - review playbooks and specialist definitions
 - `docs` - `LARVA.md` (goals and roadmap), `ARCHITECTURE.md` (the runtime),

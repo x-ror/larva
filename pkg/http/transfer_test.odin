@@ -617,6 +617,8 @@ busy_gate_arm :: proc(t: ^testing.T, loop: ^eventloop.Loop, gate: ^Busy_Pool_Gat
 			testing.fail_now(t, "worker pool did not park in time")
 		}
 
+		// A poll interval, not a wait for something: the condition is the atomic
+		// `started` above, and 1 ms bounds how late it is seen.
 		time.sleep(time.Millisecond)
 	}
 }

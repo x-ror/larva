@@ -1,6 +1,6 @@
 # Recorded from Chrome; Node is never the expectation here (CLAUDE.md §6).
-# chrome: Google Chrome for Testing 158.0.8127.36
-# date: 2026-11-27
+# chrome: Google Chrome 158.0.8127.88
+# date: 2026-11-29
 # runs: 3 identical
 # command: node scripts/record-dom.mjs dom-attributes.page
 # ---
@@ -42,7 +42,7 @@
 "
 |       "invalid InvalidCharacterError
 "
-|       "missing argument TypeError
+|       "missing argument TypeError: Failed to execute 'getAttribute' on 'Element': 1 argument required, but only 0 present.
 "
 |       "escaped <a id="renamed" data-mixed="M" class="two three" title="T2" data-empty="" data-num="5" quote="say &quot;hi&quot; &amp; &lt;bye&gt;">link</a>
 "
@@ -77,7 +77,7 @@ try {
 try {
   a.getAttribute();
 } catch (e) {
-  log('missing argument ' + e.constructor.name);
+  log('missing argument ' + e.constructor.name + ': ' + e.message);
 }
 a.setAttribute('quote', 'say "hi" & <bye>');
 log('escaped ' + a.outerHTML);
@@ -97,7 +97,7 @@ removed false null
 reflect renamed two three true null
 fresh "" "" null
 invalid InvalidCharacterError
-missing argument TypeError
+missing argument TypeError: Failed to execute 'getAttribute' on 'Element': 1 argument required, but only 0 present.
 escaped &lt;a id="renamed" data-mixed="M" class="two three" title="T2" data-empty="" data-num="5" quote="say &amp;quot;hi&amp;quot; &amp;amp; &amp;lt;bye&amp;gt;"&gt;link&lt;/a&gt;
 </pre>
 <script>
@@ -128,7 +128,7 @@ try {
 try {
   a.getAttribute();
 } catch (e) {
-  log('missing argument ' + e.constructor.name);
+  log('missing argument ' + e.constructor.name + ': ' + e.message);
 }
 a.setAttribute('quote', 'say "hi" & <bye>');
 log('escaped ' + a.outerHTML);

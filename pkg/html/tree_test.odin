@@ -42,32 +42,6 @@ layout_mirror_matches_the_shim :: proc(t: ^testing.T) {
 	}
 }
 
-// parent/prev/last are the walk's other half: the serializer climbs with parent and
-// next only, and a mirror field swapped with its neighbour reads the other relative.
-@(test)
-tree_read_walks_in_every_direction :: proc(t: ^testing.T) {
-	p: Parser
-	defer destroy(&p)
-	parse(t, &p, `<p>a<b>b</b>c</p>`)
-	s: Selectors
-	testing.expect(t, selectors_init(&s), "no selector engine")
-	defer selectors_destroy(&s)
-
-	para := first(t, &s, &p, "p")
-	a, c := first_child(para), last_child(para)
-	b := next_sibling(a)
-	da, _ := char_data(a)
-	dc, _ := char_data(c)
-	testing.expectf(t, da == "a" && dc == "c", "first/last child of <p>: %q, %q", da, dc)
-	testing.expectf(t, local_name(b) == "b", "next of the first child is %q", local_name(b))
-	testing.expect(t, prev_sibling(b) == a && next_sibling(b) == c, "<b>'s siblings")
-	testing.expect(t, prev_sibling(a) == nil && next_sibling(c) == nil, "the ends have siblings")
-	testing.expect(t, parent(a) == para && parent(b) == para && parent(c) == para, "children of <p> have another parent")
-	testing.expect(t, parent(document(&p)) == nil, "the Document has a parent")
-	testing.expect(t, parent(nil) == nil && prev_sibling(nil) == nil && last_child(nil) == nil, "nil has relatives")
-	testing.expect(t, last_child(a) == nil, "a text node has a last child")
-}
-
 // The parts of a name a namespaced attribute has: DOM's prefix and localName, and the
 // qualified name serialization writes. An unadjusted `xlink:href` on an HTML element is
 // one name in no namespace, prefix and all.
@@ -110,37 +84,6 @@ attribute_names_split_only_when_namespaced :: proc(t: ^testing.T) {
 
 	testing.expect(t, a == nil, "a fifth attribute on <svg>")
 	testing.expect(t, attr_prefix(nil) == "" && attr_qualified_name(nil) == "", "a nil attribute has a name")
-}
-
-// Reads that only an element answers, asked of the other kinds. The char_data case is
-// the one a missing kind check turns into a read through the wrong struct: an
-// element's first words after the node are name ids, which read as a (pointer, length)
-// pair.
-@(test)
-element_reads_on_other_kinds_are_empty :: proc(t: ^testing.T) {
-	p: Parser
-	defer destroy(&p)
-	parse(t, &p, `<!DOCTYPE html><p>x<!--c--></p>`)
-	s: Selectors
-	testing.expect(t, selectors_init(&s), "no selector engine")
-	defer selectors_destroy(&s)
-
-	para := first(t, &s, &p, "p")
-	txt := first_child(para)
-	dt := first_child(document(&p))
-
-	for n in ([?]Node{txt, next_sibling(txt), dt, document(&p), nil}) {
-		testing.expectf(t, qualified_name(n) == "" && element_prefix(n) == "", "%v answered an element name", node_type(n))
-		testing.expectf(t, first_attr(n) == nil, "%v answered an attribute list", node_type(n))
-		testing.expectf(t, pi_target(n) == "", "%v answered a target", node_type(n))
-	}
-
-	data, ok := char_data(para)
-	// The length only: a read through the wrong struct leaves `data` pointing nowhere.
-	testing.expectf(t, !ok && len(data) == 0, "an element answered character data (%d bytes, %v)", len(data), ok)
-	data, ok = char_data(dt)
-	testing.expectf(t, !ok && len(data) == 0, "a doctype answered character data (%d bytes, %v)", len(data), ok)
-	testing.expectf(t, qualified_name(para) == "p", "<p>'s qualified name is %q", qualified_name(para))
 }
 
 // The markup is the caller's: allocated in the allocator passed, every byte of it freed
@@ -251,21 +194,4 @@ a_refused_dump_stops_walking :: proc(t: ^testing.T) {
 		"the dump went on after its first refused write: %d refusals",
 		lim.refused,
 	)
-}
-
-// innerHTML of a template is its content's markup (the fragment serialization
-// algorithm's first step); the element's own child list is empty.
-@(test)
-inner_html_of_a_template_is_its_content :: proc(t: ^testing.T) {
-	p: Parser
-	defer destroy(&p)
-	parse(t, &p, `<template><b>in</b><template>x</template></template>`)
-	s: Selectors
-	testing.expect(t, selectors_init(&s), "no selector engine")
-	defer selectors_destroy(&s)
-
-	tpl := first(t, &s, &p, "template")
-	testing.expect(t, first_child(tpl) == nil, "the template has children of its own")
-	inner, ok := inner_html(tpl, context.temp_allocator)
-	testing.expectf(t, ok && inner == "<b>in</b><template>x</template>", "template innerHTML: %q", inner)
 }

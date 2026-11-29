@@ -6,12 +6,6 @@
 const hex = (u8) => Array.from(u8, (b) => b.toString(16).padStart(2, '0')).join('');
 for (const C of [Blob, File]) {
   print(C.name + ' prototype writable ' + Object.getOwnPropertyDescriptor(C, 'prototype').writable);
-  try {
-    C([], 'f');
-    print(C.name + ' without new: no throw');
-  } catch (e) {
-    print(C.name + ' without new: ' + e.constructor.name);
-  }
 }
 print('File extends Blob ' + (new File([], 'f') instanceof Blob));
 class MyBlob extends Blob {

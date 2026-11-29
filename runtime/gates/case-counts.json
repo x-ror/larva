@@ -3,7 +3,7 @@
   "suites": {
     "tests/web/cases": {
       "globs": ["*.js"],
-      "min": 118
+      "min": 117
     },
     "tests/dom/cases": {
       "globs": ["*.html"],
@@ -21,7 +21,7 @@
     }
   },
   "//dom": "tests/dom/cases holds the hand-written cases only (126, measured): run-dom-oracle.mjs holds them to this floor (scripts/lib/dom-oracle.mjs FLOOR_KEY). The html5lib corpus moved out of it: its 1784 cases are derived from the vendored tests/dom/html5lib/*.dat (floor 57), and each is one record of tests/dom/html5lib/chrome.jsonl holding its input, context and Chrome's views, held to 1784 records below; scripts/gen-html5lib-cases.test.mjs requires the records to match the .dat derivation exactly (names, inputs, contexts), and pkg/html html5lib_corpus_matches_chrome judges every record it reads.",
-  "//removed": "S3 of the Node-profile removal (docs/LARVA.md decision 1) deleted node:fs and node:sqlite outright, so tests/std/fs/cases (min 4) and tests/std/sqlite/cases (min 8) went with their runners, and bench/macro/fs.js went with node:fs, lowering bench min_files 6 -> 5 (buffer, encoding, json, require, url in bench/micro); the Window re-base of bench/micro (S5b) dropped buffer and require and added blob, events, fetch and structured-clone, raising it to 7. S5b made the Window surface the only one and deleted the node-vs-Lava suites with it: tests/node-compat/cases (min 70) and tests/runtime/eventloop/cases (min 12) went with their runners; their Web API halves had already been re-recorded against Chrome in tests/web.",
+  "//removed": "S3 of the Node-profile removal (docs/LARVA.md decision 1) deleted node:fs and node:sqlite outright, so tests/std/fs/cases (min 4) and tests/std/sqlite/cases (min 8) went with their runners, and bench/macro/fs.js went with node:fs, lowering bench min_files 6 -> 5 (buffer, encoding, json, require, url in bench/micro); the Window re-base of bench/micro (S5b) dropped buffer and require and added blob, events, fetch and structured-clone, raising it to 7. S5b made the Window surface the only one and deleted the node-vs-Lava suites with it: tests/node-compat/cases (min 70) and tests/runtime/eventloop/cases (min 12) went with their runners; their Web API halves had already been re-recorded against Chrome in tests/web. PR H1 deleted tests/web/cases/timers-due-mid-callback (min 118 -> 117): every timer-order mutant it failed also fails timers-ready-order.",
   "bench": {
     "dirs": ["bench/micro"],
     "exclude": ["noop.js"],

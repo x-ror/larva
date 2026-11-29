@@ -127,7 +127,9 @@ Two traps worth naming, both real:
   the lifetime before trusting a leak check — anything allocated under
   `runtime.default_context()` (net connections, for one) is invisible to a
   caller-installed tracking allocator, and the runner does not fail on leaks
-  anyway (`ODIN_TEST_FAIL_ON_BAD_MEMORY` defaults false).
+  (`ODIN_TEST_FAIL_ON_BAD_MEMORY` defaults false) outside the Makefile's
+  `LEAK_CHECKED_PKGS`, whose targets and `make test-one` pass it; an `odin:`
+  mutation gate never does.
 
 ## Phase 4 — verify (`gate-runner`, sonnet)
 

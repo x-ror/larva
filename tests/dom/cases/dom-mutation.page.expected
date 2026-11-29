@@ -1,6 +1,6 @@
 # Recorded from Chrome; Node is never the expectation here (CLAUDE.md §6).
-# chrome: Google Chrome for Testing 158.0.8127.36
-# date: 2026-11-27
+# chrome: Google Chrome 158.0.8127.88
+# date: 2026-11-29
 # runs: 3 identical
 # command: node scripts/record-dom.mjs dom-mutation.page
 # ---
@@ -71,7 +71,7 @@
 "
 |       "bad reference NotFoundError
 "
-|       "not a node TypeError
+|       "not a node TypeError: Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.
 "
 |       "remove 4
 "
@@ -142,7 +142,7 @@ try {
 try {
   list.appendChild('text');
 } catch (e) {
-  log('not a node ' + e.constructor.name);
+  log('not a node ' + e.constructor.name + ': ' + e.message);
 }
 
 b.remove();
@@ -174,7 +174,7 @@ clone 0 5 list true
 ancestor HierarchyRequestError
 not a child NotFoundError
 bad reference NotFoundError
-not a node TypeError
+not a node TypeError: Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.
 remove 4
 data TAIL TAIL
 </pre>
@@ -240,7 +240,7 @@ try {
 try {
   list.appendChild('text');
 } catch (e) {
-  log('not a node ' + e.constructor.name);
+  log('not a node ' + e.constructor.name + ': ' + e.message);
 }
 
 b.remove();

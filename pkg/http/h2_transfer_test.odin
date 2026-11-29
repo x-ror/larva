@@ -83,9 +83,15 @@ On_Begin_Headers_Proc :: #type proc "c" (session: ^nghttp2_session, frame: ^nght
 
 foreign import nghttp2_server "../../.deps/nghttp2/lib/libnghttp2.a"
 
+@(private = "file")
+nghttp2_option :: struct {}
+
 @(default_calling_convention = "c", private = "file")
 foreign nghttp2_server {
-	nghttp2_session_server_new :: proc(session_ptr: ^^nghttp2_session, callbacks: ^nghttp2_session_callbacks, user_data: rawptr) -> c.int ---
+	nghttp2_option_new :: proc(option_ptr: ^^nghttp2_option) -> c.int ---
+	nghttp2_option_del :: proc(option: ^nghttp2_option) ---
+	nghttp2_option_set_no_http_messaging :: proc(option: ^nghttp2_option, val: c.int) ---
+	nghttp2_session_server_new2 :: proc(session_ptr: ^^nghttp2_session, callbacks: ^nghttp2_session_callbacks, user_data: rawptr, option: ^nghttp2_option) -> c.int ---
 	nghttp2_submit_response :: proc(session: ^nghttp2_session, stream_id: i32, nva: [^]nghttp2_nv, nvlen: c.size_t, data_prd: ^nghttp2_data_provider) -> c.int ---
 	nghttp2_submit_headers :: proc(session: ^nghttp2_session, flags: u8, stream_id: i32, pri_spec: rawptr, nva: [^]nghttp2_nv, nvlen: c.size_t, stream_user_data: rawptr) -> i32 ---
 	nghttp2_submit_rst_stream :: proc(session: ^nghttp2_session, flags: u8, stream_id: i32, error_code: u32) -> c.int ---
@@ -100,6 +106,11 @@ H2_Server :: struct {
 	ctx:      openssl.SSL_CTX,
 	// The ALPN protocol the server selects when the client offers it.
 	alpn:     string,
+	// Skip nghttp2's HTTP messaging checks, which reset a stream carrying a
+	// connection-specific field or a Content-Length its DATA does not match. Only the
+	// test that pins those fields' absence turns it off, so it can name the one that
+	// reached the server; every other test keeps the checks as a strict peer would.
+	lax:      bool,
 	// ALPS as the last h2 connection negotiated it: whether the client took it, and
 	// the value it sent (the server offers ALPS for h2, with an empty value of its own).
 	alps:     bool,
@@ -135,16 +146,14 @@ Srv_Conn :: struct {
 	},
 }
 
-@(private = "file")
-g_trust_once: sync.Once
-
-// trust_test_ca points BoringSSL's default verify paths at the test CA, once, before the
-// first https fetch of this process builds pkg/tls's shared context.
-@(private = "file")
-trust_test_ca :: proc() {
-	sync.once_do(&g_trust_once, proc() {
-		posix.setenv("SSL_CERT_FILE", TEST_CA, true)
-	})
+// trust_test_ca points BoringSSL's default verify paths at the test CA before the first
+// https fetch of this process builds pkg/tls's shared context. An init proc, so it runs
+// before the test runner starts its threads: setenv beside another thread's getenv is a
+// data race in glibc, and a test that set it on first use did so while the package's
+// other tests ran on sibling threads.
+@(init, private = "file")
+trust_test_ca :: proc "contextless" () {
+	posix.setenv("SSL_CERT_FILE", TEST_CA, true)
 }
 
 @(private = "file")
@@ -163,10 +172,10 @@ run_fetch :: proc(req: Request) -> (resp: Response, err: Error) {
 }
 
 @(private = "file")
-h2_server_start :: proc(t: ^testing.T, alpn := "h2") -> (s: ^H2_Server, ok: bool) {
-	trust_test_ca()
+h2_server_start :: proc(t: ^testing.T, alpn := "h2", lax := false) -> (s: ^H2_Server, ok: bool) {
 	s = new(H2_Server, runtime.heap_allocator())
 	s.alpn = alpn
+	s.lax = lax
 	s.ctx = openssl.SSL_CTX_new(openssl.TLS_method())
 
 	if !testing.expect(t, s.ctx != nil, "SSL_CTX_new") ||
@@ -323,7 +332,11 @@ serve_conn :: proc(s: ^H2_Server, client: net.TCP_Socket) {
 	nghttp2_session_callbacks_set_on_header_callback(cbs, srv_on_header)
 	nghttp2_session_callbacks_set_on_frame_recv_callback(cbs, srv_on_frame_recv)
 	nghttp2_session_callbacks_set_on_data_chunk_recv_callback(cbs, srv_on_data_chunk)
-	nghttp2_session_server_new(&conn.session, cbs, &conn)
+	opt: ^nghttp2_option
+	nghttp2_option_new(&opt)
+	nghttp2_option_set_no_http_messaging(opt, 1 if s.lax else 0)
+	nghttp2_session_server_new2(&conn.session, cbs, &conn, opt)
+	nghttp2_option_del(opt)
 	nghttp2_session_callbacks_del(cbs)
 	defer nghttp2_session_del(conn.session)
 	nghttp2_submit_settings(conn.session, NGHTTP2_FLAG_NONE, nil, 0)
@@ -491,13 +504,18 @@ srv_read_reply :: proc "c" (
 }
 
 // A redirect, the cookie it sets, and the request as the server saw it on the wire: the
-// pseudo-fields in the profile's order, :authority from the URL, the Cookie the jar now
-// holds, lowercase names, the profile's navigation fields in Chrome's order with the
-// caller's own first (request_fields), and none of HTTP/1.1's connection-specific fields —
-// the `Connection: keep-alive` an HTTP/1.1 request opens with and a caller's alike.
+// pseudo-fields in the profile's order, :authority from the URL, the caller's own field
+// first after them, the Cookie the jar now holds, lowercase names, and none of RFC 9113
+// §8.2.2's connection-specific fields from the caller — Connection, which request_fields
+// drops for HTTP/1.1 too, and the four it drops for HTTP/2 only (Transfer-Encoding, the
+// fifth, never gets that far: request_is_valid refuses it). The profile's own fields,
+// their order and values are request_headers_match_chrome_158's, against the recording
+// (tests/headers/chrome-158-linux.h2.json, which carries none of these); it does not
+// cover a caller's `TE: trailers`, the one TE value §8.2.2 allows, so this sends `gzip`.
 @(test)
 h2_fetch_follows_a_redirect_with_its_cookie :: proc(t: ^testing.T) {
-	s, ok := h2_server_start(t)
+	// lax: a strict server resets the stream, and the fetch could then only say it failed.
+	s, ok := h2_server_start(t, lax = true)
 	defer h2_server_stop(s)
 
 	if !ok {
@@ -508,7 +526,15 @@ h2_fetch_follows_a_redirect_with_its_cookie :: proc(t: ^testing.T) {
 	net_session.init(&shared)
 	defer net_session.destroy(&shared)
 	url := fmt.tprintf("https://127.0.0.1:%d/redirect", s.port)
-	resp, err := run_fetch({url = url, session = &shared, headers = {{"Connection", "keep-alive"}, {"X-Test", "1"}}})
+	caller := []Header {
+		{"X-Test", "1"},
+		{"Connection", "keep-alive"},
+		{"Keep-Alive", "timeout=5"},
+		{"Proxy-Connection", "keep-alive"},
+		{"Upgrade", "websocket"},
+		{"TE", "gzip"},
+	}
+	resp, err := run_fetch({url = url, session = &shared, headers = caller})
 	defer response_destroy(&resp)
 	testing.expect_value(t, err, Error.None)
 
@@ -519,17 +545,18 @@ h2_fetch_follows_a_redirect_with_its_cookie :: proc(t: ^testing.T) {
 	testing.expect_value(t, resp.status, 200)
 	testing.expect_value(t, resp.redirects, 1)
 	testing.expect_value(t, resp.url, fmt.tprintf("https://127.0.0.1:%d/headers", s.port))
-	want := fmt.tprintf(
-		":method: GET\n:authority: 127.0.0.1:%d\n:scheme: https\n:path: /headers\nx-test: 1\n" +
-		"sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"\n" +
-		"sec-ch-ua-mobile: ?0\nsec-ch-ua-platform: \"Linux\"\nupgrade-insecure-requests: 1\nuser-agent: %s\n" +
-		"accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7\n" +
-		"sec-fetch-site: none\nsec-fetch-mode: navigate\nsec-fetch-user: ?1\nsec-fetch-dest: document\n" +
-		"accept-encoding: gzip, deflate, br, zstd\naccept-language: en-US,en;q=0.9\ncookie: r=1\npriority: u=0, i\n",
-		s.port,
-		DEFAULT_USER_AGENT,
-	)
-	testing.expect_value(t, string(resp.body[:]), want)
+	seen := string(resp.body[:])
+	head := fmt.tprintf(":method: GET\n:authority: 127.0.0.1:%d\n:scheme: https\n:path: /headers\nx-test: 1\n", s.port)
+	testing.expectf(t, strings.has_prefix(seen, head), "the request opened with\n%s\nnot\n%s", seen, head)
+	testing.expectf(t, strings.contains(seen, "\ncookie: r=1\n"), "the redirect's cookie is missing:\n%s", seen)
+	for line in strings.split_lines_iterator(&seen) {
+		name := line[:strings.index_byte(line, ':') if line[0] != ':' else strings.index_byte(line[1:], ':') + 1]
+		testing.expectf(t, name == strings.to_lower(name, context.temp_allocator), "%q went out with uppercase", name)
+
+		for c in caller[1:] {
+			testing.expectf(t, !strings.equal_fold(name, c.name), "connection-specific %q reached the server", name)
+		}
+	}
 }
 
 // ALPS, which only a server that negotiates it sees: Larva takes it for h2 and sends
@@ -654,7 +681,10 @@ h2_offered_but_http11_selected_speaks_http11 :: proc(t: ^testing.T) {
 }
 
 // Through an http proxy: CONNECT, then TLS and ALPN inside the tunnel, then HTTP/2, the
-// layers above the transport unchanged.
+// layers above the transport unchanged. The origin is on loopback and reachable directly,
+// so an HTTP/2 answer alone proves nothing about the proxy: the tunnel records the CONNECT
+// line it was sent and the bytes it relayed, and both are read after the join (the join
+// is what orders the thread's writes before the reads).
 @(test)
 h2_fetch_through_a_connect_tunnel :: proc(t: ^testing.T) {
 	s, ok := h2_server_start(t)
@@ -670,11 +700,26 @@ h2_fetch_through_a_connect_tunnel :: proc(t: ^testing.T) {
 		return
 	}
 
-	defer tunnel_stop(&tunnel)
 	resp, _ := run_fetch(
 		{url = fmt.tprintf("https://127.0.0.1:%d/headers", s.port), proxy_override = tunnel.proxy, timeout_ms = 5_000},
 	)
 	defer response_destroy(&resp)
+	// The fetch's loop is gone, so its connection is closed and the relay has returned;
+	// a tunnel that was never used is still in accept, which the shutdown ends.
+	tunnel_stop(&tunnel)
+
+	testing.expectf(
+		t,
+		tunnel.to_origin > 0 && tunnel.to_client > 0,
+		"the tunnel relayed %d byte(s) to the origin and %d back: the fetch went around it",
+		tunnel.to_origin,
+		tunnel.to_client,
+	)
+	testing.expect_value(
+		t,
+		string(tunnel.connect[:tunnel.connect_len]),
+		fmt.tprintf("CONNECT 127.0.0.1:%d HTTP/1.1", s.port),
+	)
 
 	if !testing.expectf(t, resp.error == .None, "fetch through the tunnel: %v", resp.error) {
 		return
@@ -754,12 +799,19 @@ tls_sessions_stay_in_their_session :: proc(t: ^testing.T) {
 	}
 }
 
-// Tunnel is a CONNECT proxy for one connection, on a thread of its own.
+// Tunnel is a CONNECT proxy for one connection, on a thread of its own, and what that
+// connection did. The thread alone writes the latter; a test reads it after tunnel_stop.
 @(private = "file")
 Tunnel :: struct {
-	listener: net.TCP_Socket,
-	thread:   ^thread.Thread,
-	proxy:    proxy.Proxy,
+	listener:    net.TCP_Socket,
+	thread:      ^thread.Thread,
+	proxy:       proxy.Proxy,
+	// The request line of the CONNECT head, without its CRLF.
+	connect:     [128]byte,
+	connect_len: int,
+	// Bytes copied each way once the tunnel was up.
+	to_origin:   int,
+	to_client:   int,
 }
 
 @(private = "file")
@@ -773,7 +825,7 @@ tunnel_start :: proc(t: ^testing.T, tunnel: ^Tunnel) -> bool {
 	endpoint, _ := net.bound_endpoint(listener)
 	parsed: bool
 	tunnel.listener = listener
-	tunnel.thread = thread.create_and_start_with_poly_data(listener, serve_one_tunnel)
+	tunnel.thread = thread.create_and_start_with_poly_data(tunnel, serve_one_tunnel)
 	tunnel.proxy, parsed = proxy.parse(fmt.tprintf("http://127.0.0.1:%d", endpoint.port))
 	return testing.expect(t, parsed, "proxy.parse")
 }
@@ -791,8 +843,8 @@ tunnel_stop :: proc(tunnel: ^Tunnel) {
 // connects to its target, answers 200 and copies bytes both ways until either side
 // closes.
 @(private = "file")
-serve_one_tunnel :: proc(listener: net.TCP_Socket) {
-	client, _, err := net.accept_tcp(listener)
+serve_one_tunnel :: proc(tunnel: ^Tunnel) {
+	client, _, err := net.accept_tcp(tunnel.listener)
 
 	if err != nil {
 		return
@@ -813,6 +865,7 @@ serve_one_tunnel :: proc(listener: net.TCP_Socket) {
 
 	// "CONNECT 127.0.0.1:<port> HTTP/1.1"
 	line := strings.truncate_to_byte(string(head[:n]), '\r')
+	tunnel.connect_len = copy(tunnel.connect[:], line)
 	authority := strings.split(line, " ", context.temp_allocator)[1]
 	target, _ := strings.replace(authority, "localhost", "127.0.0.1", 1, context.temp_allocator)
 	ep, ep_ok := net.parse_endpoint(target)
@@ -851,6 +904,12 @@ serve_one_tunnel :: proc(listener: net.TCP_Socket) {
 
 			if _, send_err := net.send_tcp(to, buf[:got]); send_err != nil {
 				return
+			}
+
+			if i == 0 {
+				tunnel.to_origin += got
+			} else {
+				tunnel.to_client += got
 			}
 		}
 	}

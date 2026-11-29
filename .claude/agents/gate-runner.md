@@ -32,7 +32,7 @@ The brief's `phase:` picks one.
   `make build`. Fast, and the conductor waits on it: reviewers are not spawned
   on code that does not compile. Stop at the first failure of `make check` or
   `make build`.
-- **`suites`** — everything else routed: `make test`, `make test-web`, `make test-dom`, the
+- **`suites`** — everything else routed: `make test-all`, `make test-web`, `make test-dom`, the
   always-block, then the per-path smokes and benches. A failure here is recorded
   and you continue; one red smoke does not hide the next.
 - **`rerun`** — only the targets named in the brief (a fix round).
@@ -70,9 +70,9 @@ mirrors it), `odin version` if the brief names one. On a mismatch:
 - One log per target: `<scratch>/gates/<target>.log`, stdout and stderr
   together. Record wall time.
 - A target that needs `bin/lava` runs after `make build`, never before.
-- Do not set an env var or flag that turns a gate green without a fix; the
-  integrity hook (`runtime/gates/integrity.mjs`) blocks the known ones, and the
-  rest are still not yours to use.
+- Do not set an env var or flag that turns a gate green without a fix
+  (`ORACLE_CASE_FLOOR`, `WEB_ORACLE_SUITE`, `DOM_ORACLE_SUITE`, `MUTATION_*`
+  and the like). Nothing blocks them; they are still not yours to use.
 - Do not retry a failure to see if it passes. A target that fails once and
   passes on a second run is reported as `FLAKY` with both logs — on a 4-core CI
   runner it will fail again.

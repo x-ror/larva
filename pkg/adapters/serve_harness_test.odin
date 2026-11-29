@@ -181,6 +181,8 @@ origin_wait_served :: proc(o: ^Origin, n: int) -> bool {
 			return false
 		}
 
+		// A poll interval, not a wait for something: the condition is the atomic
+		// `served` above, and 2 ms bounds how late it is seen.
 		time.sleep(2 * time.Millisecond)
 	}
 	return true

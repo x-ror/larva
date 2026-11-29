@@ -157,6 +157,9 @@ script_origin_serve :: proc(o: ^Script_Origin) {
 			   !strings.contains(head, page_url) {
 				status, body = "403 Forbidden", "log.push('d:headers');"
 			}
+		case "/gone.js":
+			// A 404 with a script for a body, so running it anyway is visible.
+			status, body = "404 Not Found", "r.push('ran');"
 		case "/latin1.js":
 			content_type = "text/javascript; charset=iso-8859-1"
 		case "/dep.js":
@@ -262,8 +265,12 @@ addEventListener('load', function () { document.body.setAttribute('data-log', lo
 	)
 }
 
-// A script the origin answers 404 for fires `error` at its element, never runs, and the
-// parser goes on with the rest of the document.
+// A script the origin answers 404 for — with a script as its body — fires `error` at its
+// element and never runs: only a 2xx status makes a fetched script runnable. That
+// status mapping is all this pins. What a missing script does to the rest of the page
+// (`error` at the element, the parser going on, a later script's `load`) is
+// tests/dom/cases/dom-script-external.page.html against Chrome, whose cases are served
+// from disk and so never see an HTTP status.
 @(test)
 page_network_script_404_fires_error :: proc(t: ^testing.T) {
 	o, ok := script_origin_start(t)
@@ -276,13 +283,13 @@ page_network_script_404_fires_error :: proc(t: ^testing.T) {
 	markup := `<body><script>var r = [];
 document.addEventListener('error', function (e) { r.push('error ' + e.target.id); }, true);
 document.addEventListener('load', function (e) { if (e.target !== document) r.push('load ' + e.target.id); }, true);
-</script><script id=missing src="/missing.js"></script><script id=ok src="/a.js"></script>
-<script>r.push('after ' + window.asyncRan); document.body.setAttribute('data-r', r.join(','));</script></body>`
+</script><script id=gone src="/gone.js"></script>
+<script>document.body.setAttribute('data-r', r.join(','));</script></body>`
 	output := run_network_page(o.port, markup)
 	defer delete(output)
 	testing.expectf(
 		t,
-		strings.contains(output, `data-r="error missing,load ok,after 1"`),
+		strings.contains(output, `data-r="error gone"`),
 		"the page saw: %s",
 		output,
 	)

@@ -8,9 +8,72 @@ import { routePaths, ALWAYS, TIERS } from './route-gates.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-test('ALWAYS is included for any path', () => {
-  const r = routePaths(['README.md']);
-  for (const t of ALWAYS) assert.ok(r.targets.includes(t), t);
+// The always-set by name, not by the imported ALWAYS: a loop over the table restates it,
+// so a target dropped from it would pass. A data file (the manifest, a gap list) is not
+// prose either, and must not skip the set.
+const ALWAYS_LITERAL = [
+  'make check',
+  'make build',
+  'make test-odin',
+  'make test-odin-serial',
+  'make test-web',
+];
+
+test('the always-set is routed for any path that is not prose, and for no paths at all', () => {
+  for (const paths of [
+    ['pkg/runtime/page.odin'],
+    ['README.md', 'scripts/ci-scope.mjs'],
+    ['tests/mutation-manifest.json'],
+    ['tests/web/known-gaps.txt'],
+    [],
+  ]) {
+    const t = routePaths(paths).targets;
+    for (const g of ALWAYS_LITERAL) assert.ok(t.includes(g), `${JSON.stringify(paths)} lacks ${g}`);
+  }
+});
+
+// A prose change cannot move a build, an Odin test or an oracle; the always-set used to
+// send gate-runner through minutes of them for a README edit (CI's own scope for the
+// same change is docs: lints only).
+test('a prose-only change routes the markdown lint and nothing else', () => {
+  assert.deepEqual(
+    routePaths(['README.md', 'docs/LARVA.md', 'CLAUDE.md']).targets,
+    ['make check-md'],
+    'a prose-only change routed more than the markdown lint',
+  );
+  // An agent prompt is prose too, but agents-mirror.test.mjs checks the specialists and
+  // their .claude/agents copy against each other: both sides route the node suite (and
+  // whatever their own mutation entries route), still without the always-set.
+  for (const p of ['agents/specialists/gate-runner.md', '.claude/agents/gate-runner.md']) {
+    const t = routePaths([p]).targets;
+    assert.ok(t.includes('make test-scripts'), `${p} does not route make test-scripts`);
+    for (const g of ALWAYS) assert.ok(!t.includes(g), `${p} routed ${g}`);
+  }
+});
+
+test('the wire recordings route the suites that read them', () => {
+  // pkg/http's request-header test #loads tests/headers, and the h2 smoke compares every
+  // stream with it; pkg/tls and pkg/http #load the ClientHello and the h2 preface.
+  const h = routePaths(['tests/headers/chrome-158-linux.h2.json']).targets;
+  for (const g of ['make test-http-odin', 'make test-page-fetch-h2-smoke']) {
+    assert.ok(h.includes(g), `tests/headers does not route ${g}`);
+  }
+  for (const p of ['tests/tls/chrome-158-linux.clienthello.hex', 'tests/h2/chrome-158-linux.preface.hex']) {
+    assert.ok(routePaths([p]).targets.includes('make test-http-odin'), `${p} does not route make test-http-odin`);
+  }
+});
+
+test('the mutation manifest, fmt-if and the workflow linter route the gates that run them', () => {
+  const route = (p) => routePaths([p]).targets;
+  assert.ok(
+    route('tests/mutation-manifest.json').includes('make test-mutation CHANGED=1'),
+    'tests/mutation-manifest.json does not route the changed mutation run',
+  );
+  assert.ok(route('scripts/fmt-if.mjs').includes('make fmt'), 'scripts/fmt-if.mjs does not route make fmt');
+  assert.ok(
+    route('scripts/check-actions.mjs').includes('make check-actions'),
+    'scripts/check-actions.mjs does not route make check-actions',
+  );
 });
 
 test('loader.js routes web oracle and js checks', () => {
@@ -204,7 +267,7 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
     'pkg/runtime/crypto.odin',
     'pkg/runtime/js/internal/crypto/random.js',
     'pkg/runtime/js/internal/url.js',
-    'scripts/run-gates.mjs',
+    'scripts/check-actions.mjs',
     'agents/prompts/pr-gate.md',
     'bench/micro/url.js',
     'pkg/runtime/stdio_posix.odin',
@@ -240,8 +303,8 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
   }
 });
 
-// TIERS is what `run-gates --all` runs (scripts/run-gates.mjs): a target the routing can
-// ask for but TIERS lacks is one the full run silently never runs. Every tracked path is
+// TIERS is what a Makefile or workflow change expands to (__ALL__): a target the routing
+// can ask for but TIERS lacks is one that expansion silently never names. Every tracked path is
 // routed, so a target dropped from TIERS while a route still names it fails here.
 test('every gate a path or the always-set can route to is in TIERS', () => {
   // Routed forms TIERS holds under another name, or that are not gates of their own.

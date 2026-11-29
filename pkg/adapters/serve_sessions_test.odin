@@ -214,6 +214,8 @@ serve_sessions_expire_and_evict :: proc(t: ^testing.T) {
 		a := render(port, origin.port, "/whoami", "&session=a&cookies=k%3Da")
 		testing.expect_value(t, element_text(a.body, "hdr"), "k=a")
 		reply_destroy(&a)
+		// Waits out the 1 ms TTL. Expiry is judged on the monotonic clock when the next
+		// request sweeps the sessions (serve.odin session_acquire), so nothing signals it.
 		time.sleep(5 * time.Millisecond)
 		expired := render(port, origin.port, "/whoami", "&session=a")
 		defer reply_destroy(&expired)

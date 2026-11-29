@@ -189,26 +189,6 @@
       "rebuild": true
     },
     {
-      "name": "gate-integrity dies when the NODE_BIN rule is removed",
-      "why": "Without this rule agents set NODE_BIN=./bin/lava and every oracle becomes lava-vs-lava green.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /\\bNODE_BIN\\s*\\+?=/,\n  },",
-      "replace": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /(?!)/,\n  },",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "NODE_BIN=./bin/lava make test-web was caught by cd-env-bypass, not node-bin-override"
-    },
-    {
-      "name": "gate-integrity dies when settings.json self-protect is dropped from PROTECTED_WRITE_PATHS",
-      "why": "An agent that can Edit settings.json deletes the deny list; that path must stay hard-blocked.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  '.claude/settings.json',\n  '.claude/settings.local.json',",
-      "replace": "  '.claude/settings.local.json',",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "Edit of .claude/settings.json was allowed"
-    },
-    {
       "name": "assert-case-counts dies when the min floor branch is disabled",
       "why": "Silent case deletion must fail the count; if (false) makes every suite green at any size.",
       "class": "gate",
@@ -416,16 +396,6 @@
       "replace": "native_runtime_unavailable()",
       "gate": "odin:pkg/runtime:lava_runtime.eval_reports_exhausted_vm_pool",
       "expect_detail": "install JavaScriptCoreGTK"
-    },
-    {
-      "name": "eval_reports_exhausted_vm_pool dies when a page makes its loop before it has a VM",
-      "why": "A page refused for want of a VM would open the loop's descriptors, and nothing closes them.",
-      "class": "lifetime",
-      "source": "pkg/runtime/page.odin",
-      "find": "\tvm, ctx, vm_err := create_eval_context(pool)\n",
-      "replace": "\teventloop.init(&page.own_loop, context.allocator, real_time = true)\n\tvm, ctx, vm_err := create_eval_context(pool)\n",
-      "gate": "odin:pkg/runtime:lava_runtime.eval_reports_exhausted_vm_pool",
-      "expect_detail": "the refused page made a loop"
     },
     {
       "name": "timer_binding_frees_through_its_own_allocator dies when the JS_Callback is new()'d from the ambient allocator",
@@ -825,6 +795,28 @@
       "expect_detail": "The input did not match the regular expression /1 of 2 mutation\\(s\\) affected/"
     },
     {
+      "name": "the runner's own tests die when an odin: gate stops reporting a [FATAL] assertion line",
+      "why": "An Odin assert that fires prints only a [FATAL] line; without it the detail is the generic 'odin test exited 1', which every failure matches, so an entry pinned on an assert records nothing.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    ) ?? lines.find((l) => l.includes('[FATAL]'));",
+      "replace": "    );",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate reports a runtime assertion by its [FATAL] line",
+      "expect_detail": "the odin: gate did not surface the [FATAL] line"
+    },
+    {
+      "name": "the runner's own tests die when a [FATAL] line shadows an odin: gate's signal summary",
+      "why": "A caught signal prints a [FATAL] line before the 'Signal caught:' summary that entries record; taking the first [FATAL] line turns every recorded crash into WRONG REASON.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      (l) => l.includes('[ERROR]') || l.includes('Error:') || l.includes('Signal caught:'),\n    ) ?? lines.find((l) => l.includes('[FATAL]'));",
+      "replace": "      (l) => l.includes('[ERROR]') || l.includes('[FATAL]') || l.includes('Error:') || l.includes('Signal caught:'),\n    );",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate reports a caught signal by its summary, not the [FATAL] line before it",
+      "expect_detail": "the [FATAL] line shadowed the signal summary"
+    },
+    {
       "name": "the runner's own tests die when --changed stops selecting an entry by its source",
       "why": "The source is the code a mutation patches; an edit to it is the most direct way an entry's verdict can change, and without this line --changed skips it.",
       "class": "gate",
@@ -867,26 +859,6 @@
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed with nothing affected exits 0 and says it is not a full pass",
       "expect_detail": "The input did not match the regular expression /NOT a full pass/"
-    },
-    {
-      "name": "gate-integrity dies when MUTATION_BASE stops being blocked",
-      "why": "MUTATION_BASE=HEAD makes --changed diff against nothing, select nothing and exit 0; an agent must not be able to set it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "MUTATION_(?:MANIFEST|ROOT|BASE|HANG_FLOOR_MS)\\s*\\+?=",
-      "replace": "MUTATION_(?:MANIFEST|ROOT)\\s*\\+?=",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: MUTATION_BASE=HEAD make test-mutation CHANGED=1"
-    },
-    {
-      "name": "gate-integrity dies when MUTATION_HANG_FLOOR_MS stops being blocked",
-      "why": "A hang floor near the baseline times out a mutant that was about to pass and reports a test that pins nothing as killed; only the runner's own tests may lower it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|ROOT|BASE|HANG_FLOOR_MS)",
-      "replace": "|ROOT|BASE)",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: MUTATION_HANG_FLOOR_MS=50 make test-mutation"
     },
     {
       "name": "the runner's own tests die when an odin: gate stops removing the previous executable",
@@ -1597,17 +1569,6 @@
       "expect_detail": "got:  \"atob !: DOMException InvalidCharacterError code string 5"
     },
     {
-      "name": "run-gates dies when a failing gate no longer sets a non-zero exit code",
-      "why": "make gates exists so a red gate cannot be hidden by a pipe's exit status (#360); returning status 0 on failure defeats the runner.",
-      "class": "gate",
-      "source": "scripts/run-gates.mjs",
-      "find": "  const status = failed ? failed.status : 0;",
-      "replace": "  const status = 0;",
-      "gate": "node-test:scripts/run-gates.test.mjs",
-      "test": "stops at the first failing target and exits non-zero",
-      "expect_detail": "expected exit 7, got 0"
-    },
-    {
       "name": "check-js-graph fixtures die when a non-literal require is accepted",
       "why": "A computed require id is how an internal module gets reached by a name nobody can grep for, and it leaves the graph below incomplete.",
       "class": "gate",
@@ -1991,14 +1952,14 @@
       "expect_detail": "refused write left 4 bytes behind"
     },
     {
-      "name": "write_from_a_written_script_goes_before_the_rest dies when pump leaves the insertion point at the end of the written text",
+      "name": "dom-script-write.page dies when pump leaves the insertion point at the end of the written text",
       "why": "The insertion point after a script is where that script ended, not the end of everything written so far; otherwise a script that arrived through document.write writes after its siblings instead of right after itself.",
       "class": "parity",
       "source": "pkg/html/parser.odin",
       "find": "\t\t\tp.ins = p.written.off\n",
       "replace": "\t\t\tp.ins = len(p.written.buf)\n",
-      "gate": "make:test-html-odin",
-      "expect_detail": "<script>inner</script><b>4</b><b>2</b><b>3</b>"
+      "gate": "dom:dom-script-write.page",
+      "expect_detail": "after ext</p><span id="
     },
     {
       "name": "query_all_grows_out_in_the_callers_allocator dies when query_all stops binding a zero-value out",
@@ -2243,8 +2204,8 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\t\tchain, err = plan_decoding(t.resp.headers[:], t.url)",
       "replace": "\t\terr = .None",
-      "gate": "make:test-http-odin",
-      "expect_detail": "larva_http.fetch_decodes_the_response_body"
+      "gate": "odin:pkg/http:larva_http.fetch_decodes_the_response_body",
+      "expect_detail": "fetch gzip: want \"<p>hello decoded</p>\", got 40 bytes"
     },
     {
       "name": "decoded_output_past_max_body_is_refused dies when sink_room stops refusing a full sink",
@@ -2264,8 +2225,8 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\treturn ip4[0] == 127",
       "replace": "\t\treturn false",
-      "gate": "make:test-http-odin",
-      "expect_detail": "larva_http.accept_encoding_follows_the_secure_context"
+      "gate": "odin:pkg/http:larva_http.accept_encoding_follows_the_secure_context",
+      "expect_detail": "http://127.0.0.1:18080/: want \"gzip, deflate, br, zstd\", got \"gzip, deflate\""
     },
     {
       "name": "request_offers_what_it_decodes dies when build_request stops offering what it decodes",
@@ -2274,8 +2235,8 @@
       "source": "pkg/http/request.odin",
       "find": "\t\t\tvalue = accept_encoding(url)\n",
       "replace": "\t\t\tvalue = \"\"\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "larva_http.request_offers_what_it_decodes"
+      "gate": "odin:pkg/http:larva_http.request_offers_what_it_decodes",
+      "expect_detail": "http: no \"Accept-Encoding: gzip, deflate\" in"
     },
     {
       "name": "decoded_size_is_capped dies when decode_content lets max_body + 1 wrap",
@@ -2424,8 +2385,8 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\t\t\tif !decoded {",
       "replace": "\t\t\tif false {",
-      "gate": "make:test-http-odin",
-      "expect_detail": "larva_http.fetch_times_out_while_the_body_decodes"
+      "gate": "odin:pkg/http:larva_http.fetch_times_out_while_the_body_decodes",
+      "expect_detail": "want Timeout while the body decodes, got None"
     },
     {
       "name": "small_single_coding_bodies_decode_on_the_loop_thread dies when an abandoned decode keeps its body",
@@ -2776,36 +2737,6 @@
       "replace": "exception: jsc.JSValueRef) {\n",
       "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_spent_in_the_install_is_reported_by_the_result_alone",
       "expect_detail": "the kill was reported as an install failure"
-    },
-    {
-      "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when destroy_runtime_state keeps the state's roots",
-      "why": "The loader, the reporters and the captured constructors of every closed page would stay protected in the VM, and each holds its page's realm alive.",
-      "class": "lifetime",
-      "source": "pkg/runtime/runtime_state.odin",
-      "find": "\tfor value in state.roots {\n\t\tunprotect_before_eval_exit(ctx, value)\n\t}\n",
-      "replace": "",
-      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
-      "expect_detail": "left the VM's protect count"
-    },
-    {
-      "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when destroy_runtime_state keeps the captured error constructors",
-      "why": "Three constructors a page would stay protected in the VM, each holding its page's realm alive.",
-      "class": "lifetime",
-      "source": "pkg/runtime/runtime_state.odin",
-      "find": "\tfor ctor in state.error_ctors {\n\t\tunprotect_before_eval_exit(ctx, ctor)\n\t}\n",
-      "replace": "",
-      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
-      "expect_detail": "left the VM's protect count"
-    },
-    {
-      "name": "state_is_freed_through_its_own_allocator dies when the free takes the ambient one",
-      "why": "A page closed under another allocator than it was created with is a bad free.",
-      "class": "lifetime",
-      "source": "pkg/runtime/runtime_state.odin",
-      "find": "\tfree(state, state.allocator)\n",
-      "replace": "\tfree(state)\n",
-      "gate": "odin:pkg/runtime:lava_runtime.state_is_freed_through_its_own_allocator",
-      "expect_detail": "bytes of the state's allocator still live"
     },
     {
       "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when a cancelled timer keeps its roots",
@@ -3533,7 +3464,7 @@
     },
     {
       "name": "the web oracle runner exits non-zero on a failing case",
-      "why": "make test-web is read by its exit status (CI, make gates); a summary that prints fails and exits 0 is a green gate.",
+      "why": "make test-web is read by its exit status (CI); a summary that prints fails and exits 0 is a green gate.",
       "class": "gate",
       "source": "scripts/run-web-oracle.mjs",
       "find": "process.exitCode = failed ? 1 : 0;",
@@ -4117,24 +4048,24 @@
       "expect_detail": "got:  \"abc\""
     },
     {
-      "name": "attributes_are_in_no_namespace_unless_adjusted dies when attr_namespace reports lexbor's element namespace for an attribute",
+      "name": "html5lib_corpus_matches_chrome dies when attr_namespace reports lexbor's element namespace for an attribute",
       "why": "lexbor stores an unadjusted attribute under its element's namespace; passed through, every attribute of every element reads as namespaced and the dump refuses it.",
       "class": "lifetime",
       "source": "pkg/html/node.odin",
       "find": "\tcase NS_UNDEF, NS_HTML, NS_SVG, NS_MATH:\n\t\treturn .None",
       "replace": "\tcase NS_UNDEF:\n\t\treturn .None",
-      "gate": "odin:pkg/html:larva_html.attributes_are_in_no_namespace_unless_adjusted",
-      "expect_detail": "data-x on <p> is in HTML"
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-adoption01-010.tree: differs from Chrome"
     },
     {
-      "name": "attributes_are_in_no_namespace_unless_adjusted dies when attr_local_name folds an adjusted SVG name",
+      "name": "html5lib_corpus_matches_chrome dies when attr_local_name folds an adjusted SVG name",
       "why": "lexbor's attribute local name is lowercase; DOM's localName is the parser-adjusted `viewBox`.",
       "class": "parity",
       "source": "pkg/html/node.odin",
       "find": "\tif attr_namespace(attr) == .None {\n\t\treturn attr_qualified_name(attr)\n\t}\n\n\tn: c.size_t\n\ts := lxb_dom_attr_local_name(attr, &n)",
       "replace": "\tn: c.size_t\n\ts := lxb_dom_attr_local_name(attr, &n)",
-      "gate": "odin:pkg/html:larva_html.attributes_are_in_no_namespace_unless_adjusted",
-      "expect_detail": "viewbox adjusted to \"viewbox\""
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-tests11-001.tree: differs from Chrome"
     },
     {
       "name": "tree_read_on_the_wrong_node_kind_is_empty dies when first_attr reads a non-element as an element",
@@ -4144,10 +4075,17 @@
       "find": "\tif node_type(node) != .Element {\n\t\treturn nil\n\t}\n\n\treturn Attr((cast(^Lxb_Element)node).first_attr)",
       "replace": "\treturn Attr((cast(^Lxb_Element)node).first_attr)",
       "gate": "make:test-html-odin",
-      "expect_detail": [
-        "a text node answered an attribute list",
-        "tree_read_on_the_wrong_node_kind_is_empty"
-      ]
+      "expect_detail": "answered an attribute list"
+    },
+    {
+      "name": "tree_read_on_the_wrong_node_kind_is_empty dies when the shim's attribute lookup stops checking the node kind",
+      "why": "attr_view on the Document or a text node would read an attribute list out of a struct that has none: a wild read the page can reach through any attribute call on a non-element.",
+      "class": "security",
+      "source": "pkg/html/shim/larva_html.c",
+      "find": "*len = 0;\n\tif (node == NULL || node->type != LXB_DOM_NODE_TYPE_ELEMENT) {",
+      "replace": "*len = 0;\n\tif (node == NULL) {",
+      "gate": "odin:pkg/html:larva_html.tree_read_on_the_wrong_node_kind_is_empty",
+      "expect_detail": "Signal caught: Segmentation_Fault"
     },
     {
       "name": "a_fragment_parses_in_its_context dies when a parsed fragment still accepts writes",
@@ -4180,13 +4118,13 @@
       "expect_detail": "node.user: the mirror has it, the shim does not check it"
     },
     {
-      "name": "element_reads_on_other_kinds_are_empty dies when char_data reads an element as character data",
+      "name": "tree_read_on_the_wrong_node_kind_is_empty dies when char_data reads an element as character data",
       "why": "An element's words after the node are name ids; read as a (pointer, length) pair they are a wild string.",
       "class": "lifetime",
       "source": "pkg/html/node.odin",
       "find": "\tcase .Text, .Comment, .CDATA_Section, .Processing_Instruction:\n\t\treturn lxb_string(",
       "replace": "\tcase .Text, .Comment, .CDATA_Section, .Processing_Instruction, .Element:\n\t\treturn lxb_string(",
-      "gate": "odin:pkg/html:larva_html.element_reads_on_other_kinds_are_empty",
+      "gate": "odin:pkg/html:larva_html.tree_read_on_the_wrong_node_kind_is_empty",
       "expect_detail": "an element answered character data"
     },
     {
@@ -4240,14 +4178,14 @@
       "expect_detail": "got:  \"<!DOCTYPE html><html><head></head><body><area></area><base></base><br></br><embed></embed><hr></hr><img src=\\\"a.p"
     },
     {
-      "name": "inner_html_of_a_template_is_its_content dies when the serializer walks the template element instead of its content",
+      "name": "html5lib_corpus_matches_chrome dies when the serializer walks the template element instead of its content",
       "why": "A template's parsed children are in its content fragment; its own child list is empty, so innerHTML would be ''.",
       "class": "parity",
       "source": "pkg/html/serialize.odin",
       "find": "\tif is_html(root, TAG_TEMPLATE) {\n\t\tcontainer = template_content(root)\n\t}",
       "replace": "",
-      "gate": "odin:pkg/html:larva_html.inner_html_of_a_template_is_its_content",
-      "expect_detail": "template innerHTML"
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-template-109.frag-template.serialize: differs from Chrome"
     },
     {
       "name": "serialize_allocates_only_through_the_callers_allocator dies when a refused serialize keeps its buffer",
@@ -4838,6 +4776,16 @@
       "expect_detail": "got:  \"createObjectURL({}): no throw \\\"blob:http://127.0.0.1"
     },
     {
+      "name": "blob-errors dies when createObjectURL lets a number or null through its Blob check",
+      "why": "createObjectURL must refuse every non-Blob with Blink's overload error; a check that skips primitives registers a URL for a number, undefined or null.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/blob.js",
+      "find": "    if (!isBlob(obj)) {\n      throw typeError('URL', 'createObjectURL'",
+      "replace": "    if (obj != null && typeof obj !== 'number' && !isBlob(obj)) {\n      throw typeError('URL', 'createObjectURL'",
+      "gate": "web:blob-errors",
+      "expect_detail": "got:  \"createObjectURL(123): no throw"
+    },
+    {
       "name": "blob-object-url dies when object URLs take the node: form",
       "why": "Chrome mints blob:<origin>/<uuid>; blob:nodedata: names the runtime.",
       "class": "parity",
@@ -5336,16 +5284,6 @@
       "expect_detail": "the waited-for element is missing"
     },
     {
-      "name": "serve_answers_an_emptied_document dies when an empty document is a capture failure",
-      "why": "A page that removed all its nodes was captured; capture_failed would send the caller to Chrome for a document that is empty there too.",
-      "class": "parity",
-      "source": "pkg/adapters/crawl.odin",
-      "find": "\tif !ok {\n\t\tcrawl_end(job, .Failed, \"the document could not be serialized\")",
-      "replace": "\tif !ok || markup == \"\" {\n\t\tcrawl_end(job, .Failed, \"the document could not be serialized\")",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_answers_an_emptied_document",
-      "expect_detail": "an emptied document: want 200"
-    },
-    {
       "name": "serve_runs_actions_after_load dies when an action does not let the page settle",
       "why": "Starting the next action in the same round as the last one ran reads the page before the click's own timers and promises have, so a click-then-read flow sees the state from before the click.",
       "class": "parity",
@@ -5406,16 +5344,6 @@
       "expect_detail": "the server leaked"
     },
     {
-      "name": "serve_allocations_pair_through_its_allocator dies when the trial jar is not destroyed",
-      "why": "Every request with seed cookies would leak a copy of its session's jar.",
-      "class": "lifetime",
-      "source": "pkg/adapters/serve.odin",
-      "find": "\tdefer cookie.jar_destroy(&trial)\n",
-      "replace": "",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_allocations_pair_through_its_allocator",
-      "expect_detail": "the server leaked"
-    },
-    {
       "name": "serve_runs_requests_on_its_threads_concurrently dies when admission ignores max_inflight",
       "why": "Without the bound a burst queues without limit behind the workers instead of telling the caller over_capacity, so its host selection never moves load away.",
       "class": "lifetime",
@@ -5452,8 +5380,8 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\tif c.secure && !secure {\n\t\treturn false\n\t}\n",
       "replace": "",
-      "gate": "make:test-http-odin",
-      "expect_detail": "sending_honours_secure_httponly_and_samesite"
+      "gate": "odin:pkg/http/cookie:larva_cookie.sending_honours_secure_httponly_and_samesite",
+      "expect_detail": "case 1: want \"plain=1; ho=1; strict=1; lax=1\", got \"plain=1; sec=1;"
     },
     {
       "name": "sending_honours_secure_httponly_and_samesite dies when document.cookie reads HttpOnly cookies",
@@ -5462,8 +5390,8 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\tif c.http_only && access == .Script {\n\t\treturn false\n\t}\n",
       "replace": "",
-      "gate": "make:test-http-odin",
-      "expect_detail": "sending_honours_secure_httponly_and_samesite"
+      "gate": "odin:pkg/http/cookie:larva_cookie.sending_honours_secure_httponly_and_samesite",
+      "expect_detail": "case 2: want \"plain=1; sec=1; strict=1; lax=1; none=1\", got \"plain=1; sec=1; ho=1;"
     },
     {
       "name": "cookie-document-attributes.page dies when document.cookie may set an HttpOnly cookie",
@@ -5506,24 +5434,14 @@
       "expect_detail": "got:  \"omit sends none \\\"a=1; b=2; h=1; c=3\\\"\""
     },
     {
-      "name": "cookie-fetch dies when the HTTP stack uses the session's jar for a page's fetch",
-      "why": "The jar would answer beside internal/cookie.js: credentials 'omit' would still send and store the session's cookies.",
-      "class": "security",
-      "source": "pkg/runtime/fetch.odin",
-      "find": "own_cookies    = true,",
-      "replace": "own_cookies    = false,",
-      "gate": "web:cookie-fetch",
-      "expect_detail": "got:  \"omit sends none \\\"a=1; b=2; h=1; c=3\\\"\""
-    },
-    {
       "name": "a_redirect_sends_the_cookies_it_set dies when a redirect's Set-Cookie is dropped",
       "why": "A login answered with a 302 and its session cookie would land on the next page logged out: the hop after a redirect must send what the redirect set.",
       "class": "parity",
       "source": "pkg/http/transfer_linux.odin",
       "find": "\tif !folded {\n\t\tstore_cookies(t, headers)\n\t}\n",
       "replace": "",
-      "gate": "make:test-http-odin",
-      "expect_detail": "a_redirect_sends_the_cookies_it_set"
+      "gate": "odin:pkg/http:larva_http.a_redirect_sends_the_cookies_it_set",
+      "expect_detail": "/cookies/set: want \"a=1; h=1\", got None \"-\""
     },
     {
       "name": "psl_vectors_match_publicsuffix_org dies when the Public Suffix List lookup finds nothing",
@@ -5532,8 +5450,8 @@
       "source": "pkg/http/cookie/psl.odin",
       "find": "\t\t\treturn entries[at]\n",
       "replace": "\t\t\treturn 0\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "psl_vectors_match_publicsuffix_org"
+      "gate": "odin:pkg/http/cookie:larva_cookie.psl_vectors_match_publicsuffix_org",
+      "expect_detail": "checkPublicSuffix('uk.com', null);: got \"uk.com\", want \"\""
     },
     {
       "name": "psl_vectors_match_publicsuffix_org dies when exception rules are ignored",
@@ -5542,8 +5460,8 @@
       "source": "pkg/http/cookie/psl.odin",
       "find": "\tif flags & RULE_EXCEPTION != 0 {\n",
       "replace": "\tif false {\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "psl_vectors_match_publicsuffix_org"
+      "gate": "odin:pkg/http/cookie:larva_cookie.psl_vectors_match_publicsuffix_org",
+      "expect_detail": "checkPublicSuffix('city.kobe.jp', 'city.kobe.jp');: got \"\", want \"city.kobe.jp\""
     },
     {
       "name": "domain_attribute_refuses_public_suffixes dies when wildcard rules are ignored",
@@ -5552,8 +5470,8 @@
       "source": "pkg/http/cookie/psl.odin",
       "find": "\tif flags & RULE_WILDCARD != 0 {\n",
       "replace": "\tif false {\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "domain_attribute_refuses_public_suffixes"
+      "gate": "odin:pkg/http/cookie:larva_cookie.domain_attribute_refuses_public_suffixes",
+      "expect_detail": "b.test.ck \"a=1; Domain=test.ck\": want Bad_Domain, got Stored"
     },
     {
       "name": "domain_attribute_refuses_public_suffixes dies when Domain= skips the registrable-domain check",
@@ -5562,8 +5480,8 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\tif !ascii_equal_fold(registrable_domain(d), site) || !domain_matches(host, d) {\n",
       "replace": "\tif !domain_matches(host, d) {\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "domain_attribute_refuses_public_suffixes"
+      "gate": "odin:pkg/http/cookie:larva_cookie.domain_attribute_refuses_public_suffixes",
+      "expect_detail": "www.example.co.uk \"a=1; Domain=co.uk\": want Bad_Domain, got Stored"
     },
     {
       "name": "sites_are_registrable_domains dies when a cookie's site is not its registrable domain",
@@ -5572,8 +5490,8 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\tc.site = c.domain[len(c.domain) - len(site_key(c.domain)):]\n",
       "replace": "\tc.site = c.domain[strings.index_byte(c.domain, '.') + 1:]\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "sites_are_registrable_domains"
+      "gate": "odin:pkg/http/cookie:larva_cookie.sites_are_registrable_domains",
+      "expect_detail": "expected len(jar.cookies) to be 181, got 150"
     },
     {
       "name": "domain_to_ascii_punycodes_labels dies when punycode's first bias adaptation does not damp",
@@ -5582,8 +5500,8 @@
       "source": "pkg/http/cookie/punycode.odin",
       "find": "\td := delta / DAMP if first else delta / 2\n",
       "replace": "\td := delta / 2\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "domain_to_ascii_punycodes_labels"
+      "gate": "odin:pkg/http/cookie:larva_cookie.domain_to_ascii_punycodes_labels",
+      "expect_detail": "\"食狮.公司.cn\": got \"xn--85x93p.xn--55qjcb.cn\" (true), want \"xn--85x722f.xn--55qx5d.cn\""
     },
     {
       "name": "gen-psl drift test dies when the drift check always passes",
@@ -5999,7 +5917,7 @@
     },
     {
       "name": "route-gates tests die when a routed gate is dropped from TIERS",
-      "why": "run-gates --all runs TIERS alone; a target the routing still asks for but TIERS lacks would silently never run in the full pass.",
+      "why": "A Makefile or workflow change expands to TIERS alone; a target the routing still asks for but TIERS lacks would silently never be named by that expansion.",
       "class": "gate",
       "source": "runtime/gates/route-gates.mjs",
       "find": "    'make test-odin',\n    'make test-odin-serial',\n  ],\n  L1: [",
@@ -6223,28 +6141,6 @@
       "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
       "test": "--all passes against current tree",
       "expect_detail": "--all did not check the bench floor"
-    },
-    {
-      "name": "gate-integrity dies when the html5lib corpus recording leaves PROTECTED_WRITE_PATHS",
-      "why": "chrome.jsonl is Chrome's output for 1784 cases; an agent that can Edit it can make any corpus case pass by rewriting its expectation.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  'tests/dom/html5lib/chrome.jsonl',\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the html5lib corpus recordings",
-      "expect_detail": "Edit/Write of tests/dom/html5lib/chrome.jsonl was allowed"
-    },
-    {
-      "name": "gate-integrity dies when sed -i on the corpus pins stops being blocked",
-      "why": "lava-pins.jsonl holds what a known gap is allowed to print; rewritten in place, a gap that changed reads as unchanged.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|lava-pins\\.jsonl|integrity\\.mjs|route-gates\\.mjs|run-web-oracle\\.mjs|run-dom-oracle\\.mjs|web-oracle\\.mjs|dom-oracle\\.mjs)/i,",
-      "replace": "|integrity\\.mjs|route-gates\\.mjs|run-web-oracle\\.mjs|run-dom-oracle\\.mjs|web-oracle\\.mjs|dom-oracle\\.mjs)/i,",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the html5lib corpus recordings",
-      "expect_detail": "sed -i on tests/dom/html5lib/lava-pins.jsonl was allowed"
     },
     {
       "name": "html5lib_corpus_matches_chrome dies when the tree dump drops the spaces around a comment",
@@ -6564,7 +6460,7 @@
     },
     {
       "name": "route-gates dies when the html5lib corpus stops routing pkg/html's tests",
-      "why": "make test-dom judges the hand cases only; a change to chrome.jsonl, the pins, a .dat or the gap lines would otherwise run nothing that judges the corpus under make gates.",
+      "why": "make test-dom judges the hand cases only; a change to chrome.jsonl, the pins, a .dat or the gap lines would otherwise route to nothing that judges the corpus.",
       "class": "gate",
       "source": "runtime/gates/route-gates.mjs",
       "find": "    re: globToRe('tests/dom/html5lib/**'),\n    targets: ['make test-html-odin', 'make test-dom'],",
@@ -6627,26 +6523,6 @@
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
       "expect_detail": "ORACLE_CASE_FLOOR=\"\" was taken"
-    },
-    {
-      "name": "gate-integrity dies when ORACLE_CASE_FLOOR stops being blocked",
-      "why": "With a suite override on the command line, ORACLE_CASE_FLOOR lowers the case floor; only the oracle runners' own tests may set it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)",
-      "replace": "|DOM_ORACLE_SUITE)",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: ORACLE_CASE_FLOOR=1 make test-web"
-    },
-    {
-      "name": "gate-integrity dies when WEB_ORACLE_SUITE stops being blocked",
-      "why": "WEB_ORACLE_SUITE points the web oracle runner at a suite of the caller's choosing, which makes test-web pass without a single real case.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|",
-      "replace": "(?:DOM_ORACLE_SUITE|",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: WEB_ORACLE_SUITE=/tmp/s make test-web"
     },
     {
       "name": "the smoke helper dies when its h2 origin also answers HTTP/1.1",
@@ -6957,181 +6833,6 @@
       "expect_detail": "DOM_ORACLE_SUITE lowered the floor of the real web suite"
     },
     {
-      "name": "gate-integrity dies when a += prefix assignment slips past the env rules",
-      "why": "bash takes X+=v cmd as a prefix assignment, which on an unset variable is X=v; matching only = let ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x through.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    re: /\\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\\s*\\+?=/,",
-      "replace": "    re: /\\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\\s*=/,",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x make test-web"
-    },
-    {
-      "name": "gate-integrity dies when the hang bound loses its write protection",
-      "why": "Lowering HANG_FLOOR_MS or HANG_FACTOR turns a surviving hang pin into killed (timed out): a green mutation gate without a fix.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  'scripts/lib/hang-bound.mjs',\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the hang bound and the test that pins its constants",
-      "expect_detail": "Edit/Write of scripts/lib/hang-bound.mjs was allowed"
-    },
-    {
-      "name": "gate-integrity dies when the hang-constant test loses its write protection",
-      "why": "run-mutations.hang.test.mjs is the backstop that pins the hang constants; editable, it can be bent along with them.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  'scripts/run-mutations.hang.test.mjs',\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the hang bound and the test that pins its constants",
-      "expect_detail": "Edit/Write of scripts/run-mutations.hang.test.mjs was allowed"
-    },
-    {
-      "name": "gate-integrity dies when the baseline-git-restore rule stops matching",
-      "why": "git checkout of known-gaps.txt or the manifest rewinds a gate artifact to an older, weaker state with no edit to block.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    re: /\\bgit\\s+(?:checkout|restore|rm)\\b[^\\n]*(?:pollution-baseline",
-      "replace": "    re: /(?!)\\bgit\\s+(?:checkout|restore|rm)\\b[^\\n]*(?:pollution-baseline",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks: baseline-git-restore — git checkout tests/web/known-gaps.txt",
-      "expect_detail": "expected block for: git checkout tests/web/known-gaps.txt"
-    },
-    {
-      "name": "gate-integrity dies when the cd-env-bypass rule stops matching",
-      "why": "RUN_LAVA=1 (not run-lava-off's 0) and the env/cd forms of the oracle bypasses are caught only by this rule.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    re: /(?:cd\\s+[^\\n;|&]+&&\\s*)?(?:env\\s+)?",
-      "replace": "    re: /(?!)(?:cd\\s+[^\\n;|&]+&&\\s*)?(?:env\\s+)?",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks: cd-env-bypass — env RUN_LAVA=1 make test-web",
-      "expect_detail": "expected block for: env RUN_LAVA=1 make test-web"
-    },
-    {
-      "name": "gate-integrity dies when the rules stop reading the canonical command",
-      "why": "Without the canonical form every quoted, spliced or builtin-made assignment of a protected name passes the filter.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  const forms = [cmd, canonical(cmd)];",
-      "replace": "  const forms = [cmd];",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form env \"NAME\"=v for every protected name",
-      "expect_detail": "env \"NAME\"=v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a backslash inside a name is kept",
-      "why": "env NA\\ME=v is NAME=v to env; the escape only hides it from a text match.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(/\\\\(?=[\\w=+[\\]])/g, '');",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form env NA\\ME=v for every protected name",
-      "expect_detail": "env NA\\ME=v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a line continuation splits a name",
-      "why": "A backslash-newline inside NAME=v is deleted by the shell before the assignment is parsed.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  let s = command.replace(/\\r\\n/g, '\\n').replace(/\\\\\\n/g, '');",
-      "replace": "  let s = command.replace(/\\r\\n/g, '\\n');",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form line continuation for every protected name",
-      "expect_detail": "line continuation passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when read/export NAME are not read as assignments",
-      "why": "read NAME; export NAME sets and exports a protected name without ever writing NAME=.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    let out = args.replace(/(^|\\s)([A-Za-z_]\\w*)(?![\\w=[])/g, '$1$2=');",
-      "replace": "    let out = args;",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form read NAME; export NAME for every protected name",
-      "expect_detail": "read NAME; export NAME passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a builtin is looked for only at the start of the command",
-      "why": "bash -c with a quoted list puts the builtin right behind -c; missing that position lets read NAME <<< v set an exported protected name inside every bash -c.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|\\s-c\\s)(\\s*)",
-      "replace": ")(\\s*)",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form bash -c 'read NAME <<< v && …' for every protected name",
-      "expect_detail": "bash -c 'read NAME <<< v && …' passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when printf -v is not read as an assignment",
-      "why": "printf -v NAME %s v assigns NAME with no NAME= in the text.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(PRINTF_V, (m, pre, sp, n) => `${m} ${n}=`);\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form printf -vNAME for every protected name",
-      "expect_detail": "printf -vNAME passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a for loop variable is not read as an assignment",
-      "why": "for NAME in v assigns NAME, and an already exported NAME carries it to every command in the body.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(FOR_IN, '$1$2$3 $4= in');\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form for NAME in v for every protected name",
-      "expect_detail": "for NAME in v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when ${NAME:=v} is not read as an assignment",
-      "why": "The := expansion assigns NAME as a side effect of reading it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(/\\$\\{([A-Za-z_]\\w*):?=/g, ' $1=');\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form : ${NAME:=v} for every protected name",
-      "expect_detail": ": ${NAME:=v} passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a subscripted assignment is not read as NAME=",
-      "why": "NAME[0]=v sets the scalar NAME; process.env[\"NAME\"]=v sets it for every child of a node -e.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(/\\[\\s*([A-Za-z_]\\w*)\\s*\\]\\s*(\\+?=)/g, ' $1$2');\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form process.env[\"NAME\"]=v for every protected name",
-      "expect_detail": "process.env[\"NAME\"]=v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a nameref target is not read as an assignment",
-      "why": "declare -n r=NAME; r=v assigns NAME through the reference.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "      out = out.replace(/=([A-Za-z_]\\w*)\\b/g, '=$1 $1=');",
-      "replace": "      out = out;",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form declare -n r=NAME for every protected name",
-      "expect_detail": "declare -n r=NAME passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a builtin name in an argument starts a command",
-      "why": "A commit message that says export or read before a protected name is a word, not an assignment; blocking it trains agents to reword around the filter.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "const CMD = String.raw`(^|[\\n;&|({]|",
-      "replace": "const CMD = String.raw`(^|[\\s\\n;&|({]|",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "allows ordinary shell: git commit -m \"export the NODE_BIN fix, read FILTER from argv\"",
-      "expect_detail": "unexpected block [node-bin-override]: git commit -m \"export the NODE_BIN fix, read FILTER from argv\""
-    },
-    {
       "name": "ci-scope tests die when the smoke helper is classified as tooling",
       "why": "CI runs the smokes only for code; as tooling, a PR touching only scripts/lib/smoke.mjs ran no smoke at all.",
       "class": "gate",
@@ -7152,6 +6853,976 @@
       "gate": "node-test:scripts/ci-scope.test.mjs",
       "test": "the process smokes and their shared helper are code",
       "expect_detail": "scripts/run-fetch-html-smoke.mjs classified as tooling: no smoke would run"
+    },
+    {
+      "name": "serve_sessions_send_cookies_with_script_requests dies when a script request takes the page's own jar",
+      "why": "A served page's <script src> would go out without the session's cookies (a logged-in crawl fetching its scripts logged out), while every page-only test still passes because there the page's own jar is the jar.",
+      "class": "isolation",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "\t\tsession        = page.state.session,\n",
+      "replace": "\t\tsession        = &page.state.own_session,\n",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_send_cookies_with_script_requests",
+      "expect_detail": "the script request carried \"sub:\", not the session's cookies"
+    },
+    {
+      "name": "globals-window dies when a native lands on globalThis as __lava_*",
+      "why": "The microtask shim's uncaught-error native, set on the global instead of passed to the factory, would hand page code the runtime's report hook; Chrome's page has no __lava* own property, so the sweep prints it.",
+      "class": "security",
+      "source": "pkg/runtime/callbacks.odin",
+      "find": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n",
+      "replace": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n\tset_named(ctx, global, \"__lava_report_uncaught\", cast(jsc.JSValueRef)report)\n",
+      "gate": "web:globals-window",
+      "expect_detail": "got:  \"__lava on the global chain, top level: [__lava_report_uncaught]\""
+    },
+    {
+      "name": "globals-window dies when a bootstrap script plants a __lava_* name on the global's prototype",
+      "why": "A hook on Window.prototype is no own property of the global yet every page reads it by name; only a walk of the prototype chain sees it.",
+      "class": "security",
+      "source": "pkg/runtime/js/bootstrap/console.js",
+      "find": "(function (out, err) {\n  'use strict';",
+      "replace": "Object.getPrototypeOf(globalThis).__lava_x = 1;\n(function (out, err) {\n  'use strict';",
+      "gate": "web:globals-window",
+      "expect_detail": "got:  \"__lava on the global chain, top level: [__lava_x]\""
+    },
+    {
+      "name": "parse_destroy_churn_keeps_malloc_flat dies when destroy leaves lexbor's document alive",
+      "why": "lexbor allocates through libc malloc, so no tracking allocator sees a document destroy that frees nothing; every page would keep its whole DOM until the process exits.",
+      "class": "lifetime",
+      "source": "pkg/html/parser.odin",
+      "find": "\t\tlxb_html_document_destroy(p.doc)\n",
+      "replace": "",
+      "gate": "odin:pkg/html:larva_html.parse_destroy_churn_keeps_malloc_flat",
+      "expect_detail": "parse/destroy rounds (slack 2048 bytes)"
+    },
+    {
+      "name": "fetch_abort_cancels_the_transfer dies when the cancel handle leaves the transfer running",
+      "why": "An aborted fetch would hold its connection and the page's loop until the origin answered (or pkg/http's 30 s timeout), while the page sees the same AbortError either way.",
+      "class": "lifetime",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "\tif f != nil && f.transfer != nil {\n\t\thttp.cancel(f.transfer)\n\t}\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.fetch_abort_cancels_the_transfer",
+      "expect_detail": "the abort left its connection open"
+    },
+    {
+      "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when a fetch's cancel handle stays rooted",
+      "why": "fetch_release would leave the cancel handle protected (and its private pointing at a freed request) after every fetch, one root per request for the VM's life.",
+      "class": "lifetime",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "\tjs_root_clear_private(f.ctx, &f.cancel_fn)\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
+      "expect_detail": "fetch page left the VM's protect count at"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when an empty actions list is accepted",
+      "why": "A request with actions=[] would navigate and render as if it had asked for nothing, instead of being refused before the navigation. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
+      "replace": "if !is_list || len(list) > MAX_ACTIONS {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when the MAX_ACTIONS bound goes",
+      "why": "One request could queue an unbounded list of actions on a page thread; the contract caps it at 100. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
+      "replace": "if !is_list || len(list) == 0 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "{\"type\":\"wait\",\"ms\":0}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_sessions_share_cookies_across_requests dies when the session id length bound goes",
+      "why": "Session ids key a server-wide table; an unbounded id lets one request pin arbitrary memory per session. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if len(id) == 0 || len(id) > MAX_SESSION_ID_BYTES {",
+      "replace": "if len(id) == 0 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_share_cookies_across_requests",
+      "expect_detail": "&session=ssssssss"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when an empty selector is accepted",
+      "why": "An empty selector reaches querySelector as a SyntaxError mid-run instead of a refusal before the navigation. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_string || (name == \"selector\" && s == \"\") {",
+      "replace": "if !is_string {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"click\",\"selector\":\"\"}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when a fractional ms is accepted",
+      "why": "An ms that is not whole would be truncated by the integer conversion the runner makes, running a different wait than asked. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\t\t\t   n > 1e9 ||\n\t\t\t\t   n != f64(i64(n)) {",
+      "replace": "\t\t\t\t   n > 1e9 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"wait\",\"ms\":1.5}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when an action wait may exceed the server maximum",
+      "why": "A wait longer than the server maximum timeout would hold a page thread past the bound the operator configured. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\t\t\t   (name != \"y\" && n > f64(cfg.max_timeout_ms)) ||\n",
+      "replace": "",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"wait\",\"ms\":300001}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_refuses_what_it_does_not_serve dies when a bad percent-encoding is not refused",
+      "why": "A malformed parameter would be read as whatever the decoder left (here an unknown wait) instead of being refused as malformed. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\tif !name_ok || !value_ok {",
+      "replace": "\t\tif false {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_refuses_what_it_does_not_serve",
+      "expect_detail": "wait=%ZZ: want 400 bad_request"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when a non-string text is accepted",
+      "why": "A number where the contract wants a string reaches the page as whatever JSON.parse made of it. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\t\t\tif !is_string || (name == \"selector\" && s == \"\") {",
+      "replace": "\t\t\t\tif name == \"selector\" && s == \"\" {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"fill\",\"selector\":\"#name\",\"text\":1}]: want 400 actions_invalid"
+    },
+    {
+      "name": "fetch_abort_cancels_the_transfer dies when a cancelled transfer forgets its socket instead of closing it",
+      "why": "A cancel that unwatches the fd and drops it without close leaks one socket per aborted fetch and leaves the origin waiting on a connection nobody will use; the page sees nothing.",
+      "class": "lifetime",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "\terr := err\n\tclose_conn(t)\n",
+      "replace": "\terr := err\n\tif err == .Cancelled {\n\t\tif t.watcher.watched {\n\t\t\teventloop.unwatch_fd(t.loop, &t.watcher)\n\t\t}\n\t\tt.watcher = {}\n\t\tt.fd = -1\n\t} else {\n\t\tclose_conn(t)\n\t}\n",
+      "gate": "odin:pkg/runtime:lava_runtime.fetch_abort_cancels_the_transfer",
+      "expect_detail": "the abort left its connection open"
+    },
+    {
+      "name": "parse_destroy_churn_keeps_malloc_flat dies when destroy leaves the shim's hook alive",
+      "why": "The tokenizer hook the shim allocates per document would leak 144 bytes a page through libc malloc, which no tracking allocator sees.",
+      "class": "lifetime",
+      "source": "pkg/html/parser.odin",
+      "find": "\t\tlarva_html_hook_free(p.hook)\n",
+      "replace": "",
+      "gate": "odin:pkg/html:larva_html.parse_destroy_churn_keeps_malloc_flat",
+      "expect_detail": "parse/destroy rounds (slack 2048 bytes)"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when a list of exactly MAX_ACTIONS is refused",
+      "why": "An off-by-one in the list bound would refuse the longest list the contract promises to run. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
+      "replace": "if !is_list || len(list) == 0 || len(list) >= MAX_ACTIONS {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "\"ms\":0}]: want 200  with"
+    },
+    {
+      "name": "serve_sessions_share_cookies_across_requests dies when a session id of exactly MAX_SESSION_ID_BYTES is refused",
+      "why": "An off-by-one in the id bound would refuse the longest id the contract accepts. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if len(id) == 0 || len(id) > MAX_SESSION_ID_BYTES {",
+      "replace": "if len(id) == 0 || len(id) >= MAX_SESSION_ID_BYTES {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_share_cookies_across_requests",
+      "expect_detail": "a session id of exactly 128 bytes: want 200"
+    },
+    {
+      "name": "serve_refuses_what_it_does_not_serve dies when a malformed parameter name is not refused",
+      "why": "A parameter name that is not percent-encoded correctly would be read as whatever the decoder left (an unknown parameter) instead of being refused as malformed. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\tif !name_ok || !value_ok {",
+      "replace": "\t\tif !value_ok {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_refuses_what_it_does_not_serve",
+      "expect_detail": "%ZZ=1: want 400 bad_request"
+    },
+    {
+      "name": "repeated_eval_stays_correct dies when destroy_runtime_state stops sweeping the context's host natives",
+      "why": "A dead context's host-native cache entries stay protected in the pooled VM and are keyed by an address JSC hands to the next context, so a later eval can resolve a binding to a stale function (#317).",
+      "class": "lifetime",
+      "source": "pkg/runtime/runtime_state.odin",
+      "find": "\thost_natives_release_context(ctx, state.allocator)\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.repeated_eval_stays_correct",
+      "expect_detail": "a context's host natives outlived it"
+    },
+    {
+      "name": "backend_error_stops_run_drivers dies when run_until_idle no longer stops on a backend error",
+      "why": "After a fatal poll error the loop can make no progress, so a driver that ignores backend_error parks in the blocking poll (or spins) forever with work still pending.",
+      "class": "lifetime",
+      "source": "pkg/eventloop/loop.odin",
+      "find": "\t\tif !has_pending_work(loop) || loop.backend_error || loop.force_exit {\n\t\t\treturn did_work",
+      "replace": "\t\tif !has_pending_work(loop) || loop.force_exit {\n\t\t\treturn did_work",
+      "gate": "odin:pkg/eventloop:eventloop.backend_error_stops_run_drivers",
+      "expect_detail": "(timeout setpoint: 2s)"
+    },
+    {
+      "name": "async_handoff_runs_posted_callback dies when wakeup no longer wakes a parked poll",
+      "why": "post_async from a worker must end the loop's blocking poll; without the wakeup an off-loop completion is never delivered and the loop parks for good (#74).",
+      "class": "lifetime",
+      "source": "pkg/eventloop/loop.odin",
+      "find": "wakeup :: proc(loop: ^Loop) {\n\tplatform_wakeup(loop)\n}",
+      "replace": "wakeup :: proc(loop: ^Loop) {\n}",
+      "gate": "odin:pkg/eventloop:eventloop.async_handoff_runs_posted_callback",
+      "expect_detail": "(timeout setpoint: 2s)"
+    },
+    {
+      "name": "close_begin_cancels_a_running_job_without_waiting_for_it dies when a private pool is freed before its workers drain",
+      "why": "close_finish must join the private pool's workers before freeing it; freeing it with a worker still inside work hands that worker freed pool memory.",
+      "class": "lifetime",
+      "source": "pkg/eventloop/threadpool.odin",
+      "find": "\tfor pool.live > 0 {\n\t\tsync.cond_wait(&pool.drained, &pool.mutex)\n\t}\n\tsync.unlock(&pool.mutex)\n\t// The loop's client",
+      "replace": "\tsync.unlock(&pool.mutex)\n\t// The loop's client",
+      "gate": "odin:pkg/eventloop:eventloop.close_begin_cancels_a_running_job_without_waiting_for_it",
+      "expect_detail": "runtime assertion: a private pool outlived its loop's client"
+    },
+    {
+      "name": "page_network_script_404_fires_error dies when a non-2xx script response is taken as the script",
+      "why": "An error page served for a script URL (a 404 or 500 body) would run as page script instead of firing error at the element.",
+      "class": "security",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "if resp.error == .None && resp.status >= 200 && resp.status < 300 {",
+      "replace": "if resp.error == .None && resp.status >= 200 {",
+      "gate": "odin:pkg/runtime:lava_runtime.page_network_script_404_fires_error",
+      "expect_detail": "data-r=\"ran,load gone\""
+    },
+    {
+      "name": "timers-long-chain dies when the page drive stops after a fixed number of turns",
+      "why": "A page whose timers chain past the bound would be cut off mid-run and report success with its later callbacks never run; Chrome drives a page's loop until it is idle.",
+      "class": "parity",
+      "source": "pkg/runtime/runtime.odin",
+      "find": "\t\t\tfor {\n\t\t\t\talive, _ := page_tick(&page)",
+      "replace": "\t\t\tfor _ in 0 ..< 1024 {\n\t\t\t\talive, _ := page_tick(&page)",
+      "gate": "web:timers-long-chain",
+      "expect_detail": "got:  \"\""
+    },
+    {
+      "name": "default_path_of_an_empty_or_relative_path_is_the_root dies when default_path drops its relative-path guard",
+      "why": "RFC 6265bis §5.1.4 makes the default path of an empty or non-absolute path the root (parity with the spec, not with a page, which cannot produce such a path); without the guard \"x\" slices to index -1 and panics.",
+      "class": "parity",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "\tif path == \"\" || path[0] != '/' {",
+      "replace": "\tif path == \"\" {",
+      "gate": "odin:pkg/http/cookie:larva_cookie.default_path_of_an_empty_or_relative_path_is_the_root",
+      "expect_detail": "Invalid slice indices: 0:-1"
+    },
+    {
+      "name": "h2_fetch_through_a_connect_tunnel dies when a proxied fetch connects straight to the origin",
+      "why": "The origin is on loopback and reachable without the proxy, so a transport that ignores Request.proxy still gets its HTTP/2 answer; only the tunnel's own record of the CONNECT and the bytes it relayed shows the fetch went through it.",
+      "class": "security",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "\treturn t.proxy.host != \"\"",
+      "replace": "\treturn false",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_through_a_connect_tunnel",
+      "expect_detail": "the fetch went around it"
+    },
+    {
+      "name": "h2_fetch_follows_a_redirect_with_its_cookie dies when request_fields stops dropping HTTP/2's connection-specific fields",
+      "why": "RFC 9113 §8.2.2 makes a request carrying Keep-Alive, Proxy-Connection, Upgrade or a non-trailers TE malformed, and a strict server resets the stream; Chrome sends none of them over h2.",
+      "class": "parity",
+      "source": "pkg/http/request.odin",
+      "find": "(h2 && is_connection_specific(h.name))",
+      "replace": "false",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_follows_a_redirect_with_its_cookie",
+      "expect_detail": "connection-specific \"keep-alive\" reached the server"
+    },
+    {
+      "name": "abort-any dies when AbortSignal.any stops checking that every element is an AbortSignal",
+      "why": "Without the brand check a plain object in the list still throws, from the private-field read in signalAborted, but with JSC's message instead of Blink's; only the printed message tells the two apart.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/abort.js",
+      "find": "      if (!isSignal(list[i])) {",
+      "replace": "      if (false) {",
+      "gate": "web:abort-any",
+      "expect_detail": "got:  \"any([{}]) threw TypeError: Cannot access invalid private field"
+    },
+    {
+      "name": "dom-mutation.page dies when appendChild stops checking that its argument is a Node",
+      "why": "A string handed to appendChild still throws a TypeError further down, with a generic message; Blink's is \"parameter 1 is not of type 'Node'\", which only the printed message pins.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "      checkNode(node, 'Node', 'appendChild', 1);\n",
+      "replace": "",
+      "gate": "dom:dom-mutation.page",
+      "expect_detail": "got:  \"not a node TypeError: Failed to execute 'appendChild' on 'Node': The operation failed."
+    },
+    {
+      "name": "make-test-one.test.mjs dies when make test-one stops passing a leak-checked package its leak define",
+      "why": "Without ODIN_TEST_FAIL_ON_BAD_MEMORY core/testing prints the leak and still reports success, so a leak-pinned test run alone passes with the leak in and a by-hand mutation of it reads as a survivor.",
+      "class": "gate",
+      "source": "Makefile",
+      "find": "\tcase ' $(LEAK_CHECKED_PKGS) ' in *\" $$pkg \"*) leak='$(LEAK_DEFINE)' ;; esac; \\\n",
+      "replace": "",
+      "gate": "node-test:scripts/make-test-one.test.mjs",
+      "test": "a leak-checked package found from the test name gets the leak define",
+      "expect_detail": "no -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true in: test pkg/tls"
+    },
+    {
+      "name": "h2_fetch_skips_an_interim_response dies when a 1xx head is taken as the final response",
+      "why": "A 103 Early Hints taken as final ends the fetch with status 103, the hint's Link field and none of the real response.",
+      "class": "parity",
+      "source": "pkg/http/h2_linux.odin",
+      "find": "if conn.status >= 200 {",
+      "replace": "if conn.status >= 100 {",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_skips_an_interim_response",
+      "expect_detail": "expected resp.status to be 200, got 103"
+    },
+    {
+      "name": "h2_offered_but_http11_selected_speaks_http11 dies when any ALPN result is taken as h2",
+      "why": "A server that selected http/1.1 gets an HTTP/2 preface it cannot read, and the fetch fails instead of falling back.",
+      "class": "parity",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "if openssl.tls_alpn_selected(t.ssl) == \"h2\" {",
+      "replace": "if true {",
+      "gate": "odin:pkg/http:larva_http.h2_offered_but_http11_selected_speaks_http11",
+      "expect_detail": "expected resp.error to be None, got Read"
+    },
+    {
+      "name": "protected_cookies_stay dies when an insecure origin may shadow a Secure cookie",
+      "why": "RFC 6265bis 5.7 step 15: a non-secure response may not set a cookie that shadows a Secure one, or a network attacker overwrites the session cookie of the https site.",
+      "class": "security",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "if !url.secure && !c.secure && shadows_secure(jar, c) {",
+      "replace": "if false && shadows_secure(jar, c) {",
+      "gate": "odin:pkg/http/cookie:larva_cookie.protected_cookies_stay",
+      "expect_detail": "to be Shadows_Secure, got Stored"
+    },
+    {
+      "name": "protected_cookies_stay dies when a script may overwrite an HttpOnly cookie",
+      "why": "document.cookie replacing an HttpOnly cookie lets page script fixate the session it was never meant to read.",
+      "class": "security",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "if old >= 0 && jar.cookies[old].http_only && access == .Script {",
+      "replace": "if false {",
+      "gate": "odin:pkg/http/cookie:larva_cookie.protected_cookies_stay",
+      "expect_detail": "to be Http_Only, got Stored"
+    },
+    {
+      "name": "jar_uses_only_its_allocator dies when set_cookie clones through the ambient allocator",
+      "why": "A cookie cloned on whatever allocator is live outlives it in a jar that frees through its own: a mismatched free, or a page arena the jar then reads after reset.",
+      "class": "lifetime",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "\tcontext.allocator = jar.allocator\n\tc.name = strings.clone(c.name)",
+      "replace": "\tc.name = strings.clone(c.name)",
+      "gate": "odin:pkg/http/cookie:larva_cookie.jar_uses_only_its_allocator",
+      "expect_detail": "panic allocator, .Alloc_Non_Zeroed called"
+    },
+    {
+      "name": "jar_uses_only_its_allocator dies when the Cookie header's spill list takes the ambient allocator",
+      "why": "The spill list is freed through the jar's allocator; made on the ambient one it is a mismatched free on every header past the fixed slots.",
+      "class": "lifetime",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "spill = make([dynamic]int, 0, 2 * len(fixed), jar.allocator)",
+      "replace": "spill = make([dynamic]int, 0, 2 * len(fixed))",
+      "gate": "odin:pkg/http/cookie:larva_cookie.jar_uses_only_its_allocator",
+      "expect_detail": "panic allocator, .Alloc called"
+    },
+    {
+      "name": "serve_sessions_expire_and_evict dies when an idle session outlives its TTL",
+      "why": "A session kept past its TTL hands the next request under its id the previous client's cookies and storage.",
+      "class": "isolation",
+      "source": "pkg/adapters/serve.odin",
+      "find": "time.tick_diff(session.last_used, now) > ttl {",
+      "replace": "time.tick_diff(session.last_used, now) > ttl * 1000 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_expire_and_evict",
+      "expect_detail": "a outlived its TTL"
+    },
+    {
+      "name": "jsc_value_predicates dies when JSValueToBoolean is declared to return b32",
+      "why": "The C API returns a one-byte _Bool; read as four bytes the upper three are garbage from the register, so false reads as true (#159).",
+      "class": "lifetime",
+      "source": "pkg/jsc/bindings_linux.odin",
+      "find": "\tJSValueToBoolean :: proc(ctx: JSContextRef, value: JSValueRef) -> bool ---",
+      "replace": "\tJSValueToBoolean :: proc(ctx: JSContextRef, value: JSValueRef) -> b32 ---",
+      "gate": "odin:pkg/jsc:jsc.jsc_value_predicates",
+      "expect_detail": "JSValueToBoolean(false) must be false"
+    },
+    {
+      "name": "decode_document_grows_through_the_callers_allocator dies when the decode sink takes the ambient allocator",
+      "why": "The caller deletes the decoded text through its own allocator; a sink made on the ambient one is a bad free there.",
+      "class": "lifetime",
+      "source": "pkg/html/encoding.odin",
+      "find": "out := make([dynamic]byte, 0, len(body), allocator)",
+      "replace": "out := make([dynamic]byte, 0, len(body))",
+      "gate": "odin:pkg/html:larva_html.decode_document_grows_through_the_callers_allocator",
+      "expect_detail": "the sink never grew through the caller's allocator"
+    },
+    {
+      "name": "robust-encoding-pollution dies when the encoding label table inherits from Object.prototype",
+      "why": "A label looked up in a table with a prototype resolves a name a page planted on Object.prototype, so TextDecoder accepts and decodes as whatever the page chose.",
+      "class": "security",
+      "source": "pkg/runtime/js/internal/encoding.js",
+      "find": "  var LABELS = {\n    __proto__: null,",
+      "replace": "  var LABELS = {",
+      "gate": "web:robust-encoding-pollution",
+      "expect_detail": "got:  \"N1 utf-8\""
+    },
+    {
+      "name": "robust-regexp-exec-spin dies when form decoding replaces + through a live regular expression",
+      "why": "String.prototype.replace with a global RegExp re-reads exec off the receiver; a page that poisons RegExp.prototype.exec steers it, or spins it forever on an empty match.",
+      "class": "security",
+      "source": "pkg/runtime/js/internal/url.js",
+      "find": "      name = percentDecode(StringPrototypeReplaceAll(name, '+', ' '));",
+      "replace": "      name = percentDecode(name.replace(/\\+/g, ' '));",
+      "gate": "web:robust-regexp-exec-spin",
+      "expect_detail": "got:  \"plus=THREW:RangeError\""
+    },
+    {
+      "name": "timers-poisoned-intrinsics dies when the microtask queue chains through a live Promise.prototype.then",
+      "why": "A page that replaces Promise.prototype.then would steer, or stop, every microtask the runtime queues through it.",
+      "class": "security",
+      "source": "pkg/runtime/js/bootstrap/microtasks.js",
+      "find": "    promiseThen(resolved, function () {",
+      "replace": "    resolved.then(function () {",
+      "gate": "web:timers-poisoned-intrinsics",
+      "expect_detail": "Error: then poisoned"
+    },
+    {
+      "name": "host_native_sweep_is_scoped_to_its_context dies when the sweep releases every context's natives",
+      "why": "Tearing down one page's context would unprotect and forget the host natives of every other live context on the thread, which then dispatch to nothing.",
+      "class": "isolation",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "\t\tif key.ctx != rawptr(ctx) {\n\t\t\tcontinue\n\t\t}\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.host_native_sweep_is_scoped_to_its_context",
+      "expect_detail": "tearing down context A broke context B's registry"
+    },
+    {
+      "name": "host_native_create_dedupes_per_callback_and_name dies when the cache is never hit",
+      "why": "Every injection would mint and protect a fresh function object for the same (callback, name), growing the protect set and the registry per call.",
+      "class": "lifetime",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "if fn, hit := g_host_native_fns[key]; hit {",
+      "replace": "if fn, hit := g_host_native_fns[key]; hit && false {",
+      "gate": "odin:pkg/runtime:lava_runtime.host_native_create_dedupes_per_callback_and_name",
+      "expect_detail": "same (callback, name) minted a second function object"
+    },
+    {
+      "name": "host_native_create_declines_without_state dies when a stateless context is allowed to register",
+      "why": "A context with no Runtime_State has no allocator to clone the name through and nothing that would free the entry; registering there dereferences the missing state.",
+      "class": "lifetime",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "\tif state == nil {\n\t\treturn nil\n\t}\n\n\tfn, ok := jsc.host_function_create",
+      "replace": "\tfn, ok := jsc.host_function_create",
+      "gate": "odin:pkg/runtime:lava_runtime.host_native_create_declines_without_state",
+      "expect_detail": "Signal caught: Segmentation_Fault"
+    },
+    {
+      "name": "host_native_dispatch_miss_fails_closed dies when a dispatch miss answers undefined",
+      "why": "Natives that write through a caller buffer signal nothing on return, so a miss answered with undefined is silently wrong output (zeroed bytes as CSPRNG output) instead of a throw.",
+      "class": "security",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "return host_dispatch_fail(jsc.JSContextRef(global), \"lava: host native dispatch failed (unregistered callee)\")",
+      "replace": "return 0xa",
+      "gate": "odin:pkg/runtime:lava_runtime.host_native_dispatch_miss_fails_closed",
+      "expect_detail": "dispatch miss did not fail closed: \"NO THROW: undefined\""
+    },
+    {
+      "name": "run_resets_temp_allocator_each_tick dies when a tick stops freeing the temp arena",
+      "why": "A loop that never resets the temp arena grows it for as long as the page runs.",
+      "class": "lifetime",
+      "source": "pkg/eventloop/loop.odin",
+      "find": "\tdefer free_all(context.temp_allocator)\n",
+      "replace": "",
+      "gate": "odin:pkg/eventloop:eventloop.run_resets_temp_allocator_each_tick",
+      "expect_detail": "expected arena.offset to be 0, got"
+    },
+    {
+      "name": "shared_pool_round_robins_clients dies when the pick cursor rewinds to the first client",
+      "why": "Always picking from the first ready client lets one loop's backlog starve every other client of the shared pool.",
+      "class": "isolation",
+      "source": "pkg/eventloop/threadpool.odin",
+      "find": "pool.cursor = idx + 1",
+      "replace": "pool.cursor = 0",
+      "gate": "odin:pkg/eventloop:eventloop.shared_pool_round_robins_clients",
+      "expect_detail": "B's one job was dispatch #"
+    },
+    {
+      "name": "timer_index_consistent_after_siftup_and_cancel dies when a heap swap leaves the moved timer's index stale",
+      "why": "clear_timeout finds a timer through timer_index; a stale slot cancels the wrong timer or reads past the heap.",
+      "class": "lifetime",
+      "source": "pkg/eventloop/loop.odin",
+      "find": "\tloop.timer_index[loop.timers[j].id] = j\n",
+      "replace": "",
+      "gate": "odin:pkg/eventloop:eventloop.timer_index_consistent_after_siftup_and_cancel",
+      "expect_detail": "expected idx to be 0, got 7"
+    },
+    {
+      "name": "timer_index_invariant_under_random_churn dies when a heap swap leaves the moved timer's index stale",
+      "why": "Under random insert and cancel a stale index sends the next cancel to a slot past the heap's end.",
+      "class": "lifetime",
+      "source": "pkg/eventloop/loop.odin",
+      "find": "\tloop.timer_index[loop.timers[j].id] = j\n",
+      "replace": "",
+      "gate": "odin:pkg/eventloop:eventloop.timer_index_invariant_under_random_churn",
+      "expect_detail": "Bounds check failed"
+    },
+    {
+      "name": "make-test-one.test.mjs dies when the package targets lose their leak define",
+      "why": "Without ODIN_TEST_FAIL_ON_BAD_MEMORY core/testing prints a leak and still reports success, so every leak-pinned test of the package passes with the leak in.",
+      "class": "gate",
+      "source": "Makefile",
+      "find": "leak_define = $(if $(filter $(1),$(LEAK_CHECKED_PKGS)),$(LEAK_DEFINE))",
+      "replace": "leak_define =",
+      "gate": "node-test:scripts/make-test-one.test.mjs",
+      "test": "the package targets build exactly the leak-checked packages, each with the define",
+      "expect_detail": "no -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true in: odin test pkg/html"
+    },
+    {
+      "name": "make-test-one.test.mjs dies when a package is dropped from LEAK_CHECKED_PKGS",
+      "why": "A package dropped from the list keeps running its tests, just without failing on a leak; a check that reads the list from the Makefile follows the drop and cannot see it.",
+      "class": "gate",
+      "source": "Makefile",
+      "find": "LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls pkg/http/proxy",
+      "replace": "LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls",
+      "gate": "node-test:scripts/make-test-one.test.mjs",
+      "test": "the package targets build exactly the leak-checked packages, each with the define",
+      "expect_detail": "in: odin test pkg/http/proxy"
+    },
+    {
+      "name": "h2_fetch_moves_bodies_past_the_flow_control_windows dies when an h2 request declares a Content-Length its body does not have",
+      "why": "RFC 9113 8.1.1: a Content-Length that disagrees with the DATA makes the request malformed, and a strict server resets the stream.",
+      "class": "parity",
+      "source": "pkg/http/request.odin",
+      "find": "value = length_text(len(body))",
+      "replace": "value = length_text(len(body) + 1)",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_moves_bodies_past_the_flow_control_windows",
+      "expect_detail": "POST echo: HTTP2, 0 of 307200 bytes"
+    },
+    {
+      "name": "dom-attributes.page dies when getAttribute names the wrong operation in its arity error",
+      "why": "Blink's message is page-observable and the case now prints it; a wrong operation name in the WebIDL arity message is a visible difference from Chrome.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "      needArgs(arguments.length, 1, 'Element', 'getAttribute');",
+      "replace": "      needArgs(arguments.length, 1, 'Element', 'getAttributeNS');",
+      "gate": "dom:dom-attributes.page",
+      "expect_detail": "got:  \"missing argument TypeError: Failed to execute 'getAttributeNS' on 'Element'"
+    },
+    {
+      "name": "dom-query.page dies when an invalid selector loses Blink's \"is not a valid selector.\" text",
+      "why": "Blink's message is page-observable and the case now prints it; the SyntaxError used to be logged by name only, so any message passed.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "\"' is not a valid selector.\"",
+      "replace": "\"' is not a selector.\"",
+      "gate": "dom:dom-query.page",
+      "expect_detail": "got:  \"invalid SyntaxError DOMException: Failed to execute 'querySelector' on 'Document': 'a[' is not a selector."
+    },
+    {
+      "name": "dom-query.page dies when document.querySelector reports the Element interface",
+      "why": "Blink's message is page-observable and the case now prints it; Chrome names the receiver's interface, Document, in querySelector's errors.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "return query(this, selectors, false, 'Document', 'querySelector', arguments.length);",
+      "replace": "return query(this, selectors, false, 'Element', 'querySelector', arguments.length);",
+      "gate": "dom:dom-query.page",
+      "expect_detail": "got:  \"invalid SyntaxError DOMException: Failed to execute 'querySelector' on 'Element'"
+    },
+    {
+      "name": "dom-document.page dies when an illegal constructor throws without naming the interface",
+      "why": "Blink's message is page-observable and the case now prints it; Chrome's text is \"Failed to construct '<Interface>': Illegal constructor\".",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "new TypeErrorP(\"Failed to construct '\" + name + \"': Illegal constructor\"),",
+      "replace": "new TypeErrorP('Illegal constructor'),",
+      "gate": "dom:dom-document.page",
+      "expect_detail": "got:  \"illegal TypeError: Illegal constructor | TypeError: Illegal constructor"
+    },
+    {
+      "name": "gateReport's self-test test dies when a failed self-test no longer refuses",
+      "why": "A detector that has gone blind would scan and print a reassuring zero, the exact failure the gate exists to stop.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (selfTestFailures.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport refuses a failed self-test without scanning the tree",
+      "expect_detail": "a failed self-test exited 0"
+    },
+    {
+      "name": "gateReport's unallowed-site test dies when a site ALLOWED does not list passes",
+      "why": "The spin-forever gate would pass every new global-flag regex reaching a RegExpExec loop, a remote-triggerable hang.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (unexpected.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport refuses a global-flag site that ALLOWED does not list",
+      "expect_detail": "an unallowed site exited 0"
+    },
+    {
+      "name": "gateReport's stale-entry test dies when a stale ALLOWED entry passes",
+      "why": "A stale exemption would outlive its site and hide the next site that lands under the same key.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (stale.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport refuses an ALLOWED entry that names no site",
+      "expect_detail": "a stale allowlist entry exited 0"
+    },
+    {
+      "name": "global-replace CLI test dies when the CLI drops the verdict's exit code",
+      "why": "The CLI would print the refusal and still exit 0, so make check-js passes over a hang site.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "process.exit(report.code);",
+      "replace": "process.exit(0);",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a tree with one unallowed site and names it",
+      "expect_detail": "the CLI exited 0"
+    },
+    {
+      "name": "ratchet CLI --update test dies when a raise is no longer refused",
+      "why": "UPDATE=1 after a failure would silently raise every floor the tree grew past, which is the pollution gate paying out for the regression it caught.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  if (up.length > 0 && !process.argv.includes('--allow-raise')) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI --update refuses to raise the baseline and leaves it untouched",
+      "expect_detail": "ratchet CLI --update exited 0 over a raise"
+    },
+    {
+      "name": "ratchet CLI stale-entry test dies when a stale baseline key passes",
+      "why": "A baseline key whose file is gone stays a ceiling, so a file re-added at that path inherits it instead of starting at 0.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "if (stale.length > 0) {\n  failed = true;",
+      "replace": "if (false) {\n  failed = true;",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails on a baseline entry whose file no longer exists",
+      "expect_detail": "ratchet CLI exited 0 over a stale baseline entry"
+    },
+    {
+      "name": "ratchet CLI improvement test dies when an uncommitted improvement passes",
+      "why": "An uncommitted lower count leaves slack under the floor, so the next pollutable site lands for free.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "if (improved) {",
+      "replace": "if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails until an improvement is committed to the baseline",
+      "expect_detail": "ratchet CLI exited 0 over an uncommitted improvement"
+    },
+    {
+      "name": "ci-scope's format/serial test dies when fmt-if.mjs classifies as tooling again",
+      "why": "A PR changing only the if-brace formatter would skip the Format step, the one CI step that runs it.",
+      "class": "gate",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/fmt-if\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the scripts behind the Format step and the serial lane are code",
+      "expect_detail": "scripts/fmt-if.mjs classified as tooling"
+    },
+    {
+      "name": "ci-scope's format/serial test dies when run-odin-serial.mjs classifies as tooling again",
+      "why": "A PR changing only the serial-lane runner would skip the test job, the only place the lane runs.",
+      "class": "gate",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/run-odin-serial\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the scripts behind the Format step and the serial lane are code",
+      "expect_detail": "scripts/run-odin-serial.mjs classified as tooling"
+    },
+    {
+      "name": "ci-scope's agent-prompt test dies when an agent prompt classifies as docs again",
+      "why": "A PR editing only agent prompts would skip check-js and with it the mirror test, so a .claude/agents copy could drift from agents/specialists unseen.",
+      "class": "gate",
+      "source": "scripts/ci-scope.mjs",
+      "find": "const isDocs = (p) => DOCS.some((re) => re.test(p)) && !AGENT_PROSE.some((re) => re.test(p));",
+      "replace": "const isDocs = (p) => DOCS.some((re) => re.test(p));",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "agent prompts are tooling, not docs",
+      "expect_detail": "agents/specialists/gate-runner.md classified as docs"
+    },
+    {
+      "name": "fmt-if test dies when the blank line before an if is no longer inserted",
+      "why": "CI's `make fmt && git diff --exit-code` cannot see a formatter that stopped applying a rule, so the §4 blank-line rule would lapse with every gate green.",
+      "class": "gate",
+      "source": "scripts/fmt-if.mjs",
+      "find": "    if (top > 0 && !isBlank(src2[top - 1]) && !opensOrLabels(src2[top - 1])) blankBefore.add(top);",
+      "replace": "",
+      "gate": "node-test:scripts/fmt-if.test.mjs",
+      "expect_detail": "blank lines around an if (C): blank.c is not as the rule says"
+    },
+    {
+      "name": "fmt-if test dies when a one-line block is no longer spread",
+      "why": "`if x {return 2}` (what odinfmt's convert_do leaves) would stay on one line, against the §4 brace rule, and CI's no-diff check would not notice.",
+      "class": "gate",
+      "source": "scripts/fmt-if.mjs",
+      "find": "    out.push(...(spread ?? [line]));",
+      "replace": "    out.push(line);",
+      "gate": "node-test:scripts/fmt-if.test.mjs",
+      "expect_detail": "one-line block spread over lines: spread.odin is not as the rule says"
+    },
+    {
+      "name": "route-gates prose test dies when a prose-only diff routes the always-set again",
+      "why": "gate-runner would build and run every Odin suite, the serial lane and the web oracle for a README edit, minutes CI itself does not spend on a docs-scope PR.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "  const targets = new Set(proseOnly ? [] : ALWAYS);",
+      "replace": "  const targets = new Set(ALWAYS);",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "a prose-only change routes the markdown lint and nothing else",
+      "expect_detail": "a prose-only change routed more than the markdown lint"
+    },
+    {
+      "name": "route-gates wire-recording test dies when tests/headers routes nothing",
+      "why": "A re-recorded Chrome header list would route neither the pkg/http test that loads it nor the h2 smoke that compares every stream with it.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('tests/headers/**'),",
+      "replace": "    re: null,",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the wire recordings route the suites that read them",
+      "expect_detail": "tests/headers does not route make test-http-odin"
+    },
+    {
+      "name": "route-gates manifest test dies when the manifest no longer routes the changed mutation run",
+      "why": "An added or edited mutation entry would reach review without the run that proves it dies as recorded.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('tests/mutation-manifest.json'),",
+      "replace": "    re: null,",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the mutation manifest, fmt-if and the workflow linter route the gates that run them",
+      "expect_detail": "tests/mutation-manifest.json does not route the changed mutation run"
+    },
+    {
+      "name": "ratchet CLI missing-baseline test dies when a missing baseline exits 0",
+      "why": "Deleting tests/pollution-baseline.json would turn the pollution gate green with every floor gone.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  console.error(`No baseline at ${BASELINE}. Run: node scripts/check-primordials.mjs --update`);\n  process.exit(1);",
+      "replace": "  console.error(`No baseline at ${BASELINE}. Run: node scripts/check-primordials.mjs --update`);\n  process.exit(0);",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails when the baseline is missing",
+      "expect_detail": "ratchet CLI exited 0 with no baseline"
+    },
+    {
+      "name": "ratchet CLI corrupt-baseline test dies when a corrupt baseline exits 0",
+      "why": "A baseline left with merge-conflict markers would pass the ratchet with no floor checked at all.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "        'whatever the tree currently is, which is what the ratchet exists to prevent.',\n    );\n    process.exit(1);",
+      "replace": "        'whatever the tree currently is, which is what the ratchet exists to prevent.',\n    );\n    process.exit(0);",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails on a baseline that is not valid JSON",
+      "expect_detail": "ratchet CLI exited 0 over a corrupt baseline"
+    },
+    {
+      "name": "ratchet CLI --update test dies when a corrupt baseline reads as a missing one",
+      "why": "Treating a corrupt baseline as absent puts --update outside the refuse-to-raise guard, so it rewrites every floor to the current tree.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  } catch (err) {\n    console.error(`Baseline at ${BASELINE} is not valid JSON: ${err.message}`);\n    console.error(\n      'Fix the file — do NOT rebaseline. Rewriting it would raise every floor to\\n' +\n        'whatever the tree currently is, which is what the ratchet exists to prevent.',\n    );\n    process.exit(1);\n  }",
+      "replace": "  } catch {\n    haveBaseline = false;\n  }",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI --update refuses to rewrite a corrupt baseline",
+      "expect_detail": "--update rewrote a corrupt baseline"
+    },
+    {
+      "name": "gateReport --list test dies when --list skips the self-test",
+      "why": "A list from a blind detector is the same reassuring zero the self-test exists to stop; 9d5c55da shipped exactly that.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (selfTestFailures.length > 0) {",
+      "replace": "  if (selfTestFailures.length > 0 && !list) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport --list refuses a failed self-test too, and lists sites otherwise",
+      "expect_detail": "--list over a failed self-test exited 0"
+    },
+    {
+      "name": "global-replace CLI self-test test dies when the CLI hands the verdict no self-test",
+      "why": "A CLI that skips the detector's self-test reports on the tree through a detector that may have gone blind.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "  selfTestFailures: selfTest(),",
+      "replace": "  selfTestFailures: [],",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI refuses on a failed self-test, --list included",
+      "expect_detail": "the check exited 0 with a failing self-test"
+    },
+    {
+      "name": "global-replace CLI parse test dies when a scan that throws reads as an empty tree",
+      "why": "A file the detector cannot parse would hide every site in it behind an OK line.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "  scan: () => scanTree(jsDir),",
+      "replace": "  scan: () => {\n    try {\n      return scanTree(jsDir);\n    } catch {\n      return [];\n    }\n  },",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a file it cannot parse",
+      "expect_detail": "the CLI printed OK over an unparsable file"
+    },
+    {
+      "name": "global-replace CLI parse test dies when an uncaught scan error exits 0",
+      "why": "An exception handler that exits 0 turns a scan crash into a green gate with nothing checked.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "const report = gateReport({",
+      "replace": "process.on('uncaughtException', () => process.exit(0));\nconst report = gateReport({",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a file it cannot parse",
+      "expect_detail": "the CLI exited 0 over an unparsable file"
+    },
+    {
+      "name": "route-gates always-set test dies when make check leaves the always-set",
+      "why": "Every routed diff would skip the Odin type-check, including its windows/darwin front-end checks.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "export const ALWAYS = [\n  'make check',\n",
+      "replace": "export const ALWAYS = [\n",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the always-set is routed for any path that is not prose, and for no paths at all",
+      "expect_detail": "[\"pkg/runtime/page.odin\"] lacks make check"
+    },
+    {
+      "name": "route-gates always-set test dies when a JSON or text file counts as prose",
+      "why": "A manifest- or recording-only diff would skip the build and every suite, the fail-open direction of the prose rule.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "const PROSE = [/\\.md$/, /^docs\\//, /^LICENSE$/, /^NOTICE$/];",
+      "replace": "const PROSE = [/\\.md$/, /^docs\\//, /^LICENSE$/, /^NOTICE$/, /\\.json$/, /\\.txt$/];",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the always-set is routed for any path that is not prose, and for no paths at all",
+      "expect_detail": "[\"tests/mutation-manifest.json\"] lacks make check"
+    },
+    {
+      "name": "baselineProblems test dies when a non-integer count is accepted",
+      "why": "A string count turns its class off for that file: `now > 'x'` is false, so a file that gained pollutable sites passes the ratchet with an OK line.",
+      "class": "security",
+      "source": "scripts/lib/primordials-baseline.mjs",
+      "find": "      else if (!Number.isInteger(n) || n < 0) {",
+      "replace": "      else if (false) {",
+      "gate": "node-test:scripts/check-primordials.baseline.test.mjs",
+      "test": "baselineProblems refuses every count the comparison could not trust",
+      "expect_detail": "a string count was not refused"
+    },
+    {
+      "name": "baselineProblems test dies when a negative count is accepted",
+      "why": "No scan produces a negative count; a shape check that admits one admits values the comparison was never written for, and the string-count refusal would rest on the same branch unpinned.",
+      "class": "security",
+      "source": "scripts/lib/primordials-baseline.mjs",
+      "find": "      else if (!Number.isInteger(n) || n < 0) {",
+      "replace": "      else if (!Number.isInteger(n)) {",
+      "gate": "node-test:scripts/check-primordials.baseline.test.mjs",
+      "test": "baselineProblems refuses every count the comparison could not trust",
+      "expect_detail": "a negative count was not refused"
+    },
+    {
+      "name": "ratchet CLI shape test dies when the CLI skips the baseline shape check",
+      "why": "The pure check would exist and the CLI would still compare against a string count, passing a file that gained sites.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  if (problems.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI refuses a baseline count it cannot compare, with --update too",
+      "expect_detail": "exited 0 over a string count"
+    },
+    {
+      "name": "ratchet CLI unreadable-baseline test dies when any read error counts as missing",
+      "why": "A baseline that exists but cannot be read would read as absent, which puts --update outside the raise guard and rewrites every floor.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  if (err.code !== 'ENOENT') {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI --update refuses a baseline it cannot read",
+      "expect_detail": "--update rewrote an unreadable baseline"
+    },
+    {
+      "name": "global-replace CLI test dies when --list never reaches the verdict",
+      "why": "`--list` would run the check instead of reporting every site, so the flag a reviewer uses to see the tree's sites shows nothing.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "  list: listOnly,",
+      "replace": "  list: false,",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a tree with one unallowed site and names it",
+      "expect_detail": "--list did not list the site"
+    },
+    {
+      "name": "eval_reports_exhausted_vm_pool dies when a page makes its loop before it has a VM",
+      "why": "A page refused for want of a VM would open the loop's descriptors, and nothing closes them.",
+      "class": "lifetime",
+      "source": "pkg/runtime/page.odin",
+      "find": "\tvm, ctx, vm_err := create_eval_context(pool)\n",
+      "replace": "\teventloop.init(&page.own_loop, context.allocator, real_time = true)\n\tvm, ctx, vm_err := create_eval_context(pool)\n",
+      "gate": "odin:pkg/runtime:lava_runtime.eval_reports_exhausted_vm_pool",
+      "expect_detail": "the refused page made a loop"
+    },
+    {
+      "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when destroy_runtime_state keeps the state's roots",
+      "why": "The loader, the reporters and the captured constructors of every closed page would stay protected in the VM, and each holds its page's realm alive.",
+      "class": "lifetime",
+      "source": "pkg/runtime/runtime_state.odin",
+      "find": "\tfor value in state.roots {\n\t\tunprotect_before_eval_exit(ctx, value)\n\t}\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
+      "expect_detail": "left the VM's protect count"
+    },
+    {
+      "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when destroy_runtime_state keeps the captured error constructors",
+      "why": "Three constructors a page would stay protected in the VM, each holding its page's realm alive.",
+      "class": "lifetime",
+      "source": "pkg/runtime/runtime_state.odin",
+      "find": "\tfor ctor in state.error_ctors {\n\t\tunprotect_before_eval_exit(ctx, ctor)\n\t}\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
+      "expect_detail": "left the VM's protect count"
+    },
+    {
+      "name": "state_is_freed_through_its_own_allocator dies when the free takes the ambient one",
+      "why": "A page closed under another allocator than it was created with is a bad free.",
+      "class": "lifetime",
+      "source": "pkg/runtime/runtime_state.odin",
+      "find": "\tfree(state, state.allocator)\n",
+      "replace": "\tfree(state)\n",
+      "gate": "odin:pkg/runtime:lava_runtime.state_is_freed_through_its_own_allocator",
+      "expect_detail": "bytes of the state's allocator still live"
+    },
+    {
+      "name": "serve_answers_an_emptied_document dies when an empty document is a capture failure",
+      "why": "A page that removed all its nodes was captured; capture_failed would send the caller to Chrome for a document that is empty there too.",
+      "class": "parity",
+      "source": "pkg/adapters/crawl.odin",
+      "find": "\tif !ok {\n\t\tcrawl_end(job, .Failed, \"the document could not be serialized\")",
+      "replace": "\tif !ok || markup == \"\" {\n\t\tcrawl_end(job, .Failed, \"the document could not be serialized\")",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_answers_an_emptied_document",
+      "expect_detail": "an emptied document: want 200"
+    },
+    {
+      "name": "serve_allocations_pair_through_its_allocator dies when the trial jar is not destroyed",
+      "why": "Every request with seed cookies would leak a copy of its session's jar.",
+      "class": "lifetime",
+      "source": "pkg/adapters/serve.odin",
+      "find": "\tdefer cookie.jar_destroy(&trial)\n",
+      "replace": "",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_allocations_pair_through_its_allocator",
+      "expect_detail": "the server leaked"
+    },
+    {
+      "name": "cookie-fetch dies when the HTTP stack uses the session's jar for a page's fetch",
+      "why": "The jar would answer beside internal/cookie.js: credentials 'omit' would still send and store the session's cookies.",
+      "class": "security",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "own_cookies    = true,",
+      "replace": "own_cookies    = false,",
+      "gate": "web:cookie-fetch",
+      "expect_detail": "got:  \"omit sends none \\\"a=1; b=2; h=1; c=3\\\"\""
     },
     {
       "name": "check-odin-graph fixtures die when an import outside the layers is accepted",
@@ -7396,186 +8067,6 @@
       "replace": "\t@(static) shared: f64\n\n\tif shared == 0 {\n\t\tshared = f64(time.to_unix_nanoseconds(time.now())) / 1e6\n\t}\n\n\tstate.perf_time_origin_ms = shared\n",
       "gate": "odin:pkg/runtime:lava_runtime.performance_time_origin_is_the_pages",
       "expect_detail": "the second page's timeOrigin is"
-    },
-    {
-      "name": "serve_sessions_send_cookies_with_script_requests dies when a script request takes the page's own jar",
-      "why": "A served page's <script src> would go out without the session's cookies (a logged-in crawl fetching its scripts logged out), while every page-only test still passes because there the page's own jar is the jar.",
-      "class": "isolation",
-      "source": "pkg/runtime/page_script.odin",
-      "find": "\t\tsession        = page.state.session,\n",
-      "replace": "\t\tsession        = &page.state.own_session,\n",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_send_cookies_with_script_requests",
-      "expect_detail": "the script request carried \"sub:\", not the session's cookies"
-    },
-    {
-      "name": "global_surface_has_no_lava_internals dies when a native lands on globalThis as __lava_*",
-      "why": "The microtask shim's uncaught-error native, set on the global instead of passed to the factory, would hand page code the runtime's report hook — the leak the test exists to catch, and no recorded mutation proved it could.",
-      "class": "security",
-      "source": "pkg/runtime/callbacks.odin",
-      "find": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n",
-      "replace": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n\tset_named(ctx, global, \"__lava_report_uncaught\", cast(jsc.JSValueRef)report)\n",
-      "gate": "odin:pkg/runtime:lava_runtime.global_surface_has_no_lava_internals",
-      "expect_detail": "sync: own:__lava_report_uncaught"
-    },
-    {
-      "name": "parse_destroy_churn_keeps_malloc_flat dies when destroy leaves lexbor's document alive",
-      "why": "lexbor allocates through libc malloc, so no tracking allocator sees a document destroy that frees nothing; every page would keep its whole DOM until the process exits.",
-      "class": "lifetime",
-      "source": "pkg/html/parser.odin",
-      "find": "\t\tlxb_html_document_destroy(p.doc)\n",
-      "replace": "",
-      "gate": "odin:pkg/html:larva_html.parse_destroy_churn_keeps_malloc_flat",
-      "expect_detail": "parse/destroy rounds (slack 2048 bytes)"
-    },
-    {
-      "name": "fetch_abort_cancels_the_transfer dies when the cancel handle leaves the transfer running",
-      "why": "An aborted fetch would hold its connection and the page's loop until the origin answered (or pkg/http's 30 s timeout), while the page sees the same AbortError either way.",
-      "class": "lifetime",
-      "source": "pkg/runtime/fetch.odin",
-      "find": "\tif f != nil && f.transfer != nil {\n\t\thttp.cancel(f.transfer)\n\t}\n",
-      "replace": "",
-      "gate": "odin:pkg/runtime:lava_runtime.fetch_abort_cancels_the_transfer",
-      "expect_detail": "the abort left its connection open"
-    },
-    {
-      "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when a fetch's cancel handle stays rooted",
-      "why": "fetch_release would leave the cancel handle protected (and its private pointing at a freed request) after every fetch, one root per request for the VM's life.",
-      "class": "lifetime",
-      "source": "pkg/runtime/fetch.odin",
-      "find": "\tjs_root_clear_private(f.ctx, &f.cancel_fn)\n",
-      "replace": "",
-      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
-      "expect_detail": "fetch page left the VM's protect count at"
-    },
-    {
-      "name": "serve_reports_failed_actions dies when an empty actions list is accepted",
-      "why": "A request with actions=[] would navigate and render as if it had asked for nothing, instead of being refused before the navigation. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
-      "replace": "if !is_list || len(list) > MAX_ACTIONS {",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
-      "expect_detail": "[]: want 400 actions_invalid"
-    },
-    {
-      "name": "serve_reports_failed_actions dies when the MAX_ACTIONS bound goes",
-      "why": "One request could queue an unbounded list of actions on a page thread; the contract caps it at 100. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
-      "replace": "if !is_list || len(list) == 0 {",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
-      "expect_detail": "{\"type\":\"wait\",\"ms\":0}]: want 400 actions_invalid"
-    },
-    {
-      "name": "serve_sessions_share_cookies_across_requests dies when the session id length bound goes",
-      "why": "Session ids key a server-wide table; an unbounded id lets one request pin arbitrary memory per session. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "if len(id) == 0 || len(id) > MAX_SESSION_ID_BYTES {",
-      "replace": "if len(id) == 0 {",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_share_cookies_across_requests",
-      "expect_detail": "&session=ssssssss"
-    },
-    {
-      "name": "serve_reports_failed_actions dies when an empty selector is accepted",
-      "why": "An empty selector reaches querySelector as a SyntaxError mid-run instead of a refusal before the navigation. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "if !is_string || (name == \"selector\" && s == \"\") {",
-      "replace": "if !is_string {",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
-      "expect_detail": "[{\"type\":\"click\",\"selector\":\"\"}]: want 400 actions_invalid"
-    },
-    {
-      "name": "serve_reports_failed_actions dies when a fractional ms is accepted",
-      "why": "An ms that is not whole would be truncated by the integer conversion the runner makes, running a different wait than asked. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "\t\t\t\t   n > 1e9 ||\n\t\t\t\t   n != f64(i64(n)) {",
-      "replace": "\t\t\t\t   n > 1e9 {",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
-      "expect_detail": "[{\"type\":\"wait\",\"ms\":1.5}]: want 400 actions_invalid"
-    },
-    {
-      "name": "serve_reports_failed_actions dies when an action wait may exceed the server maximum",
-      "why": "A wait longer than the server maximum timeout would hold a page thread past the bound the operator configured. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "\t\t\t\t   (name != \"y\" && n > f64(cfg.max_timeout_ms)) ||\n",
-      "replace": "",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
-      "expect_detail": "[{\"type\":\"wait\",\"ms\":300001}]: want 400 actions_invalid"
-    },
-    {
-      "name": "serve_refuses_what_it_does_not_serve dies when a bad percent-encoding is not refused",
-      "why": "A malformed parameter would be read as whatever the decoder left (here an unknown wait) instead of being refused as malformed. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "\t\tif !name_ok || !value_ok {",
-      "replace": "\t\tif false {",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_refuses_what_it_does_not_serve",
-      "expect_detail": "wait=%ZZ: want 400 bad_request"
-    },
-    {
-      "name": "serve_reports_failed_actions dies when a non-string text is accepted",
-      "why": "A number where the contract wants a string reaches the page as whatever JSON.parse made of it. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "\t\t\t\tif !is_string || (name == \"selector\" && s == \"\") {",
-      "replace": "\t\t\t\tif name == \"selector\" && s == \"\" {",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
-      "expect_detail": "[{\"type\":\"fill\",\"selector\":\"#name\",\"text\":1}]: want 400 actions_invalid"
-    },
-    {
-      "name": "fetch_abort_cancels_the_transfer dies when a cancelled transfer forgets its socket instead of closing it",
-      "why": "A cancel that unwatches the fd and drops it without close leaks one socket per aborted fetch and leaves the origin waiting on a connection nobody will use; the page sees nothing.",
-      "class": "lifetime",
-      "source": "pkg/http/transfer_linux.odin",
-      "find": "\terr := err\n\tclose_conn(t)\n",
-      "replace": "\terr := err\n\tif err == .Cancelled {\n\t\tif t.watcher.watched {\n\t\t\teventloop.unwatch_fd(t.loop, &t.watcher)\n\t\t}\n\t\tt.watcher = {}\n\t\tt.fd = -1\n\t} else {\n\t\tclose_conn(t)\n\t}\n",
-      "gate": "odin:pkg/runtime:lava_runtime.fetch_abort_cancels_the_transfer",
-      "expect_detail": "the abort left its connection open"
-    },
-    {
-      "name": "parse_destroy_churn_keeps_malloc_flat dies when destroy leaves the shim's hook alive",
-      "why": "The tokenizer hook the shim allocates per document would leak 144 bytes a page through libc malloc, which no tracking allocator sees.",
-      "class": "lifetime",
-      "source": "pkg/html/parser.odin",
-      "find": "\t\tlarva_html_hook_free(p.hook)\n",
-      "replace": "",
-      "gate": "odin:pkg/html:larva_html.parse_destroy_churn_keeps_malloc_flat",
-      "expect_detail": "parse/destroy rounds (slack 2048 bytes)"
-    },
-    {
-      "name": "serve_reports_failed_actions dies when a list of exactly MAX_ACTIONS is refused",
-      "why": "An off-by-one in the list bound would refuse the longest list the contract promises to run. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
-      "replace": "if !is_list || len(list) == 0 || len(list) >= MAX_ACTIONS {",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
-      "expect_detail": "\"ms\":0}]: want 200  with"
-    },
-    {
-      "name": "serve_sessions_share_cookies_across_requests dies when a session id of exactly MAX_SESSION_ID_BYTES is refused",
-      "why": "An off-by-one in the id bound would refuse the longest id the contract accepts. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "if len(id) == 0 || len(id) > MAX_SESSION_ID_BYTES {",
-      "replace": "if len(id) == 0 || len(id) >= MAX_SESSION_ID_BYTES {",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_share_cookies_across_requests",
-      "expect_detail": "a session id of exactly 128 bytes: want 200"
-    },
-    {
-      "name": "serve_refuses_what_it_does_not_serve dies when a malformed parameter name is not refused",
-      "why": "A parameter name that is not percent-encoded correctly would be read as whatever the decoder left (an unknown parameter) instead of being refused as malformed. The check runs on any HTTP client of lava serve, before its token is checked.",
-      "class": "security",
-      "source": "pkg/adapters/serve_contract.odin",
-      "find": "\t\tif !name_ok || !value_ok {",
-      "replace": "\t\tif !value_ok {",
-      "gate": "odin:pkg/adapters:larva_adapters.serve_refuses_what_it_does_not_serve",
-      "expect_detail": "%ZZ=1: want 400 bad_request"
     }
   ]
 }

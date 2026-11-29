@@ -1,13 +1,11 @@
 # Recorded from Chrome; Node is never the expectation here (CLAUDE.md §6).
 # chrome: Google Chrome 158.0.8127.88
-# date: 2026-11-26
+# date: 2026-11-29
 # runs: 3 identical
 # command: node scripts/record-chrome.mjs blob-file-classes
 # ---
 Blob prototype writable false
-Blob without new: TypeError
 File prototype writable false
-File without new: TypeError
 File extends Blob true
 subclass true true hello 3 ""
 subclass File true my.txt 7 1

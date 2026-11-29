@@ -113,10 +113,10 @@ accept_encoding_follows_the_secure_context :: proc(t: ^testing.T) {
 request_offers_what_it_decodes :: proc(t: ^testing.T) {
 	out := make([dynamic]byte, context.temp_allocator)
 	build_request(&out, "GET", INSECURE_URL, nil, nil)
-	testing.expectf(t, strings.contains(string(out[:]), "\r\nAccept-Encoding: gzip, deflate\r\n"), "%s", out[:])
+	testing.expectf(t, strings.contains(string(out[:]), "\r\nAccept-Encoding: gzip, deflate\r\n"), "http: no \"Accept-Encoding: gzip, deflate\" in\n%s", out[:])
 
 	build_request(&out, "GET", SECURE_URL, nil, nil)
-	testing.expectf(t, strings.contains(string(out[:]), "\r\nAccept-Encoding: gzip, deflate, br, zstd\r\n"), "%s", out[:])
+	testing.expectf(t, strings.contains(string(out[:]), "\r\nAccept-Encoding: gzip, deflate, br, zstd\r\n"), "https: no \"Accept-Encoding: gzip, deflate, br, zstd\" in\n%s", out[:])
 
 	mine := [?]Header{{"accept-encoding", "identity"}}
 	build_request(&out, "GET", SECURE_URL, mine[:], nil)
