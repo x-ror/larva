@@ -32,13 +32,17 @@ import { fileURLToPath } from 'node:url';
 const DOCS = [/\.md$/, /^docs\//, /^LICENSE$/, /^NOTICE$/];
 // scripts/*.sh are NOT tooling: build.sh and the oracle/smoke runners decide
 // what the code gates see. Only the Node-side scripts qualify — except the web
-// and DOM oracles' runners and the libraries holding their print shim and tree
-// walker, which decide what `make test-web` and `make test-dom` (code gates) compare.
+// and DOM oracles' runners and the libraries they import at run time (the print
+// shim, the tree walker, and the html5lib corpus library, through which
+// run-dom-oracle.mjs holds corpus gap lines to the recorded views), which decide what
+// `make test-web` and `make test-dom` (code gates) compare. The corpus generator and
+// recorder stay tooling: no code gate runs them; they only write what the gates read.
 const NOT_TOOLING = [
   /^scripts\/run-web-oracle\.mjs$/,
   /^scripts\/lib\/web-oracle\.mjs$/,
   /^scripts\/run-dom-oracle\.mjs$/,
   /^scripts\/lib\/dom-oracle\.mjs$/,
+  /^scripts\/lib\/html5lib-corpus\.mjs$/,
 ];
 const TOOLING = [/^runtime\/gates\//, /^agents\//, /^\.claude\//, /^scripts\/.*\.mjs$/];
 

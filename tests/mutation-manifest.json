@@ -5748,6 +5748,16 @@
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a run that mutated a C source leaves the native archives built from the restored one",
       "expect_detail": "a mutated C source left its archive behind"
+    },
+    {
+      "name": "ci-scope dies when the html5lib corpus library classifies as tooling",
+      "why": "scripts/run-dom-oracle.mjs imports scripts/lib/html5lib-corpus.mjs to hold corpus gap lines to the recorded views; classified as tooling, a PR touching only that library would skip make test-dom in CI.",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/lib\\/html5lib-corpus\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the DOM oracle's runner and tree walker are code, its recorder tooling",
+      "expect_detail": "the corpus library the DOM runner imports classified as tooling"
     }
   ]
 }
