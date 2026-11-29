@@ -1768,6 +1768,15 @@
       "expect_detail": "FAIL blob-pristine-reads"
     },
     {
+      "name": "robust-oversized-allocation dies when a Blob part with a numeric length is taken for bytes",
+      "why": "The (Blob or BufferSource or USVString) union stringifies anything that is not a Blob or a buffer; a converter that let an array-like through as bytes hands copyBytes an object whose length a page chooses (2**53 here).",
+      "source": "pkg/runtime/js/internal/blob.js",
+      "find": "      if (isBlob(value) || ArrayBufferIsView(value) || isArrayBuffer(value)) return value;",
+      "replace": "      if (isBlob(value) || ArrayBufferIsView(value) || isArrayBuffer(value) || typeof value.length === 'number') return value;",
+      "gate": "web:robust-oversized-allocation",
+      "expect_detail": "FAIL robust-oversized-allocation"
+    },
+    {
       "name": "attr_without_a_value_is_present dies when the shim returns lexbor's NULL for a valueless attribute",
       "why": "lxb_dom_attr_value answers NULL when attr->value is NULL, which is every `<script src>` / `<script async>`; passed through, a present attribute reads as absent and an external script is taken for an inline one.",
       "source": "pkg/html/shim/larva_html.c",
