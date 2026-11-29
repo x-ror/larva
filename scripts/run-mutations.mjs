@@ -70,6 +70,12 @@
 //   manifest timeout_ms                            # per-entry override (hang pins use 30000;
 //                                                  # cut at a baseline-scaled bound, lib/hang-bound.mjs)
 //   MUTATION_HANG_FLOOR_MS=N                       # the runner's own tests only (lib/hang-bound.mjs)
+//   MUTATION_MEMORY_MAX=8G|<n>[KMGT]|off           # cgroup memory cap per gate (default 8G), through
+//                                                  # systemd-run --user --scope; uncapped, with one
+//                                                  # line saying so, where that does not work. A gate
+//                                                  # the cap kills reports "killed by the memory cap",
+//                                                  # which only an expect_detail naming "memory cap"
+//                                                  # accepts (lib/mutation-cap.mjs)
 
 import {
   appendFileSync,
@@ -86,6 +92,15 @@ import { fileURLToPath } from 'node:url';
 import { VIEWS as DOM_VIEWS } from './lib/dom-oracle.mjs';
 import { entryTimeoutMs as hangBound, hangFloor } from './lib/hang-bound.mjs';
 import { selectChanged } from './lib/mutation-select.mjs';
+import {
+  CAP_KILLED,
+  capKillRecorded,
+  memoryMax,
+  probeScope,
+  scopeArgs,
+  scopeOomKilled,
+  stopScope,
+} from './lib/mutation-cap.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (name) => {
@@ -485,8 +500,15 @@ function entryTimeoutMs(m) {
 }
 
 // The child in flight, if any. Its pid leads its own process group, which is what the
-// signal handler kills.
+// signal handler kills; `runningUnit` names its memory-cap scope, when it has one.
 let running = null;
+let runningUnit = null;
+
+// The memory cap every gate runs under (scripts/lib/mutation-cap.mjs): the MemoryMax=
+// value, or null when MUTATION_MEMORY_MAX=off or this machine cannot make a capped
+// scope. Decided once, after selection, by the probe at the start of the run.
+let CAP = null;
+let scopeSeq = 0;
 
 function killGroup(pid) {
   if (!pid || process.platform === 'win32') return;
@@ -502,20 +524,28 @@ const MAX_OUTPUT = 64 * 1024 * 1024;
 // Asynchronous, and that is what makes the runner interruptible: while a gate runs,
 // the event loop is free, so a SIGINT/SIGTERM/SIGHUP listener gets its turn. With
 // spawnSync it never did, and a registered listener only swallowed the signal (see the
-// handler below). Resolves with {status, stdout, stderr[, timedOut]} as spawnSync gave
-// them; it never rejects.
+// handler below). Resolves with {status, stdout, stderr[, timedOut | capKilled]} as
+// spawnSync gave them; it never rejects.
 //
 // detached: on POSIX the child is a new process-group leader, so a timeout kills the
 // whole group — node --test workers (isolation=process) stay in the group and would
 // otherwise orphan a for(;;){} spin.
+//
+// Under CAP the command runs in its own capped scope (`cap: false` opts out: git). The
+// scope does not change the group: systemd-run execs the command in place.
 function capture(bin, argv, opts = {}) {
   const env = { ...(opts.env ?? process.env) };
   delete env.NODE_TEST_CONTEXT;
   const timeout = opts.timeout ?? GATE_TIMEOUT_MS;
+  const unit =
+    CAP !== null && opts.cap !== false ? `lava-mutation-${process.pid}-${++scopeSeq}` : null;
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(bin, argv, {
+      const [file, args] = unit
+        ? ['systemd-run', [...scopeArgs(unit, CAP), bin, ...argv]]
+        : [bin, argv];
+      child = spawn(file, args, {
         cwd: opts.cwd,
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -526,6 +556,7 @@ function capture(bin, argv, opts = {}) {
       return;
     }
     running = child;
+    runningUnit = unit;
     const out = { stdout: [], stderr: [] };
     let size = 0;
     let timedOut = false;
@@ -535,12 +566,16 @@ function capture(bin, argv, opts = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (running === child) running = null;
+      if (running === child) {
+        running = null;
+        runningUnit = null;
+      }
       resolve(r);
     };
     const timer = setTimeout(() => {
       timedOut = true;
       killGroup(child.pid);
+      if (unit) stopScope(unit);
     }, timeout);
     for (const fd of ['stdout', 'stderr']) {
       child[fd].on('data', (d) => {
@@ -557,8 +592,20 @@ function capture(bin, argv, opts = {}) {
     child.on('close', (code, signal) => {
       const stdout = Buffer.concat(out.stdout).toString('utf8');
       const stderr = Buffer.concat(out.stderr).toString('utf8');
-      // A SIGKILL from outside (the OOM killer, a memory cap) reads as a timeout, as it
-      // did under spawnSync: the hang pins record that text.
+      // The cap first: its kill is a SIGKILL from outside like any other, and read as one
+      // below it scored as the timeout every hang pin records.
+      if (unit && !timedOut && !overflow && (code !== 0 || signal) && scopeOomKilled(unit)) {
+        killGroup(child.pid);
+        finish({
+          status: -1,
+          stdout,
+          stderr: `gate ${CAP_KILLED} (MemoryMax=${CAP})`,
+          capKilled: true,
+        });
+        return;
+      }
+      // Any other SIGKILL from outside (the system OOM killer, an uncapped run) reads as
+      // a timeout, as it did under spawnSync: the hang pins record that text.
       if (timedOut || signal === 'SIGKILL') {
         killGroup(child.pid);
         finish({ status: -1, stdout, stderr: `gate timed out after ${timeout}ms`, timedOut: true });
@@ -571,9 +618,10 @@ function capture(bin, argv, opts = {}) {
   });
 }
 
-// A timed-out gate is RED with a detail that says so, never a silent hang and never
-// a verdict about something else.
+// A timed-out or cap-killed gate is RED with a detail that says so, never a silent hang
+// and never a verdict about something else.
 function timedOut(r) {
+  if (r.capKilled) return { ok: false, detail: r.stderr, capKilled: true };
   return r.timedOut ? { ok: false, detail: r.stderr } : null;
 }
 
@@ -775,7 +823,10 @@ async function gateNodeTest(relPath, test, timeout) {
 // that escaped the repo read as clean and the runner then rewrote a file outside
 // it. Paired with the containment check in applyMutation.
 async function gitClean(relPaths) {
-  const r = await capture('git', ['status', '--porcelain', '--', ...relPaths], { cwd: ROOT });
+  const r = await capture('git', ['status', '--porcelain', '--', ...relPaths], {
+    cwd: ROOT,
+    cap: false,
+  });
   if (r.status !== 0) {
     die(`git status failed for [${relPaths.join(', ')}] (exit ${r.status}): ${r.stderr.trim()}`);
   }
@@ -921,6 +972,7 @@ function onSignal(sig) {
   for (const s of SIGNALS) process.removeAllListeners(s);
   console.error(`\nmutation gate: interrupted by ${sig} — stopping the gate, restoring sources`);
   if (running) killGroup(running.pid);
+  if (runningUnit) stopScope(runningUnit);
   reportUnrestored(restoreAll());
   if (mutatedNative && existsSync(NATIVE_DEPS)) {
     const n = spawnSync(NATIVE_DEPS, [], { cwd: ROOT, stdio: 'ignore', timeout: GATE_TIMEOUT_MS });
@@ -1024,8 +1076,27 @@ if (dirty) {
   );
 }
 
+// The cap is decided here, once: after --list and --changed have exited, so neither
+// pays the probe, and before the first gate. ONE line when it cannot apply.
+let capWanted;
+try {
+  capWanted = memoryMax(process.env);
+} catch (err) {
+  die(err.message);
+}
+if (capWanted !== null) {
+  const probe = probeScope();
+  if (probe.ok) {
+    CAP = capWanted;
+  } else {
+    console.log(
+      `mutation gate: no memory cap — \`systemd-run --user --scope\` does not work here (${probe.why}); gates run uncapped`,
+    );
+  }
+}
+const capLine = CAP ? `memory cap ${CAP} per gate` : 'no memory cap';
 console.log(
-  `mutation gate: ${selected.length} mutation(s), mutant builds at -o:${MUTATION_OPT}, hang floor ${HANG_BOUNDS.floorMs}ms\n`,
+  `mutation gate: ${selected.length} mutation(s), mutant builds at -o:${MUTATION_OPT}, hang floor ${HANG_BOUNDS.floorMs}ms, ${capLine}\n`,
 );
 
 // Where the minutes go, by gate kind — printed at the end. A run that got slow
@@ -1130,10 +1201,16 @@ try {
         console.log(`           the gate still passes with this code broken.`);
         console.log(`           expected to catch: ${m.why}`);
         console.log(`           gate: ${m.gate}`);
-      } else if (m.expect_detail && !expectDetailMatches(m.expect_detail, r.detail)) {
+      } else if (
+        r.capKilled
+          ? !capKillRecorded(m.expect_detail, r.detail)
+          : m.expect_detail && !expectDetailMatches(m.expect_detail, r.detail)
+      ) {
         // Red, but not for the recorded reason — so this mutation is not pinning
         // what it claims to. Treated as a failure, because a mutation that breaks
-        // something unrelated proves nothing about the test it names.
+        // something unrelated proves nothing about the test it names. A cap kill
+        // counts only for an entry that records the cap (capKillRecorded): it says
+        // the mutant grew, not which assertion caught it.
         failures++;
         console.log('WRONG REASON');
         reportRow(m, 'WRONG REASON', ms, r.detail);

@@ -31,6 +31,7 @@ export const MACHINERY = [
   'scripts/build.sh',
   'scripts/lib/mutation-select.mjs',
   'scripts/lib/hang-bound.mjs',
+  'scripts/lib/mutation-cap.mjs',
 ];
 
 // What decides every case's verdict in an oracle suite, beyond the case's own files.

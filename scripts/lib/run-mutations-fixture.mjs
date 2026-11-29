@@ -129,13 +129,15 @@ export function odinStub(dir, { green = ODIN_PASS, mutant, buildDelay = 0 }) {
 }
 const shq = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-// MUTATION_BASE, MUTATION_OPT and MUTATION_HANG_FLOOR_MS are set explicitly per case and stripped
-// otherwise, so a value in the developer's shell cannot decide a verdict here.
+// MUTATION_BASE, MUTATION_OPT, MUTATION_HANG_FLOOR_MS and MUTATION_MEMORY_MAX are set
+// explicitly per case and stripped otherwise, so a value in the developer's shell cannot
+// decide a verdict here.
 export function runClean(dir, extra = [], env = {}) {
   const base = { ...process.env };
   delete base.MUTATION_BASE;
   delete base.MUTATION_OPT;
   delete base.LAVA_OPT;
   delete base.MUTATION_HANG_FLOOR_MS;
+  delete base.MUTATION_MEMORY_MAX;
   return spawnRunner(dir, extra, { ...base, ...env });
 }

@@ -7818,6 +7818,39 @@
       "gate": "node-test:scripts/lib/mutation-select.test.mjs",
       "test": "--changed: machinery scripts/lib/hang-bound.mjs (scripts/lib/hang-bound.mjs) selects runtime, eventloop, http make, http odin, h2 smoke, corpus, html other, html make, node, web",
       "expect_detail": "scripts/lib/hang-bound.mjs selected the wrong entries"
+    },
+    {
+      "name": "the cap tests die when MUTATION_MEMORY_MAX=off is not read as no cap",
+      "why": "`off` is the documented way to run uncapped; without it the only escape from a cap that misfires is an invalid value, which stops the run.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "  if (raw === 'off') return null;\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "MUTATION_MEMORY_MAX: unset is the 8G default, off is no cap, a size is taken, a typo throws",
+      "expect_detail": "MUTATION_MEMORY_MAX=off: want a size"
+    },
+    {
+      "name": "the cap tests die when any substring of a cap kill's detail satisfies an entry",
+      "why": "A cap kill says the mutant grew, not which assertion caught it; an entry recording '' or 'killed' would score a runaway mutant as killed as recorded.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "  return alts.some((s) => s.includes(CAP_WORDS) && detail.includes(s));",
+      "replace": "  return alts.some((s) => detail.includes(s));",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a cap kill satisfies only an expect_detail that names the memory cap",
+      "expect_detail": "accepted a cap kill"
+    },
+    {
+      "name": "the cap tests die when a failed systemd probe still caps the gates",
+      "why": "Where systemd-run --user --scope does not work (CI runners without a user manager) every capped gate fails to start, so the whole run would die at its first baseline instead of running uncapped.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (probe.ok) {\n    CAP = capWanted;",
+      "replace": "  if (true) {\n    CAP = capWanted;",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "without a working systemd-run the run goes on uncapped and says so once",
+      "expect_detail": "want one line saying the run is uncapped"
     }
   ]
 }
