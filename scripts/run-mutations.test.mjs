@@ -252,6 +252,7 @@ describe('run-mutations.mjs', { concurrency: availableParallelism() }, () => {
       {
         name: 'fixture dies when VALUE is broken',
         why: 'the make gate must observe VALUE through the built artifact',
+        class: 'gate',
         source: 'fx/src.mjs',
         find: "export const VALUE = 'expected';",
         replace: "export const VALUE = 'BROKEN';",
@@ -350,6 +351,48 @@ process.exitCode = broken ? 1 : 0;
         );
         assert.equal(sourceOf(dir), SOURCE);
       },
+    );
+  });
+
+  test('a red web: gate reports the first differing line, not only the case name', async () => {
+    // The runner prints a mismatch as `FAIL <case>` then the first differing line and
+    // the mutant's stderr, then a summary table. The verdict kept `FAIL <case>` and the
+    // table's tail, so an entry could record no more than WHICH case went red — and a
+    // mutant that crashed the case read the same as one that changed its output.
+    const oracle = `import { readFileSync } from 'node:fs';
+const name = process.argv[2];
+const broken = readFileSync(process.env.LAVA_BIN, 'utf8').includes('BROKEN');
+if (broken) {
+  console.log('FAIL ' + name);
+  console.log('    exit code 1 (want 0)');
+  console.log('    first difference at line 2:');
+  console.log('      want: "fine"');
+  console.log('      got:  "THE-MUTANT-LINE"');
+  console.log('    stderr:');
+  console.log('      TypeError: THE-MUTANT-STDERR');
+}
+for (const a of ['area        pass known fail', 'x           1 0 0', 'y           1 0 0', 'z           1 0 0'])
+  console.log(a);
+console.log('web oracle: ' + (broken ? 0 : 1) + ' pass, 0 known, ' + (broken ? 1 : 0) + ' fail');
+process.exitCode = broken ? 1 : 0;
+`;
+    await withOracleTree(
+      'web',
+      [
+        entry({ gate: 'web:the-case', expect_detail: 'got:  "THE-MUTANT-LINE"' }),
+        entry({
+          name: 'the same case, read by its stderr',
+          gate: 'web:the-case',
+          expect_detail: 'TypeError: THE-MUTANT-STDERR',
+        }),
+      ],
+      async (dir, env) => {
+        const { status, out } = await runClean(dir, [], env);
+        assert.doesNotMatch(out, /WRONG REASON/, `the verdict lost the mismatch line:\n${out}`);
+        assert.match(out, /exit code 1 \(want 0\)/, 'the verdict lost the exit code line');
+        assert.equal(status, 0, out);
+      },
+      oracle,
     );
   });
 
@@ -693,6 +736,7 @@ test('second is second', () => {
   const otherEntry = (over = {}) => ({
     name: 'second fixture dies when SECOND is broken',
     why: 'the second gate must observe SECOND',
+    class: 'gate',
     source: 'fx/other.mjs',
     find: "export const SECOND = 'second';",
     replace: "export const SECOND = 'BROKEN';",

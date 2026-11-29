@@ -6143,6 +6143,16 @@
       "expect_detail": "a no-op mutation was not refused"
     },
     {
+      "name": "the runner's own tests die when a red oracle case reports only its name",
+      "why": "web:/dom: entries can then record no more than FAIL <case>, which any break of that case satisfies, and a crash reads the same as a changed line.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    return { ok: false, detail: oracleDetail(r, `${suite} oracle exited ${r.status}`) };",
+      "replace": "    return { ok: false, detail: failDetail(r, `${suite} oracle exited ${r.status}`) };",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a red web: gate reports the first differing line, not only the case name",
+      "expect_detail": "the verdict lost the mismatch line"
+    },
+    {
       "name": "hangFloor dies when its default stops being HANG_FLOOR_MS",
       "why": "The default is the floor every real run applies; a lower one cuts mutants that were about to pass and reports them killed.",
       "source": "scripts/lib/hang-bound.mjs",

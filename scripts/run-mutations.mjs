@@ -740,6 +740,21 @@ function failDetail(r, fallback) {
   return parts.length ? parts.join(' | ') : fallback;
 }
 
+// A red oracle case adds what its runner printed about the mismatch: the exit-code line,
+// the first differing line (`got:`) and the first line of the mutant's stderr. Read as
+// failDetail alone it kept `FAIL <case>` and the summary table's tail, so an entry could
+// record no more than WHICH case went red, and a mutant that crashed the case read the
+// same as one that changed a line of its output.
+function oracleDetail(r, fallback) {
+  const lines = (r.stdout + r.stderr).split('\n');
+  const said = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s+(?:got: |exit code -?\d)/.test(lines[i])) said.push(lines[i].trim());
+    else if (/^\s+stderr:$/.test(lines[i]) && lines[i + 1]) said.push(lines[i + 1].trim());
+  }
+  return [failDetail(r, fallback), ...new Set(said)].join(' | ');
+}
+
 // One oracle case, through the suite's own runner — the command `make test-web` /
 // `make test-dom` runs, with the case on argv. LAVA_BIN is set to the tree's
 // bin/lava, as those recipes set it: that is the path build() writes, so an
@@ -761,7 +776,7 @@ async function gateOracle(suite, name, timeout) {
   const to = timedOut(r);
   if (to) return to;
   if (r.status !== 0) {
-    return { ok: false, detail: failDetail(r, `${suite} oracle exited ${r.status}`) };
+    return { ok: false, detail: oracleDetail(r, `${suite} oracle exited ${r.status}`) };
   }
   const sm = new RegExp(`^${suite} oracle: (\\d+) pass, (\\d+) known, \\d+ fail$`, 'm').exec(
     r.stdout,
