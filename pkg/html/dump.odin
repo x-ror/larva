@@ -11,16 +11,22 @@ Dump :: struct {
 	failed: bool,
 }
 
-// dump_tree returns the html5lib-format dump of `node`'s children: the tree view of
-// the tests/dom oracle, which Chrome produces with dumpTree in
-// scripts/lib/dom-oracle.mjs. That function's comment is the format's definition; the
-// two must print the same bytes for the same tree, and the suite checks that they do.
+// dump_tree returns the html5lib-format dump of `node`'s children — of its content's
+// children when `node` is a template element: the tree view of the tests/dom oracle,
+// which Chrome produces with dumpTree in scripts/lib/dom-oracle.mjs. That function's
+// comment is the format's definition; the two must print the same bytes for the same
+// tree, and the suite checks that they do.
 //
 // Returns:
 //   ok false when a node cannot be dumped (one an HTML parser does not produce) or
 //   the dump cannot be allocated — never a truncated dump.
 // Chrome:
-//   recorded per case in tests/dom/cases/*.expected (`#tree`); verified there.
+//   recorded per case in tests/dom/cases/*.expected and tests/dom/html5lib/chrome.jsonl
+//   (`tree`); verified there. A template context's fragment (parse_fragment with
+//   `template`) dumps what `el.innerHTML = …` put in the element's content, as Chrome
+//   158 recorded for html5lib-template-109.frag-template: its own child list is empty,
+//   and dumping that printed an empty tree, which Chrome's dump matched until both
+//   walked the content.
 // Deviates:
 //   From html5lib's own format, not from Chrome: attributes print in the element's
 //   order instead of sorted, because the order is observable and the parser must
@@ -31,7 +37,15 @@ dump_tree :: proc(node: Node, allocator := context.allocator) -> (dump: string, 
 		b = &b,
 	}
 
-	for child := first_child(node); child != nil; child = next_sibling(child) {
+	// A template's parsed children are in its content, a separate tree (serialize.odin's
+	// write_children takes the same turn).
+	parent := node
+
+	if content := template_content(node); content != nil {
+		parent = content
+	}
+
+	for child := first_child(parent); child != nil; child = next_sibling(child) {
 		if !walk(&d, child, 0) || d.failed {
 			strings.builder_destroy(&b)
 			return "", false

@@ -5611,6 +5611,25 @@
       "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
       "test": "a reproduced recording keeps its record; a changed one replaces it",
       "expect_detail": "a reproduced recording rewrote its record"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when dump_tree walks a template context instead of its content",
+      "why": "A template context parses into the element's content; its own child list is empty, so a dump of it prints nothing — which Chrome's dump also printed until the harness walked the content, a vacuous pass.",
+      "source": "pkg/html/dump.odin",
+      "find": "\tparent := node\n\n\tif content := template_content(node); content != nil {",
+      "replace": "\tparent := node\n\n\tif content := template_content(node); false && content != nil {",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-template-109.frag-template.tree: differs from Chrome"
+    },
+    {
+      "name": "the harness page dies when it dumps a template context through its child list",
+      "why": "Chrome puts a template's innerHTML in its content; dumping childNodes recorded an empty tree that Lava's equally wrong dump matched.",
+      "source": "scripts/lib/dom-oracle.mjs",
+      "find": "tree = dumpTree((el.content || el).childNodes);",
+      "replace": "tree = dumpTree(el.childNodes);",
+      "gate": "node-test:scripts/run-dom-oracle.test.mjs",
+      "test": "the harness page dumps a template context through its content",
+      "expect_detail": "a template context dumped its empty child list"
     }
   ]
 }

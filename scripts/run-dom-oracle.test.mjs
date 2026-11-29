@@ -267,10 +267,13 @@ function runPage(input, context) {
         createElement(name, foreign = false) {
           if (!foreign) seen.context = name;
           const node = el(name);
+          // As in a browser, a template's innerHTML fills its content, not its children.
+          if (name === 'template' && !foreign) node.content = { childNodes: [] };
           Object.defineProperty(node, 'innerHTML', {
             set(v) {
               seen.inner = v;
-              node.childNodes = [text(v)];
+              if (node.content) node.content.childNodes = [text(v)];
+              else node.childNodes = [text(v)];
             },
             get: () => `[${seen.inner}]`,
           });
@@ -318,6 +321,18 @@ test('the harness page parses a fragment case as its context element innerHTML',
   // The context element lives in a no-quirks document.
   assert.equal(r.seen.parsed, '<!DOCTYPE html>');
   assert.deepEqual(splitViews(r.out), { tree: '| "<td>a"\n', serialize: '[<td>a]\n' });
+});
+
+// A template's parsed children live in its content: dumping the element's own child
+// list printed an empty tree for a template context, on both sides, and so passed.
+test('the harness page dumps a template context through its content', () => {
+  const r = runPage('<b>', 'template');
+  assert.equal(r.err, '');
+  assert.equal(
+    splitViews(r.out).tree,
+    '| "<b>"\n',
+    'a template context dumped its empty child list',
+  );
 });
 
 test('the harness page makes a foreign context element in its namespace', () => {

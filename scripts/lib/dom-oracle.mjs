@@ -17,7 +17,8 @@
 // innerHTML of a `<context>` element (an SVG or MathML one for `frag-svg-<local>` and
 // `frag-math-<local>`) created in a no-quirks DOMParser document
 // (`<!DOCTYPE html>`, so the context's quirks mode does not differ from lexbor's
-// fresh document), and the views are of that element's children.
+// fresh document), and the views are of that element's children — of its content's,
+// for a template.
 //
 // The recording format, the known-gap rules, the server and Chrome's driving are the
 // Window suite's (scripts/lib/web-oracle.mjs), imported, not copied; this file holds
@@ -360,7 +361,8 @@ ${serializeDocument.toString()}
       const NS = { svg: 'http://www.w3.org/2000/svg', math: 'http://www.w3.org/1998/Math/MathML' };
       const el = foreign ? doc.createElementNS(NS[foreign[1]], foreign[2]) : doc.createElement(context);
       el.innerHTML = text;
-      tree = dumpTree(el.childNodes);
+      // A template context parses into its content, as html5lib's format dumps it.
+      tree = dumpTree((el.content || el).childNodes);
       markup = el.innerHTML + '\\n';
     }
     document.getElementById('out').textContent = b64('#tree\\n' + tree + '#serialize\\n' + markup);

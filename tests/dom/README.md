@@ -119,11 +119,14 @@ pages parse with scripting on) and `tree-construction/scripted/`, which runs
 script. The case-count floor holds the hand cases; the generator test holds the
 corpus to its inputs and the inputs to a floor of their own.
 
-The cross-check when the corpus landed: 1778 of 1784 trees agree with html5lib's.
-The 6 that differ are Chrome's to decide: 4 `<?…>` inputs Chrome 158 parses as
-processing instructions where html5lib expects bogus comments, a `template`
-context whose children Chrome puts in the content (empty `childNodes`), and a
-`select` context where Chrome keeps `<input>`.
+The cross-check today: 1779 of 1784 trees agree with html5lib's. The 5 that differ
+are Chrome's to decide: 4 `<?…>` inputs Chrome 158 parses as processing
+instructions where html5lib expects bogus comments, and a `select` context where
+Chrome keeps `<input>`. A `template` context's fragment is dumped through the
+element's content, where `innerHTML` puts it, on both sides (`dumpTree`'s harness
+and `pkg/html/dump.odin`); until both did, each walked the element's empty child
+list, printed an empty tree, and so agreed with each other while disagreeing with
+html5lib — the sixth difference when the corpus landed.
 
 ## The public-site corpus
 
