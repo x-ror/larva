@@ -1406,7 +1406,16 @@
       "find": "(function (out, err) {\n  'use strict';",
       "replace": "let setImmediate = function () {};\n(function (out, err) {\n  'use strict';",
       "gate": "web:globals-window",
-      "expect_detail": "FAIL globals-window"
+      "expect_detail": "got:  \"setImmediate undefined function\""
+    },
+    {
+      "name": "globals-window dies when page scripts run inside a module-style wrapper that hands them require and process",
+      "why": "A wrapper function between the global scope and the page script puts Node names in the script's scope without touching the global object; only a free-name read from the script itself (direct eval) sees them, an indirect eval resolves in the global scope and misses them.",
+      "source": "pkg/runtime/page.odin",
+      "find": "\teval_source := source\n",
+      "replace": "\teval_source := strings.concatenate({\"(function(require,process){\", source, \"\\n})(function(){}, {})\"}, context.temp_allocator)\n",
+      "gate": "web:globals-window",
+      "expect_detail": "got:  \"process undefined object\""
     },
     {
       "name": "base64-errors dies when the InvalidCharacterError code stops being the number 5",

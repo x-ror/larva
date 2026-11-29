@@ -1,10 +1,12 @@
 // The Window profile's global surface: no Node name is reachable from a page, and
 // the Web APIs this suite covers are, against what a Chrome page sees. Each name is
-// read twice: as a property of the global object, and as a free name (an indirect
-// eval resolves it through the global scope, as a bare `typeof name` would). A name
-// one way reaches and the other does not — a global lexical binding, a property the
-// scope lookup misses — is a divergence on its own.
-const both = (name) => typeof globalThis[name] + ' ' + (0, eval)('typeof ' + name);
+// read twice: as a property of the global object, and as a free name from this
+// script's own scope (a direct eval resolves it through the whole scope chain, as a
+// bare `typeof name` here would). A name one way reaches and the other does not — a
+// global lexical binding, a module-style wrapper handing the script `require` or
+// `process` as parameters — is a divergence on its own. An indirect eval would see
+// only the global scope and miss the wrapper.
+const both = (name) => typeof globalThis[name] + ' ' + eval('typeof ' + name);
 const names = [
   'process',
   'require',
