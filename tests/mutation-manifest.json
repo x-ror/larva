@@ -6258,13 +6258,13 @@
     },
     {
       "name": "a_malformed_fragment_context_is_refused dies when an empty context reaches lexbor",
-      "why": "lxb_dom_document_create_element dereferences past an empty name and the process dies with SIGSEGV; `lava html --fragment \"\"` or any caller passing an empty context would crash instead of getting an error.",
-      "class": "security",
+      "why": "lxb_dom_document_create_element reads past an empty name and the process dies with SIGSEGV. Only a direct pkg/html caller can pass one: cmd/lava treats an empty --fragment as no fragment (main.odin:366), and no page input reaches parse_fragment. Lifetime, as the neighbouring crash entries with no untrusted path are: the harm is a read outside lexbor's memory, not a reachable attack.",
+      "class": "lifetime",
       "source": "pkg/html/parser.odin",
       "find": "\tif context_name == \"\" {\n\t\treturn .HTML, \"\", false\n\t}",
       "replace": "\tif false {\n\t\treturn .HTML, \"\", false\n\t}",
       "gate": "odin:pkg/html:larva_html.a_malformed_fragment_context_is_refused",
-      "expect_detail": "Segmentation_Fault"
+      "expect_detail": "Signal caught: Segmentation_Fault"
     },
     {
       "name": "html5lib_corpus_matches_chrome dies when a math fragment context is made in the HTML namespace",

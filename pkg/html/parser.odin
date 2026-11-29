@@ -347,7 +347,7 @@ take_inserted :: proc(p: ^Parser) -> []Node {
 //   for a foreign context — in a no-quirks document with scripting off; tests/dom's
 //   `*.frag-<context>` cases (the html5lib corpus, `frag-svg-*`/`frag-math-*` among
 //   them) compare it with Chrome 158's. Known gap (tests/dom/known-gaps.txt,
-//   unplanned): a foreign context spelled other than its element's own case — the
+//   unplanned, #193): a foreign context spelled other than its element's own case — the
 //   frag-foreign-case.frag-svg-foreignobject, frag-svg-DESC and frag-math-MI cases — is a
 //   plain foreign element in Chrome, whose integration-point checks compare localName
 //   case-sensitively, so `<a>` in it is `svg a`/`math a`. lexbor keys the context by its

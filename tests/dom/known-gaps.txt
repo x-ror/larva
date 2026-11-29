@@ -18,12 +18,12 @@
 # `svg DESC`, `math MI`) is a plain foreign element in Chrome 158, whose integration-point
 # checks compare localName case-sensitively; lexbor keys the context by its lowercased tag, so
 # it still acts as foreignObject/desc/mi and an <a> in it parses as HTML. The serialize views
-# match; only the tree shows the namespace. A lexbor parser divergence: needs an issue.
-frag-foreign-case.frag-math-MI.tree unplanned: lexbor keys the fragment context by its lowercased tag; Chrome 158 compares case
-frag-foreign-case.frag-svg-DESC.tree unplanned: lexbor keys the fragment context by its lowercased tag; Chrome 158 compares case
-frag-foreign-case.frag-svg-foreignobject.tree unplanned: lexbor keys the fragment context by its lowercased tag; Chrome 158 compares case
+# match; only the tree shows the namespace. A lexbor parser divergence, tracked in #193.
+frag-foreign-case.frag-math-MI.tree unplanned: lexbor keys the fragment context by its lowercased tag; Chrome 158 compares case (#193)
+frag-foreign-case.frag-svg-DESC.tree unplanned: lexbor keys the fragment context by its lowercased tag; Chrome 158 compares case (#193)
+frag-foreign-case.frag-svg-foreignobject.tree unplanned: lexbor keys the fragment context by its lowercased tag; Chrome 158 compares case (#193)
 
 # Chrome 158's customizable-select parser keeps <input> inside a <select> context; lexbor's
-# in-select insertion mode still drops it. A lexbor parser divergence: needs an issue.
-html5lib-tests_innerhtml_1-076.frag-select.serialize unplanned: lexbor drops <input> in a select fragment, Chrome 158 keeps it
-html5lib-tests_innerhtml_1-076.frag-select.tree unplanned: lexbor drops <input> in a select fragment, Chrome 158 keeps it
+# in-select insertion mode still drops it. A lexbor parser divergence, tracked in #193.
+html5lib-tests_innerhtml_1-076.frag-select.serialize unplanned: lexbor drops <input> in a select fragment, Chrome 158 keeps it (#193)
+html5lib-tests_innerhtml_1-076.frag-select.tree unplanned: lexbor drops <input> in a select fragment, Chrome 158 keeps it (#193)
