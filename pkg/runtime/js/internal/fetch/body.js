@@ -246,17 +246,16 @@
     return false;
   }
 
-  // BODY_HWM is the response-body high-water mark in bytes. When more than this
-  // many undelivered bytes are queued in the response ReadableStream, its
-  // desiredSize goes non-positive and the native transport pauses the socket read
-  // until the consumer drains below it (backpressure). A byte stream sizes its queue
-  // in bytes by definition, so no size algorithm is needed.
+  // BODY_HWM is the response-body stream's high-water mark in bytes. It does not
+  // throttle the transport: fetch.odin delivers the whole body, already read, as one
+  // chunk (its Deviates: line), so there is no socket to pause (#177). A byte stream
+  // sizes its queue in bytes by definition, so no size algorithm is needed.
   var BODY_HWM = 64 * 1024;
 
   // makeTransportStream builds a response-body byte stream fed by the native
   // transport (Chrome's network bodies are byte streams: tests/web/cases/
   // streams-body-bytes "fetch byob"). It returns the public stream plus push handles
-  // the transport's sink uses: enqueue(bytes) returns whether to keep reading
+  // the transport's sink uses: enqueue(bytes) returns whether the queue has room
   // (desiredSize > 0), close() / error(err) settle the stream. enqueue/close are
   // no-ops once the consumer cancelled, so a late chunk is harmless. A chunk's buffer
   // is transferred into the stream, which is sound because the native transport

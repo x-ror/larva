@@ -2847,10 +2847,12 @@
   // stream or its controller, both of which a page can reach.
   var transportCollectors = new WeakMapP();
 
-  // A byte stream a native transport feeds (fetch's response body). `hooks.pull` and
-  // `hooks.cancel` are called synchronously; the returned handle's enqueue(bytes)
-  // reports whether to keep reading (desiredSize > 0 against `highWaterMark` bytes),
-  // and is a no-op answering false once the stream is closed, cancelled or errored. A
+  // A byte stream a native transport feeds (fetch's response body). `hooks.cancel` is
+  // called synchronously; the returned handle's enqueue(bytes) reports whether the
+  // queue still has room (desiredSize > 0 against `highWaterMark` bytes), and is a
+  // no-op answering false once the stream is closed, cancelled or errored. There is no
+  // pull hook: the one transport (fetch.odin) hands over the whole body at once, so
+  // there is no paused read for a pull to resume (#177). A
   // chunk is enqueued as is and NOT transferred (byteControllerEnqueueOwned), so the
   // transport must hand over a buffer nothing else holds: fetch.odin's fetch_deliver
   // gives up the response body's buffer and keeps no reference.
@@ -2864,10 +2866,7 @@
       stream,
       c,
       noop,
-      function () {
-        hooks.pull();
-        return promiseResolvedWith(undefined);
-      },
+      resolvedUndefined,
       function (reason) {
         hooks.cancel(reason);
         return promiseResolvedWith(undefined);
@@ -2925,10 +2924,6 @@
       var promise = sink.deferred.promise;
       if (c._closeRequested) {
         settle(undefined, false);
-      } else {
-        // A queue at the high-water mark paused the socket; pull resumes it (a no-op
-        // when it is not paused).
-        hooks.pull();
       }
 
       return promise;

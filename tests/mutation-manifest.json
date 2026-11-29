@@ -4554,15 +4554,6 @@
       "expect_detail": "FAIL fetch-body-consume"
     },
     {
-      "name": "fetch-body-consume dies when the body collector does not resume a transport the stream queue paused",
-      "why": "A body left unread outgrows the 64 KiB queue and pauses the socket read; a collector that takes the stream without resuming it waits forever for chunks that never come.",
-      "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
-      "find": "// when it is not paused).\n        hooks.pull();",
-      "replace": "// when it is not paused).",
-      "gate": "web:fetch-body-consume",
-      "expect_detail": "FAIL fetch-body-consume"
-    },
-    {
       "name": "fetch-body-consume dies when a transport error during collection resolves the body instead of rejecting",
       "why": "An abort (or a network failure) mid-body must reject text()/arrayBuffer() with its reason and error the stream; settling the collector as a close hands the page a truncated body as if it were whole.",
       "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
