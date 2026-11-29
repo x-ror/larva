@@ -53,9 +53,11 @@ for (const a of names) if (a.startsWith('-')) die(`unknown option ${a}`);
 const LAVA = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
 const TIMEOUT_MS = Number(process.env.CASE_TIMEOUT_SEC || 30) * 1000;
 if (!existsSync(LAVA)) die(`${LAVA} does not exist; run make build`);
-// Measured: the whole suite, 3 runs per width, 16-core box: 1 job 14.4 s, 2 8.5 s,
-// 4 5.8 s, 8 5.1 s, 16 4.9 s; under `taskset -c 0-3` (CI's 4 cores) 8 and 16 both
-// 5.5 s. Past 8 the suite waits on its slowest case, not on cores.
+// Measured: the whole suite (118 cases, slow ones first), medians of 3 interleaved
+// runs per width on a 16-core box: 1 job 12.9 s, 2 6.5 s, 4 4.48 s, 8 4.49 s, 16
+// 4.52 s; under `taskset -c 0-3` (CI's 4 cores) 1 13.1 s, 4 4.51 s, 8 4.62 s, 16
+// 4.68 s. From 4 jobs on the suite waits on timers-long-chain (4.4 s alone), not on
+// cores; availableParallelism() follows the affinity mask, so CI runs 4.
 const DEFAULT_JOBS = Math.min(availableParallelism(), 8);
 let JOBS;
 try {
