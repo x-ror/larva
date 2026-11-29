@@ -30,12 +30,12 @@ printf '%s\n' '== Odin tests =='
 # pkg/runtime unit tests (links JSC like cmd/lava).
 "$ODIN" test "$ROOT_DIR/pkg/runtime" -collection:lava="$ROOT_DIR"
 # pkg/html links lexbor, which is built for Linux only (pkg/html/lexbor.odin). pkg/http's
-# tests are Linux only, as its transport is; the flags match `make test-http-odin`, so a
-# leak fails here as it does there. pkg/adapters (`lava serve`) is Linux only past its
-# refusing stub, and so are its tests.
+# tests are Linux only, as its transport is; the flags match `make test-html-odin` and
+# `make test-http-odin`, so a leak fails here as it does there. pkg/adapters (`lava
+# serve`) is Linux only past its refusing stub, and so are its tests.
 if [ "$(uname -s)" = Linux ]; then
 	"$ODIN" test "$ROOT_DIR/pkg/adapters" -collection:lava="$ROOT_DIR"
-	"$ODIN" test "$ROOT_DIR/pkg/html"
+	"$ODIN" test "$ROOT_DIR/pkg/html" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/http" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/http/cookie" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/http/proxy" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true

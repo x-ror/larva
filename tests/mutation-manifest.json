@@ -3592,7 +3592,7 @@
       "source": "pkg/html/node.odin",
       "find": "\tcase NS_UNDEF, NS_HTML, NS_SVG, NS_MATH:\n\t\treturn .None",
       "replace": "\tcase NS_UNDEF:\n\t\treturn .None",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.attributes_are_in_no_namespace_unless_adjusted",
       "expect_detail": "data-x on <p> is in HTML"
     },
     {
@@ -5486,6 +5486,51 @@
       "gate": "node-test:runtime/gates/integrity.test.mjs",
       "test": "blocks write of the html5lib corpus recordings",
       "expect_detail": "sed -i on tests/dom/html5lib/lava-pins.jsonl was allowed"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when the tree dump drops the spaces around a comment",
+      "why": "The tree view is html5lib's format, which Chrome's recording carries as <!-- data -->; every corpus case holding a comment must notice a dump that prints it otherwise.",
+      "source": "pkg/html/dump.odin",
+      "find": "\t\tline(d, depth, \"<!-- \", data, \" -->\")",
+      "replace": "\t\tline(d, depth, \"<!--\", data, \"-->\")",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-comments01-001.tree: differs from Chrome"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when the serializer stops escaping > in text",
+      "why": "Chrome 158 writes > in a text node as &gt;; the corpus holds the documents where that is the only difference, and the in-process executor must see it as the CLI oracle did.",
+      "source": "pkg/html/serialize.odin",
+      "find": "ESCAPE_TEXT := #partial [256]Escape {\n\t'&'  = .Amp,\n\t'<'  = .Lt,\n\t'>'  = .Gt,\n",
+      "replace": "ESCAPE_TEXT := #partial [256]Escape {\n\t'&'  = .Amp,\n\t'<'  = .Lt,\n",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-doctype01-031.serialize: differs from Chrome"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when a known gap starts matching Chrome",
+      "why": "Parsing svg path as an HTML <path> happens to print what Chrome prints for text-only foreign fragments; a gap that now matches must fail until its known-gaps.txt entry and lava-pins.jsonl line are removed, or the list rots into a skip list.",
+      "source": "pkg/html/parser.odin",
+      "find": "\tif strings.contains_rune(context_name, ' ') {",
+      "replace": "\tcontext_name := context_name[strings.index_byte(context_name, ' ') + 1:]\n\tif false {",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-foreign-fragment-001.frag-svg-path.tree: matches Chrome but is listed in known-gaps.txt"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when a known gap drifts from its pin",
+      "why": "A pinned gap is held to its exact Lava output; a refused foreign fragment that starts reporting success with an empty tree is a change nobody looked at, not still known.",
+      "source": "pkg/html/parser.odin",
+      "find": "waits for stage 3e\"\n\t\treturn nil, false",
+      "replace": "waits for stage 3e\"\n\t\treturn nil, true",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-foreign-fragment-001.frag-svg-path.tree: known gap drifted from its pinned Lava output"
+    },
+    {
+      "name": "test-html-odin dies when destroy keeps the parser input buffer",
+      "why": "make test-html-odin runs with ODIN_TEST_FAIL_ON_BAD_MEMORY, so a leak in pkg/html fails the target; the corpus test parses 1784 documents through destroy. Without the flag the runner only reports the leak and passes.",
+      "source": "pkg/html/parser.odin",
+      "find": "\tdelete(p.input.buf)\n",
+      "replace": "",
+      "gate": "make:test-html-odin",
+      "expect_detail": "Memory failure in `larva_html."
     }
   ]
 }
