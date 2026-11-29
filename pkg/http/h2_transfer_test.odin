@@ -7,7 +7,6 @@ import "core:c"
 import "core:fmt"
 import "core:net"
 import "core:strings"
-import "core:sync"
 import "core:sys/posix"
 import "core:testing"
 import "core:thread"
@@ -136,16 +135,14 @@ Srv_Conn :: struct {
 	},
 }
 
-@(private = "file")
-g_trust_once: sync.Once
-
-// trust_test_ca points BoringSSL's default verify paths at the test CA, once, before the
-// first https fetch of this process builds pkg/tls's shared context.
-@(private = "file")
-trust_test_ca :: proc() {
-	sync.once_do(&g_trust_once, proc() {
-		posix.setenv("SSL_CERT_FILE", TEST_CA, true)
-	})
+// trust_test_ca points BoringSSL's default verify paths at the test CA before the first
+// https fetch of this process builds pkg/tls's shared context. An init proc, so it runs
+// before the test runner starts its threads: setenv beside another thread's getenv is a
+// data race in glibc, and a test that set it on first use did so while the package's
+// other tests ran on sibling threads.
+@(init, private = "file")
+trust_test_ca :: proc "contextless" () {
+	posix.setenv("SSL_CERT_FILE", TEST_CA, true)
 }
 
 @(private = "file")
@@ -164,7 +161,6 @@ run_fetch :: proc(req: Request) -> (resp: Response, err: Error) {
 
 @(private = "file")
 h2_server_start :: proc(t: ^testing.T, alpn := "h2") -> (s: ^H2_Server, ok: bool) {
-	trust_test_ca()
 	s = new(H2_Server, runtime.heap_allocator())
 	s.alpn = alpn
 	s.ctx = openssl.SSL_CTX_new(openssl.TLS_method())

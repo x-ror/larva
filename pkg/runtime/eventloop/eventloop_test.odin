@@ -734,6 +734,7 @@ Async_Arg :: struct {
 // is the only loop call allowed from another thread.
 async_worker :: proc(data: rawptr) {
 	arg := cast(^Async_Arg)data
+	// Stands in for off-loop work, so the loop is idle and blocked when the post lands.
 	time.sleep(20 * time.Millisecond)
 	post_async(arg.loop, record, arg.rec)
 }
@@ -842,6 +843,7 @@ Pool_Test_Job :: struct {
 // It must not touch the loop — post_async publishes the write when it hands back.
 pool_test_work :: proc(user_data: rawptr) {
 	job := cast(^Pool_Test_Job)user_data
+	// Stands in for the work itself; nothing waits on it.
 	time.sleep(5 * time.Millisecond)
 	job.computed = 42
 }
@@ -1296,6 +1298,8 @@ immediate_chain_does_not_starve_io :: proc(t: ^testing.T) {
 		return
 	}
 
+	// Waits for the byte to reach `server`. A POLLIN poll(2) on it is the signal this
+	// could wait on instead; left for the eventloop test split (#189 moves this file).
 	time.sleep(20 * time.Millisecond)
 
 	set_immediate(&loop, starvation_immediate_cb, &st)
@@ -1380,6 +1384,8 @@ unwatch_fd_drops_stale_io_completion :: proc(t: ^testing.T) {
 		return
 	}
 
+	// Waits for the byte to reach `server`. A POLLIN poll(2) on it is the signal this
+	// could wait on instead; left for the eventloop test split (#189 moves this file).
 	time.sleep(20 * time.Millisecond)
 
 	// Unwatch before the completion is drained, leaving the callback set.
@@ -1430,6 +1436,8 @@ rewatch_after_unwatch_dispatches_live_watcher :: proc(t: ^testing.T) {
 		return
 	}
 
+	// Waits for the byte to reach `server`. A POLLIN poll(2) on it is the signal this
+	// could wait on instead; left for the eventloop test split (#189 moves this file).
 	time.sleep(20 * time.Millisecond)
 
 	// Pause: clear the callback (as the fetch transport does) and unwatch, then drain
@@ -1491,6 +1499,8 @@ repeated_unwatch_never_dispatches_stale :: proc(t: ^testing.T) {
 		return
 	}
 
+	// Waits for the byte to reach `server`. A POLLIN poll(2) on it is the signal this
+	// could wait on instead; left for the eventloop test split (#189 moves this file).
 	time.sleep(20 * time.Millisecond)
 
 	for _ in 0 ..< 8 {
@@ -1559,6 +1569,8 @@ rewatch_within_callback_keeps_watcher_live :: proc(t: ^testing.T) {
 		return
 	}
 
+	// Waits for the byte to reach `server`. A POLLIN poll(2) on it is the signal this
+	// could wait on instead; left for the eventloop test split (#189 moves this file).
 	time.sleep(20 * time.Millisecond)
 
 	s := Rearm_Self {

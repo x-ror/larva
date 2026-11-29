@@ -433,6 +433,8 @@ dispatcher_cancel_shutdown_cancels_running_and_queued :: proc(t: ^testing.T) {
 			&r,
 		)
 	}
+	// Lets the workers start some pages so the cancel meets running and queued ones
+	// alike; no signal says "running", and either split is a valid input.
 	time.sleep(200 * time.Millisecond)
 	start := time.tick_now()
 	page_dispatcher_shutdown(&d, cancel = true)
@@ -491,6 +493,8 @@ dispatcher_refuses_follow_ups_once_shutdown_begins :: proc(t: ^testing.T) {
 	for _ in 0 ..< INITIAL {
 		page_dispatcher_submit(&d, CHAIN_PAGE, "<chain>", DISPATCH_LIMITS, &tally)
 	}
+	// Lets the chain get going so shutdown lands while on_done is still submitting;
+	// how far it got is not asserted, only what shutdown does with it.
 	time.sleep(150 * time.Millisecond)
 	page_dispatcher_shutdown(&d)
 	done := sync.atomic_load(&tally.done)
@@ -602,6 +606,8 @@ dispatcher_allocations_pair_through_its_allocator :: proc(t: ^testing.T) {
 
 			page_dispatcher_submit(&d, src, "<alloc>", DISPATCH_LIMITS, &r)
 		}
+		// Lets some pages finish and some still run, so the census covers both; the
+		// split is not asserted, so no signal is needed.
 		time.sleep(100 * time.Millisecond)
 		page_dispatcher_shutdown(&d, cancel = true)
 		for r, i in recs {
@@ -701,6 +707,8 @@ dispatcher_wakes_an_idle_worker_again :: proc(t: ^testing.T) {
 			break
 		}
 
+		// The worker's return to its epoll wait (see above): blocking in a syscall
+		// signals nothing a test can observe.
 		time.sleep(100 * time.Millisecond)
 	}
 	page_dispatcher_shutdown(&d)
@@ -767,6 +775,7 @@ dispatcher_idle_workers_sleep :: proc(t: ^testing.T) {
 	// Let both workers finish the round that reported the page.
 	time.sleep(50 * time.Millisecond)
 	before := [2]int{thread_cpu_ticks(recs[0].thread), thread_cpu_ticks(recs[1].thread)}
+	// The sampling window itself (see above), not a wait for an event.
 	time.sleep(400 * time.Millisecond)
 	after := [2]int{thread_cpu_ticks(recs[0].thread), thread_cpu_ticks(recs[1].thread)}
 	page_dispatcher_shutdown(&d)
