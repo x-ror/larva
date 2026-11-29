@@ -5,9 +5,9 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
+import eventloop "lava:pkg/eventloop"
 import http "lava:pkg/http"
 import profile "lava:pkg/profile"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // Pins what no Chrome recording can show about location/history/navigator
 // (internal/location.js, internal/navigator.js): the page URL without a usable

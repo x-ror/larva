@@ -11,9 +11,9 @@ import "core:sync"
 import "core:sys/posix"
 import "core:testing"
 import "core:thread"
+import eventloop "lava:pkg/eventloop"
 import cookie "lava:pkg/http/cookie"
 import proxy "lava:pkg/http/proxy"
-import eventloop "lava:pkg/runtime/eventloop"
 import openssl "lava:pkg/tls"
 
 // fetch() over HTTP/2 end to end (#7): an in-process TLS server (BoringSSL, the archives

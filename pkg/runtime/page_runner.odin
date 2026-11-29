@@ -4,8 +4,8 @@ package lava_runtime
 import "base:runtime"
 import "core:sys/linux"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // A page runner drives many pages concurrently on the calling thread (docs/LARVA.md
 // decision 2: many VMs per thread). Each page has its own VM, from the runner's pool,

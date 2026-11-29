@@ -1,9 +1,9 @@
 package lava_runtime
 
 import "core:strings"
+import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // Html_View is what run_html_page hands back of the document once the page is idle.
 Html_View :: enum {

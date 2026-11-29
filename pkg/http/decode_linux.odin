@@ -2,7 +2,7 @@
 package larva_http
 
 import "core:sync"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // A body is decoded on the loop's worker pool, as a DNS lookup is resolved there: undoing a
 // chain costs CPU in proportion to the decoded size (11.7 ms for a 16 MiB gzip-encoded HTML

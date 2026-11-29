@@ -7,8 +7,8 @@ import "base:runtime"
 import "core:mem"
 import "core:sync"
 import "core:testing"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // Closable_Allocator is an arena over a buffer this test owns, which can be closed: from
 // then on every call through it is counted and refused, and its memory is poisoned. It

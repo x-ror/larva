@@ -57,7 +57,7 @@ be added to this list in the same PR.
 - `g_deferred_install_fault` (`pkg/runtime/deferred.odin`) — **per-thread OK**. A test-only fault injection (`deferred_inject_install_fault`): the next installs on the thread behave as if the host-call path were missing, so `deferred_fail_closed` can be pinned. Nothing in production sets it.
 - `g_collect`, `g_collect_checked` (`pkg/jsc/runloop_linux.odin`) — **per-thread OK**. The resolved `JSSynchronousGarbageCollectForDebugging` behind `collect_garbage_now`. A library fact.
 - `g_heap_checked`, `g_heap_ok`, `g_heap_stats` (`pkg/jsc/private_heap.odin:59-61`) — **per-thread OK**. The resolved `JSGetMemoryUsageStatistics` behind `Result.heap_bytes` and the per-page heap limit (`Page_Limits.heap_bytes`), and whether its first answer had the expected shape. Library facts. Latched by a missing symbol or a malformed first answer, never by a nil result.
-- `force_readiness_backend` (`pkg/runtime/eventloop/loop_linux.odin:68`) — **per-thread OK**. A test-only switch that makes this thread's new loops use epoll instead of io_uring. Nothing outside `*_test.odin` sets it, and it chooses a backend without holding page data.
+- `force_readiness_backend` (`pkg/eventloop/loop_linux.odin:68`) — **per-thread OK**. A test-only switch that makes this thread's new loops use epoll instead of io_uring. Nothing outside `*_test.odin` sets it, and it chooses a backend without holding page data.
 
 ## Not package-level, but shared by every page on a thread
 
@@ -79,7 +79,7 @@ are listed here for the page work:
   loop or a later one at the same address. Pinned by
   `pkg/runtime/page_runner_test.odin` (the fd count stays flat over 10k pages, orphans
   included; `cmd/lava/page_runner_reap_test.odin` went with S5) and
-  `pkg/runtime/eventloop/eventloop_worker_pool_test.odin`.
+  `pkg/eventloop/eventloop_worker_pool_test.odin`.
 - **The VM's microtask queue.** It is drained on every exit from the C API. Because
   a VM hosts one page at a time, the queue holds only that page's jobs, as long as
   the page drains or drops them before it releases the VM.

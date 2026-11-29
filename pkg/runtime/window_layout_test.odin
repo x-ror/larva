@@ -5,7 +5,7 @@ package lava_runtime
 
 import "core:strings"
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // Pins what no Chrome recording can show about internal/layout and internal/observers
 // (#14): the observers' deliveries and the viewport's scroll events. Chrome delivers

@@ -1,7 +1,7 @@
 package lava_runtime
 
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // Web Storage is per page (pkg/runtime/js/internal/storage.js: both areas live in the
 // module's closure, which the loader instantiates afresh for every page's context).

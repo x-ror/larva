@@ -1,8 +1,8 @@
 package lava_runtime
 
 import "core:strings"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // HEAP_COLLECT_BYTES is the sampled heap (Result.heap_bytes, every Nth page per VM) at
 // or above which the VM's next page_create runs a full synchronous collection first.

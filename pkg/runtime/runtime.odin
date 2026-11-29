@@ -2,8 +2,8 @@ package lava_runtime
 
 import "core:os"
 import "core:strings"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 Status :: enum {
 	Ok,

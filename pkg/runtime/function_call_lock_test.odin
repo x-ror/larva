@@ -2,7 +2,7 @@
 package lava_runtime
 
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // Pins a deliberate §1 deviation where Lava is STRICTER than node:
 // Function.prototype.call/apply/bind are locked realm-wide before user code runs

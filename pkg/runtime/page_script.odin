@@ -4,10 +4,10 @@ import "base:runtime"
 import "core:net"
 import "core:os"
 import "core:strings"
+import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import http "lava:pkg/http"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // The script elements of an HTML page (docs/LARVA.md roadmap stage 4, #13): HTML's
 // "prepare the script element" and "execute the script element" for classic scripts,

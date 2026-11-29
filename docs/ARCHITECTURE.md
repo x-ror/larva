@@ -61,7 +61,7 @@ Two design decisions shape the whole system:
 └───────────────┬───────────────────────────────────┬──────────────────┘
                 │                                     │
 ┌───────────────▼─────────────┐      ┌────────────────▼─────────────────┐
-│  pkg/jsc  (engine FFI)       │      │  pkg/runtime/eventloop            │
+│  pkg/jsc  (engine FFI)       │      │  pkg/eventloop                    │
 │   bindings_{linux,darwin,    │      │   loop.odin   timers, poll,       │
 │     windows}.odin            │      │     immediates, async handoff     │
 │   jsc_init* (Windows bring-  │      │   loop_{linux,darwin,windows}     │
@@ -73,7 +73,7 @@ Two design decisions shape the whole system:
 
 ## 3. Component architecture
 
-### 3.1 The event loop (`pkg/runtime/eventloop`)
+### 3.1 The event loop (`pkg/eventloop`)
 
 The strongest part of the system, and the right thing to have gotten right first.
 

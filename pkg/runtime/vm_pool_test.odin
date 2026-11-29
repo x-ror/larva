@@ -7,8 +7,8 @@ package lava_runtime
 import "core:mem"
 import "core:strings"
 import "core:testing"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 @(private = "file")
 eval_source :: proc(ctx: jsc.JSContextRef, src: cstring) -> (ok: bool) {

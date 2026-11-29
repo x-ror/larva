@@ -8,10 +8,10 @@ import "core:slice"
 import "core:strings"
 import "core:sys/linux"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import cookie "lava:pkg/http/cookie"
 import proxy "lava:pkg/http/proxy"
-import eventloop "lava:pkg/runtime/eventloop"
-import pico "lava:pkg/runtime/picohttpparser"
+import pico "lava:pkg/picohttpparser"
 import profile "lava:pkg/profile"
 import openssl "lava:pkg/tls"
 
@@ -925,7 +925,10 @@ feed :: proc(t: ^Transfer, data: []byte) -> bool {
 			continue
 		}
 
-		return on_head(t, status, reason, parsed[:count], buf[consumed:])
+		// The parser's pair read as ours: the same two strings.
+		#assert(size_of(Header) == size_of(pico.Header))
+		#assert(offset_of(Header, value) == offset_of(pico.Header, value))
+		return on_head(t, status, reason, transmute([]Header)parsed[:count], buf[consumed:])
 	}
 }
 
@@ -933,7 +936,7 @@ feed :: proc(t: ^Transfer, data: []byte) -> bool {
 // redirect is followed before anything is copied out of the head, unless the head has
 // obs-fold lines, which have to be joined first.
 @(private = "file")
-on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []pico.Header, tail: []byte) -> bool {
+on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []Header, tail: []byte) -> bool {
 	// An absolute-form request's 407 is the proxy's own answer, not the site's.
 	if status == 407 && proxied(t) && !t.url.https {
 		finish(t, .Proxy)
@@ -1019,7 +1022,7 @@ on_head :: proc(t: ^Transfer, status: int, reason: string, headers: []pico.Heade
 // name) continues the previous value; RFC 9112 §5.2 has a user agent join it with a
 // space. A fold before any header is malformed.
 @(private = "file")
-copy_headers :: proc(t: ^Transfer, headers: []pico.Header) -> bool {
+copy_headers :: proc(t: ^Transfer, headers: []Header) -> bool {
 	context.allocator = t.allocator
 	non_zero_reserve(&t.resp.headers, len(headers))
 	for &h in headers {
@@ -1170,7 +1173,7 @@ on_eof :: proc(t: ^Transfer, clean: bool) {
 // for SameSite=Strict cookies; each hop here is same-site with itself. Not recorded (the
 // fixture server has one site); stage 2's navigation work owns it.
 @(private = "file")
-store_cookies :: proc(t: ^Transfer, headers: []pico.Header) {
+store_cookies :: proc(t: ^Transfer, headers: []Header) {
 	if t.jar == nil {
 		return
 	}

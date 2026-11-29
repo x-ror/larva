@@ -30,7 +30,7 @@ compute_native_stamp() {
 			"$ROOT_DIR/scripts/build-lexbor.sh" "$ROOT_DIR/scripts/build-boringssl.sh" \
 			"$ROOT_DIR/scripts/build-nghttp2.sh"
 		for f in \
-			"$ROOT_DIR/pkg/runtime/picohttpparser/libpicohttpparser.a" \
+			"$ROOT_DIR/pkg/picohttpparser/libpicohttpparser.a" \
 			"$ROOT_DIR/.deps/lexbor/.commit" \
 			"$ROOT_DIR/.deps/lexbor/lib/liblarva_html_shim.a" \
 			"$ROOT_DIR/.deps/boringssl/.commit" \

@@ -5,7 +5,7 @@ import "base:runtime"
 import "core:net"
 import "core:strings"
 import "core:sync"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // A lookup runs on the loop's worker pool, because core:net's resolver blocks. The
 // worker touches only the job; the loop thread reads the result in dns_done.

@@ -6,8 +6,8 @@ package lava_runtime
 
 import "core:strings"
 import "core:testing"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 @(private = "file")
 eval_limited :: proc(src: string, limits: Page_Limits) -> Result {

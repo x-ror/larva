@@ -5,11 +5,11 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 import adapters "lava:pkg/adapters"
+import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import http "lava:pkg/http"
 import cookie "lava:pkg/http/cookie"
 import lava_runtime "lava:pkg/runtime"
-import eventloop "lava:pkg/runtime/eventloop"
 
 VERSION :: "0.1.0-dev"
 

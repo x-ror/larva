@@ -7,8 +7,8 @@ import "base:runtime"
 import "core:mem"
 import "core:testing"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // The persistent-page API of issue #3 (page.odin): page_create + page_run_script, which
 // page_open is made of, then page_eval and page_run_until on the live page before

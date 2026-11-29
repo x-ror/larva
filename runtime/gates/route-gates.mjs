@@ -177,7 +177,7 @@ const ROUTES = [
     targets: ['make test-fetch-html-smoke', 'make test-page-fetch-h2-smoke', 'make test-serve-smoke'],
   },
   {
-    re: globToRe('pkg/runtime/eventloop/**'),
+    re: globToRe('pkg/eventloop/**'),
     targets: ['make test-eventloop-odin', 'make test-web'],
   },
   {

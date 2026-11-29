@@ -38,7 +38,7 @@ Everything below still binds in fix mode.
    C. Cite what you found and why you did or did not use it.
 3. Identify the seam. Native primitive in `pkg/runtime/*.odin`, spec surface in
    `pkg/runtime/js/internal/*.js`, engine ABI in `pkg/jsc`, loop mechanics in
-   `pkg/runtime/eventloop`, VM lifecycle in `vm_pool.odin`, caller wire formats
+   `pkg/eventloop`, VM lifecycle in `vm_pool.odin`, caller wire formats
    in `pkg/adapters`. Code in the wrong layer is rejected in review even if it
    works.
 4. Identify the **profile** (`docs/LARVA.md` decision 1) and with it the oracle:

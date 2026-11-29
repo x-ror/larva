@@ -20,7 +20,7 @@ package lava_runtime
 // actually check: the script simply has to finish.
 
 import "core:testing"
-import "lava:pkg/runtime/eventloop"
+import "lava:pkg/eventloop"
 
 REGEXP_POLLUTION_SCRIPT :: `
 const real = RegExp.prototype.exec;

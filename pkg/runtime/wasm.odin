@@ -2,8 +2,8 @@ package lava_runtime
 
 import "base:runtime"
 import "core:c"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // WebAssembly.compile and WebAssembly.instantiate for a page (#97).
 //

@@ -5,11 +5,11 @@ import "base:runtime"
 import "core:encoding/json"
 import "core:strings"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import cookie "lava:pkg/http/cookie"
 import proxy "lava:pkg/http/proxy"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // A crawl job is one HTML document run as a page on a dispatcher worker, waited on and
 // captured: what the HTTP crawling adapter (`lava serve`, pkg/adapters, #15) asks of the

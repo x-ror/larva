@@ -2,7 +2,7 @@ package lava_runtime
 
 import "core:mem"
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // Every free path for a timer binding (JS_Callback + its forwarded args), each under
 // a different ambient context:

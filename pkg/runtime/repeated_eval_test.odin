@@ -5,8 +5,8 @@
 package lava_runtime
 
 import "core:testing"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // Proves that a process can run many lava.eval calls in a row. This is a
 // Lava-only test, not a node-compat oracle case: it is about our own JSC context

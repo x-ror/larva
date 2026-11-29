@@ -10,8 +10,8 @@ import "core:sync"
 import "core:testing"
 import "core:thread"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import cookie "lava:pkg/http/cookie"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // fetch() end to end: a loopback server (serve_fixtures) sends the content-coding fixtures,
 // and the tests drive the transfer through the event loop. Where the decode runs, and

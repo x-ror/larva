@@ -10,9 +10,9 @@ import "core:strings"
 import "core:testing"
 import "core:thread"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // A page with an http(s) URL fetches its `<script src>` over the network
 // (pkg/runtime/page_script.odin, docs/LARVA.md roadmap item 1), on its own loop, with the

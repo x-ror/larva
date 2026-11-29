@@ -2,8 +2,8 @@
 package lava_runtime
 
 import "core:testing"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // Page JS cannot cancel a runtime-internal handle by guessing its id (#92). Handle ids
 // come from one per-loop counter shared by the JS timer globals and the runtime's own

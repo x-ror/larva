@@ -91,7 +91,7 @@ make bench
 - `cmd/lava` - command line entry point, and the tests of its argument parsing
 - `pkg/runtime` - JavaScript runtime orchestration, page lifecycle, and native primitives
 - `pkg/runtime/js` - embedded JavaScript: `fetch`, streams, `URL`, Blob, DOM, encoding
-- `pkg/runtime/eventloop` - native event-loop abstraction using io_uring/epoll on Linux
+- `pkg/eventloop` - native event-loop abstraction using io_uring/epoll on Linux
 - `pkg/jsc` - JavaScriptCore foreign declarations and the private-ABI probes
 - `pkg/html` - incremental HTML parser (lexbor + C shim), DOM tree, layout mirror
 - `pkg/http` - native HTTP/1.1 client, cookie jar (PSL), proxy, content decoding

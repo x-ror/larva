@@ -4,7 +4,7 @@
 // loop clock; one gap alone is no bound, since a late fire is followed by one back on
 // the 4 ms grid (Chrome's virtual time showed 10.5 then 1.4). The first six fire back
 // to back, which no case can bound from above on a loaded host
-// (pkg/runtime/eventloop's nested_intervals_clamp_to_4ms_past_level_5 pins them on a
+// (pkg/eventloop's nested_intervals_clamp_to_4ms_past_level_5 pins them on a
 // virtual clock).
 const times = [];
 const id = setInterval(() => {

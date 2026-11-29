@@ -2,7 +2,7 @@
 package lava_runtime
 
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // Function.prototype.toString's mask and the registry behind it (internal/native_shape,
 // #114) are per realm: each page's context builds its own at its loader's eval, and

@@ -7,11 +7,11 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import cookie "lava:pkg/http/cookie"
 import proxy "lava:pkg/http/proxy"
 import jsc "lava:pkg/jsc"
 import profile "lava:pkg/profile"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // Runtime_State holds per-context state. A pointer to it lives in the global
 // object's private data slot (see make_global_class) instead of being exposed

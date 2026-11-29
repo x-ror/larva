@@ -1,7 +1,7 @@
 package lava_runtime
 
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // The page's error reporting (pkg/runtime/js/internal/error_event.js, report_uncaught and
 // unhandled_rejection_cb in pkg/runtime/globals.odin): an uncaught error is the window's

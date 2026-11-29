@@ -12,8 +12,8 @@ export const LAYERS = {
   'pkg/jsc': [],
   'pkg/html': [],
   'pkg/profile': [],
-  'pkg/runtime/eventloop': [],
-  'pkg/runtime/picohttpparser': [],
+  'pkg/eventloop': [],
+  'pkg/picohttpparser': [],
   'pkg/http/cookie': [],
   'pkg/http/proxy': [],
   'pkg/testutil': [],
@@ -22,8 +22,8 @@ export const LAYERS = {
     'pkg/http/cookie',
     'pkg/http/proxy',
     'pkg/profile',
-    'pkg/runtime/eventloop',
-    'pkg/runtime/picohttpparser',
+    'pkg/eventloop',
+    'pkg/picohttpparser',
     'pkg/tls',
   ],
   'pkg/runtime': [
@@ -33,7 +33,7 @@ export const LAYERS = {
     'pkg/http/proxy',
     'pkg/jsc',
     'pkg/profile',
-    'pkg/runtime/eventloop',
+    'pkg/eventloop',
   ],
   'pkg/adapters': [
     'pkg/html',
@@ -41,8 +41,8 @@ export const LAYERS = {
     'pkg/http/cookie',
     'pkg/http/proxy',
     'pkg/runtime',
-    'pkg/runtime/eventloop',
-    'pkg/runtime/picohttpparser',
+    'pkg/eventloop',
+    'pkg/picohttpparser',
   ],
   'cmd/lava': [
     'pkg/adapters',
@@ -50,7 +50,7 @@ export const LAYERS = {
     'pkg/http',
     'pkg/http/cookie',
     'pkg/runtime',
-    'pkg/runtime/eventloop',
+    'pkg/eventloop',
   ],
 };
 

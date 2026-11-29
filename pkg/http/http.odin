@@ -2,11 +2,10 @@ package larva_http
 
 import "base:runtime"
 import "core:strings"
+import eventloop "lava:pkg/eventloop"
 import cookie "lava:pkg/http/cookie"
 import proxy "lava:pkg/http/proxy"
 import profile "lava:pkg/profile"
-import eventloop "lava:pkg/runtime/eventloop"
-import pico "lava:pkg/runtime/picohttpparser"
 
 // The Fetch standard's redirect limit.
 MAX_REDIRECTS :: 20
@@ -24,9 +23,13 @@ MAX_HEAD_BYTES :: 64 * 1024
 @(private)
 Ascii_Set :: bit_set[byte(0) ..< 128;u128]
 
-// The parser's {name, value} pair, reused rather than declared twice. Headers in a
-// Request or Response are owned copies, not views into a parse buffer.
-Header :: pico.Header
+// Headers in a Request or Response are owned copies, not views into a parse buffer. The
+// response-head parser has its own pair of the same layout (picohttpparser.Header), so
+// that only the transport, which parses, links the parser.
+Header :: struct {
+	name:  string,
+	value: string,
+}
 
 // What a request fetches; it picks the header set the profile sends (pkg/profile).
 Destination :: profile.Destination

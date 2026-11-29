@@ -91,7 +91,7 @@ test('invalid **.js style is not required — **/* works', () => {
 });
 
 test('TLS, picohttpparser, and profile route http tests, smokes, and serve/web', () => {
-  for (const p of ['pkg/runtime/picohttpparser/picohttpparser.odin', 'pkg/tls/tls.odin']) {
+  for (const p of ['pkg/picohttpparser/picohttpparser.odin', 'pkg/tls/tls.odin']) {
     const t = routePaths([p]).targets;
     for (const g of [
       'make test-http-odin',
@@ -189,14 +189,14 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
     'pkg/runtime/buffer.odin',
     'pkg/runtime/typed_array.odin',
     'pkg/jsc/bindings.odin',
-    'pkg/runtime/picohttpparser/picohttpparser.odin',
+    'pkg/picohttpparser/picohttpparser.odin',
     'pkg/tls/tls.odin',
     'pkg/runtime/fetch.odin',
     'pkg/runtime/js/internal/fetch.js',
     'pkg/runtime/js/internal/fetch/headers.js',
     'pkg/runtime/js/internal/xhr.js',
     'scripts/run-page-fetch-h2-smoke.mjs',
-    'pkg/runtime/eventloop/loop.odin',
+    'pkg/eventloop/loop.odin',
     'pkg/runtime/crypto.odin',
     'pkg/runtime/js/internal/crypto/random.js',
     'pkg/runtime/js/internal/url.js',

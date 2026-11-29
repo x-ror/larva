@@ -4,7 +4,7 @@ package lava_runtime
 
 import "core:testing"
 import "core:time"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // WebAssembly.compile/instantiate run page code — an instantiate's start function and
 // imports, a `then` getter a page puts on WebAssembly.Module.prototype, a species

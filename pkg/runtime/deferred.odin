@@ -2,8 +2,8 @@ package lava_runtime
 
 import "base:runtime"
 import "core:c"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // The runtime half of driving JSC's RunLoop for FinalizationRegistry cleanups (#91): the
 // natives js/internal/deferred.js reaches the page's loop through, the native

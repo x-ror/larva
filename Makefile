@@ -140,15 +140,15 @@ check-cli:
 
 check-runtime:
 	$(ODIN) check pkg/runtime -no-entry-point -collection:lava=.
-	$(ODIN) check pkg/runtime/eventloop -no-entry-point
-	$(ODIN) check pkg/runtime/picohttpparser -no-entry-point
+	$(ODIN) check pkg/eventloop -no-entry-point
+	$(ODIN) check pkg/picohttpparser -no-entry-point
 	# Cross-platform front-end check (no link): catches a compile/symbol regression in the
 	# non-Linux stubs (net_other.odin) and the linux,windows TLS bindings before they reach a
 	# Windows/macOS build. `odin check` doesn't link, so it can't fully prove symbol elision.
 	$(ODIN) check pkg/runtime -no-entry-point -collection:lava=. -target:windows_amd64
 	$(ODIN) check pkg/runtime -no-entry-point -collection:lava=. -target:darwin_arm64
-	$(ODIN) check pkg/runtime/eventloop -no-entry-point -target:windows_amd64
-	$(ODIN) check pkg/runtime/eventloop -no-entry-point -target:darwin_arm64
+	$(ODIN) check pkg/eventloop -no-entry-point -target:windows_amd64
+	$(ODIN) check pkg/eventloop -no-entry-point -target:darwin_arm64
 	$(ODIN) check pkg/tls -no-entry-point -collection:lava=.
 	$(ODIN) check pkg/tls -no-entry-point -collection:lava=. -target:windows_amd64
 	# pkg/http is reached from pkg/runtime (page scripts), but its !linux stubs (transfer_other.odin,
@@ -329,7 +329,7 @@ test-odin-serial: native-deps
 # serial cost is not measurable. Note this must be -define, NOT an environment
 # variable — core/testing reads it via #config at compile time.
 test-eventloop-odin:
-	$(ODIN) test pkg/runtime/eventloop -define:ODIN_TEST_THREADS=1
+	$(ODIN) test pkg/eventloop -define:ODIN_TEST_THREADS=1
 
 test-runtime-odin: native-deps
 	$(ODIN) test pkg/runtime -collection:lava=.
@@ -413,18 +413,18 @@ ODINFMT ?= odinfmt
 # picohttpparser opts out (its own .clang-format).
 fmt:
 	@if command -v $(ODINFMT) >/dev/null 2>&1; then \
-		for d in cmd/lava pkg/jsc pkg/runtime pkg/html pkg/http pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm; do $(ODINFMT) -w $$d >/dev/null; done; \
+		for d in cmd/lava pkg/jsc pkg/runtime pkg/eventloop pkg/picohttpparser pkg/html pkg/http pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm; do $(ODINFMT) -w $$d >/dev/null; done; \
 	else echo 'make fmt: odinfmt not found; set ODINFMT=/path/to/odinfmt'; fi
 	$(ODIN) strip-semicolon cmd/lava -collection:lava=.
 	$(ODIN) strip-semicolon pkg/jsc -no-entry-point
 	clang-format -i pkg/jsc/*.cpp pkg/html/shim/*.c
 	# Multi-line blocks after if/else/for and blank lines around if: no formatter does
 	# either (scripts/fmt-if.mjs). Run after odinfmt, whose convert_do makes the braces.
-	node scripts/fmt-if.mjs cmd/lava pkg/jsc pkg/runtime pkg/html pkg/http pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm
+	node scripts/fmt-if.mjs cmd/lava pkg/jsc pkg/runtime pkg/eventloop pkg/picohttpparser pkg/html pkg/http pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm
 
 # `rm` isn't a Windows command and can't take the $(RUNSCRIPT) prefix (bash would treat
 # `rm` as a script), so invoke the shell explicitly: $(SHELL) is Git Bash on Windows and
 # /bin/sh on Unix, and the quotes force make to route through it instead of direct-exec.
 clean:
-	"$(SHELL)" -c "rm -rf bin build pkg/runtime/picohttpparser/*.a pkg/runtime/picohttpparser/*.o"
+	"$(SHELL)" -c "rm -rf bin build pkg/picohttpparser/*.a pkg/picohttpparser/*.o"
 

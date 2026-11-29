@@ -3,7 +3,7 @@ package lava_runtime
 
 import "core:strings"
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // Pins the Window global surface boundaries Chrome cannot check: internal `__lava*` hooks
 // must not leak onto `globalThis` (sync or after top-level drain), and classic-script-only

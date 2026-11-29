@@ -18,8 +18,8 @@ import "core:strings"
 import "core:sync"
 import "core:sys/linux"
 import "core:testing"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 import testutil "lava:pkg/testutil"
 
 // The census half of repeated_eval_reuses_pooled_vm (vm_pool_test.odin, which keeps the

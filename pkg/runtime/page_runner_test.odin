@@ -8,8 +8,8 @@ import "core:sys/linux"
 import "core:testing"
 import "core:thread"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // LIMITS is what a page under test runs with when its limits are not the subject: the
 // runner refuses a page without a CPU budget, and 30 s is far above anything a

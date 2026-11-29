@@ -5,7 +5,7 @@
       "includePath": [
         "${workspaceFolder}/.deps/lexbor/include",
         "${workspaceFolder}/.deps/boringssl/include",
-        "${workspaceFolder}/pkg/runtime/picohttpparser"
+        "${workspaceFolder}/pkg/picohttpparser"
       ],
       "defines": [],
       "compilerPath": "/usr/bin/cc",

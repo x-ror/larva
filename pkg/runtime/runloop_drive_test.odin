@@ -6,8 +6,8 @@ package lava_runtime
 import "core:strings"
 import "core:testing"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // JSC's WTF::RunLoop, driven (#91): FinalizationRegistry cleanups run, each in its own
 // page's tick. What no oracle can see is pinned here: which thread adopts the drive, that

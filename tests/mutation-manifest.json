@@ -31,10 +31,10 @@
     {
       "name": "run_until_idle_waits_out_a_stale_wakeup dies when a no-progress tick ends the drive",
       "why": "A surplus wakeup byte ends the drive with an off-loop completion still in flight, and it returns the did_work an earlier tick latched — so it reports success.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\t\tif loop.active_io_count == 0 && loop.active_async == 0 {\n\t\t\t\treturn did_work\n\t\t\t}\n\n\t\t\tcontinue",
       "replace": "\t\t\treturn did_work",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.run_until_idle_waits_out_a_stale_wakeup",
+      "gate": "odin:pkg/eventloop:eventloop.run_until_idle_waits_out_a_stale_wakeup",
       "expect_detail": "run_until_idle_waits_out_a_stale_wakeup"
     },
     {
@@ -587,10 +587,10 @@
     {
       "name": "close_begin_cancels_a_running_job_without_waiting_for_it dies when close_begin skips the cancel hook of a running job",
       "why": "Without the cancel, a job's protected JS callback is unprotected only by its late dispose, after the page's context — or the runner's VM — is gone.",
-      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "source": "pkg/eventloop/threadpool.odin",
       "find": "\tfor job in c.outstanding[:orphans] {\n\t\tif job.cancel != nil {\n\t\t\tjob.cancel(job.user_data)\n\t\t}\n\t}\n",
       "replace": "",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.close_begin_cancels_a_running_job_without_waiting_for_it",
+      "gate": "odin:pkg/eventloop:eventloop.close_begin_cancels_a_running_job_without_waiting_for_it",
       "expect_detail": "job.cancel) to be 1"
     },
     {
@@ -614,10 +614,10 @@
     {
       "name": "backend_fd_wakes_an_outer_epoll_on_watched_io dies when backend_fd hands out a descriptor that never becomes readable",
       "why": "A multi-loop driver blocks on backend_fd; a descriptor that does not reflect the loop's I/O leaves an I/O-only page waiting forever.",
-      "source": "pkg/runtime/eventloop/loop_linux.odin",
+      "source": "pkg/eventloop/loop_linux.odin",
       "find": "\t\treturn uintptr(loop.platform.ring.fd), loop.platform.ring.fd >= 0\n",
       "replace": "\t\treturn uintptr(loop.platform.wakeup_pipe[1]), loop.platform.ring.fd >= 0\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.backend_fd_wakes_an_outer_epoll_on_watched_io",
+      "gate": "odin:pkg/eventloop:eventloop.backend_fd_wakes_an_outer_epoll_on_watched_io",
       "expect_detail": "did not wake the outer epoll"
     },
     {
@@ -1304,82 +1304,82 @@
     {
       "name": "close_begin_cancels_a_running_job_without_waiting_for_it dies when close_begin does not report a running job as busy",
       "why": "eval then reads a loop whose private pool's worker is blocked as idle, and cannot tell that close_finish will wait for as long as the job blocks (#34).",
-      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "source": "pkg/eventloop/threadpool.odin",
       "find": "\treturn loop.owns_pool && orphans > parked\n",
       "replace": "\treturn false\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.close_begin_cancels_a_running_job_without_waiting_for_it",
+      "gate": "odin:pkg/eventloop:eventloop.close_begin_cancels_a_running_job_without_waiting_for_it",
       "expect_detail": "close_begin did not report the blocked worker"
     },
     {
       "name": "close_begin_never_disposes_a_job_its_worker_is_running dies when close_begin disposes a job a worker is running",
       "why": "Disposing a running job frees the Pool_Job its worker reads job.client from to post its completion, and the user_data it is still inside `work` on — Lava's port of larva#49's runner_second_page_in_a_reused_vm_gets_no_callback_from_the_first_pages_job entry, which a page runner gates. The gate test fails before it releases the worker. Gated by close_begin_cancels_a_running_job_without_waiting_for_it, which releases it, the worker's use-after-free faulted locally but hung CI (ubuntu, 4 cores) until the 120 s gate timeout (PR #388, shard 3/3).",
-      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "source": "pkg/eventloop/threadpool.odin",
       "find": "\t\tif job.state == .Running {\n",
       "replace": "\t\tif false {\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.close_begin_never_disposes_a_job_its_worker_is_running",
+      "gate": "odin:pkg/eventloop:eventloop.close_begin_never_disposes_a_job_its_worker_is_running",
       "expect_detail": "close_begin disposed a job its worker is still running"
     },
     {
       "name": "shared_pool_completion_never_reaches_a_closed_client dies when a worker posts to a closed client",
       "why": "A late completion of a closed page's job lands in the closed loop's queue — or, once its address is reused, in the next page's loop, whose callback then runs the previous page's `done` (#36).",
-      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "source": "pkg/eventloop/threadpool.odin",
       "find": "\t\tif !c.closed {\n",
       "replace": "\t\tif true {\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.shared_pool_completion_never_reaches_a_closed_client",
+      "gate": "odin:pkg/eventloop:eventloop.shared_pool_completion_never_reaches_a_closed_client",
       "expect_detail": "expected async_queued(a) to be 0, got 1"
     },
     {
       "name": "shared_pool_page_with_four_stalled_jobs_does_not_starve_a_sibling dies when pool_tick never starts an overflow worker",
       "why": "A page whose lookups hang holds every core worker of its runner's pool, and every sibling's lookup and file read waits behind it for as long as they block (#36, breakage 1).",
-      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "source": "pkg/eventloop/threadpool.odin",
       "find": "starving && age >= POOL_STALL_MS * time.Millisecond {",
       "replace": "starving && false {",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.shared_pool_page_with_four_stalled_jobs_does_not_starve_a_sibling",
+      "gate": "odin:pkg/eventloop:eventloop.shared_pool_page_with_four_stalled_jobs_does_not_starve_a_sibling",
       "expect_detail": "the sibling's job waited"
     },
     {
       "name": "shared_pool_orphan_does_not_count_toward_core dies when orphans count toward the core size",
       "why": "Four jobs of closed pages that never return (FIFO reads nobody answers) then take the pool's whole core for good, and no page on the runner thread gets a worker again (#36, breakage 5).",
-      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "source": "pkg/eventloop/threadpool.odin",
       "find": "pool.queued + 1 > pool.idle && pool.live - pool.orphans < THREADPOOL_SIZE",
       "replace": "pool.queued + 1 > pool.idle && pool.live < THREADPOOL_SIZE",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.shared_pool_orphan_does_not_count_toward_core",
+      "gate": "odin:pkg/eventloop:eventloop.shared_pool_orphan_does_not_count_toward_core",
       "expect_detail": "a new client's job never ran while four orphans held the old workers"
     },
     {
       "name": "pool_submit_refuses_a_loop_that_is_closing dies when pool_submit accepts work on a destroyed loop",
       "why": "A teardown hook's submit starts a fresh private pool on a closing runner loop: close_finish then waits for that job on the runner thread (#34) and aborts on the stray client.",
-      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "source": "pkg/eventloop/threadpool.odin",
       "find": "if loop == nil || work == nil || loop.destroyed {",
       "replace": "if loop == nil || work == nil {",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.pool_submit_refuses_a_loop_that_is_closing",
+      "gate": "odin:pkg/eventloop:eventloop.pool_submit_refuses_a_loop_that_is_closing",
       "expect_detail": "a teardown hook's pool_submit was accepted"
     },
     {
       "name": "shared_pool_orphans_never_take_the_threads_of_live_clients dies when orphan-held workers count against the cap",
       "why": "Enough jobs of closed pages that never return (FIFO reads) fill the hard cap, and every live page's lookups and reads wait for one of them for good.",
-      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "source": "pkg/eventloop/threadpool.odin",
       "find": "\t// Orphan-held workers do not count: see POOL_MAX_WORKERS.\n\tif pool.live - pool.orphans >= POOL_MAX_WORKERS {",
       "replace": "\tif pool.live >= POOL_MAX_WORKERS {",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.shared_pool_orphans_never_take_the_threads_of_live_clients",
+      "gate": "odin:pkg/eventloop:eventloop.shared_pool_orphans_never_take_the_threads_of_live_clients",
       "expect_detail": "a live client's job never ran while"
     },
     {
       "name": "shared_pool_close_replaces_every_orphan_a_sibling_waits_for dies when the core is refilled one worker at a time",
       "why": "After a page with every core worker closes, a sibling's queued jobs run one at a time behind a single replacement until its next submit.",
-      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "source": "pkg/eventloop/threadpool.odin",
       "find": "\tfor pool_core_short(pool) {",
       "replace": "\tif pool_core_short(pool) {",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.shared_pool_close_replaces_every_orphan_a_sibling_waits_for",
+      "gate": "odin:pkg/eventloop:eventloop.shared_pool_close_replaces_every_orphan_a_sibling_waits_for",
       "expect_detail": "of the sibling's 4 queued jobs started"
     },
     {
       "name": "shared_pool_last_worker_frees_the_pool dies when the last worker does not free the released pool",
       "why": "After page_runner_destroy the last worker is the only one left to free the pool; without it every runner leaks its pool, silently, since no other test owns that memory.",
-      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "source": "pkg/eventloop/threadpool.odin",
       "find": "\t// Nothing of the pool is touched after the unlock unless this worker frees it.\n\tif last {",
       "replace": "\tif false {",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.shared_pool_last_worker_frees_the_pool",
+      "gate": "odin:pkg/eventloop:eventloop.shared_pool_last_worker_frees_the_pool",
       "expect_detail": "bytes of the pool were never freed"
     },
     {
@@ -2384,19 +2384,19 @@
     {
       "name": "dispose_reentering_the_loop_during_destroy_runs_each_dispose_once dies when a destroyed loop accepts handles",
       "why": "A dispose that arms a timer during destroy would push into the heap close_begin is walking (one dispose twice, another never) or into a queue nothing will release.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif !loop.destroyed {\n\t\treturn false\n\t}\n\n\trun_dispose(dispose, user_data)",
       "replace": "\tif true {\n\t\treturn false\n\t}\n\n\trun_dispose(dispose, user_data)",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.dispose_reentering_the_loop_during_destroy_runs_each_dispose_once",
+      "gate": "odin:pkg/eventloop:eventloop.dispose_reentering_the_loop_during_destroy_runs_each_dispose_once",
       "expect_detail": "handles armed during destroy: 0 disposes"
     },
     {
       "name": "dispose_reentering_the_loop_during_destroy_runs_each_dispose_once dies when clear_timeout works on a destroyed loop",
       "why": "close_begin has already disposed the immediates; clearing one from a later dispose would run its dispose a second time.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif id == 0 || loop.destroyed {",
       "replace": "\tif id == 0 {",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.dispose_reentering_the_loop_during_destroy_runs_each_dispose_once",
+      "gate": "odin:pkg/eventloop:eventloop.dispose_reentering_the_loop_during_destroy_runs_each_dispose_once",
       "expect_detail": "immediate: dispose ran 2 times"
     },
     {
@@ -2706,64 +2706,64 @@
     {
       "name": "clear_owned_heap_timer_respects_owner dies when the heap-timer owner check is dropped",
       "why": "A foreign id reaches clear_timeout for a pending heap timer and runs its dispose (#92).",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\treturn loop.timers[idx].dispose == owner && clear_timeout(loop, id)\n",
       "replace": "\t\treturn clear_timeout(loop, id)\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.clear_owned_heap_timer_respects_owner",
+      "gate": "odin:pkg/eventloop:eventloop.clear_owned_heap_timer_respects_owner",
       "expect_detail": "foreign owner must not cancel a heap timer"
     },
     {
       "name": "clear_owned_immediate_respects_owner dies when the immediate owner check is dropped",
       "why": "A foreign id cancels a queued internal immediate (pkg/http's transfer start) and runs its dispose (#92).",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\t\treturn loop.immediates[i].dispose == owner && clear_timeout(loop, id)\n",
       "replace": "\t\t\treturn clear_timeout(loop, id)\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.clear_owned_immediate_respects_owner",
+      "gate": "odin:pkg/eventloop:eventloop.clear_owned_immediate_respects_owner",
       "expect_detail": "foreign owner must not cancel an immediate"
     },
     {
       "name": "clear_owned_ready_timer_respects_owner dies when the ready-timer owner check is dropped",
       "why": "A 0 ms timer sits in the ready queue, not the heap; a foreign id reaching clear_timeout there cancels it and runs its dispose (#92).",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\treturn queue.get_ptr(&loop.ready_timers, i).dispose == owner && clear_timeout(loop, id)\n",
       "replace": "\t\treturn clear_timeout(loop, id)\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.clear_owned_ready_timer_respects_owner",
+      "gate": "odin:pkg/eventloop:eventloop.clear_owned_ready_timer_respects_owner",
       "expect_detail": "foreign owner must not cancel a 0ms ready timer"
     },
     {
       "name": "clear_owned_running_timer_respects_owner dies when the running-handle owner check is dropped",
       "why": "A foreign id cancels the handle whose callback is running, so an internal interval is not re-armed (#92).",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\treturn loop.running_dispose == owner && clear_timeout(loop, id)\n",
       "replace": "\t\treturn clear_timeout(loop, id)\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.clear_owned_running_timer_respects_owner",
+      "gate": "odin:pkg/eventloop:eventloop.clear_owned_running_timer_respects_owner",
       "expect_detail": "expected p.fires to be 3"
     },
     {
       "name": "clear_owned_running_timer_respects_owner dies when a running timer's dispose is not recorded",
       "why": "Without running_dispose the owner can never cancel its own running handle: clearInterval(self) from JS would stop working.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tloop.running_id, loop.running_dispose, loop.running_nesting = timer.id, timer.dispose, timer.nesting\n",
       "replace": "\tloop.running_id, loop.running_dispose, loop.running_nesting = timer.id, nil, timer.nesting\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.clear_owned_running_timer_respects_owner",
+      "gate": "odin:pkg/eventloop:eventloop.clear_owned_running_timer_respects_owner",
       "expect_detail": "expected q.fires to be 1"
     },
     {
       "name": "cleared_timer_stays_cleared_when_its_dispose_arms_timers dies when a queued timer is marked after its dispose",
       "why": "A dispose that arms timers can grow the ready queue into a new buffer; the cancel then writes through a stale pointer and the cleared timer fires on the binding its dispose released.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\tready_cancel_at(loop, timer)\n\t\trun_dispose(dispose, user_data)\n",
       "replace": "\t\trun_dispose(dispose, user_data)\n\t\tready_cancel_at(loop, timer)\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.cleared_timer_stays_cleared_when_its_dispose_arms_timers",
+      "gate": "odin:pkg/eventloop:eventloop.cleared_timer_stays_cleared_when_its_dispose_arms_timers",
       "expect_detail": "delay 0: fires=1"
     },
     {
       "name": "cleared_timer_stays_cleared_when_its_dispose_arms_timers dies when a heap timer is removed after its dispose",
       "why": "A dispose that arms an earlier timer sifts it into the cleared timer's slot; removing that slot afterwards drops the new timer and leaves the cleared one to fire.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\ttimer := loop.timers[idx]\n\t\ttimer_heap_remove_at(loop, idx)\n\n\t\tif !timer.unreffed {\n\t\t\tloop.reffed_timer_count -= 1\n\t\t}\n\n\t\trun_dispose(timer.dispose, timer.user_data)\n",
       "replace": "\t\ttimer := loop.timers[idx]\n\t\trun_dispose(timer.dispose, timer.user_data)\n\t\ttimer_heap_remove_at(loop, idx)\n\n\t\tif !timer.unreffed {\n\t\t\tloop.reffed_timer_count -= 1\n\t\t}\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.cleared_timer_stays_cleared_when_its_dispose_arms_timers",
+      "gate": "odin:pkg/eventloop:eventloop.cleared_timer_stays_cleared_when_its_dispose_arms_timers",
       "expect_detail": [
         "the cleared timer is still live",
         "delay 10: fires=1"
@@ -2772,19 +2772,19 @@
     {
       "name": "ready_index_holds_only_live_queued_timers dies when a cleared queued timer stays indexed",
       "why": "The index then keeps every tombstone a debounce leaves, growing with it until the turn drains them.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tdelete_key(&loop.ready_index, timer.id)\n\n\tif !timer.unreffed {",
       "replace": "\tif !timer.unreffed {",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.ready_index_holds_only_live_queued_timers",
+      "gate": "odin:pkg/eventloop:eventloop.ready_index_holds_only_live_queued_timers",
       "expect_detail": "expected value to be 1, got 1000"
     },
     {
       "name": "zero_delay_timer_runs_before_a_timer_that_fell_due_during_its_creator dies when a 0 ms timer waits in the heap",
       "why": "Chrome queues a 0 ms timer as a task when it is created; in the heap it is queued with B after A returns, by deadline, and prints A,B,C where Chrome prints A,C,B.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif delay == 0 {\n\t\tready_push(loop, timer)\n\t} else {\n\t\ttimer_heap_push(loop, timer)\n\t}\n",
       "replace": "\ttimer_heap_push(loop, timer)\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.zero_delay_timer_runs_before_a_timer_that_fell_due_during_its_creator",
+      "gate": "odin:pkg/eventloop:eventloop.zero_delay_timer_runs_before_a_timer_that_fell_due_during_its_creator",
       "expect_detail": "expected value to be 3, got 2"
     },
     {
@@ -2826,16 +2826,16 @@
     {
       "name": "due_timer_is_queued_between_tasks dies when due timers are looked for once per turn",
       "why": "T fell due while X ran; queued only at the next turn it lands behind W, which Y queued after, where Chrome prints X,Y,Z,T,W.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\trun_timer_task(loop, ready_pop(loop))\n\t\tqueue_due_timers(loop)\n",
       "replace": "\t\trun_timer_task(loop, ready_pop(loop))\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.due_timer_is_queued_between_tasks",
+      "gate": "odin:pkg/eventloop:eventloop.due_timer_is_queued_between_tasks",
       "expect_detail": "expected value to be 4, got 5"
     },
     {
       "name": "timers-ready-order dies when due timers are looked for once per turn",
       "why": "The real-clock half of due_timer_is_queued_between_tasks: the per-task look reads the clock itself, which the virtual-clock test cannot see.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\trun_timer_task(loop, ready_pop(loop))\n\t\tqueue_due_timers(loop)\n",
       "replace": "\t\trun_timer_task(loop, ready_pop(loop))\n",
       "gate": "web:timers-ready-order",
@@ -2844,16 +2844,16 @@
     {
       "name": "interval_rearms_on_its_schedule_grid dies when an interval re-arms from the clock before its callback",
       "why": "node's rule (#99): a 200 ms interval whose first fire ran 700 ms fires at 1100 instead of back on the grid at 1000.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\tdelay = next.repeat_ms - behind % next.repeat_ms\n",
       "replace": "\t\tdelay = next.repeat_ms\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.interval_rearms_on_its_schedule_grid",
+      "gate": "odin:pkg/eventloop:eventloop.interval_rearms_on_its_schedule_grid",
       "expect_detail": "expected value to be 1000, got 1100"
     },
     {
       "name": "timers-interval-overrun dies when an interval re-arms from the clock before its callback",
       "why": "The real-clock half of interval_rearms_on_its_schedule_grid: I3 lands after the 1050 sentinel.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\tdelay = next.repeat_ms - behind % next.repeat_ms\n",
       "replace": "\t\tdelay = next.repeat_ms\n",
       "gate": "web:timers-interval-overrun",
@@ -2862,25 +2862,25 @@
     {
       "name": "interval_rearms_before_its_callback dies when an interval re-arms after its callback",
       "why": "A 0 ms interval's next fire queued after its callback lands behind the 0 ms timer that callback created: I1,Z,I2 where Chrome prints I1,I2,Z.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif timer.repeating {\n\t\trearm_interval(loop, timer)\n\t}\n\n\tloop.running_id, loop.running_dispose, loop.running_nesting = timer.id, timer.dispose, timer.nesting\n\ttimer.callback(loop, timer.user_data)\n",
       "replace": "\tloop.running_id, loop.running_dispose, loop.running_nesting = timer.id, timer.dispose, timer.nesting\n\ttimer.callback(loop, timer.user_data)\n\n\tif timer.repeating && !is_cancel_requested(loop, timer.id) {\n\t\trearm_interval(loop, timer)\n\t}\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.interval_rearms_before_its_callback",
+      "gate": "odin:pkg/eventloop:eventloop.interval_rearms_before_its_callback",
       "expect_detail": "expected value to be 1, got 3"
     },
     {
       "name": "nested_timeouts_clamp_to_4ms_past_level_5 dies without the nesting clamp",
       "why": "A chain of 0 ms timers then runs at once to any depth, where the HTML timer steps (and Chrome) wait 4 ms past level 5.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif parent > TIMER_NESTING_LEVEL_MAX {\n",
       "replace": "\tif false {\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.nested_timeouts_clamp_to_4ms_past_level_5",
+      "gate": "odin:pkg/eventloop:eventloop.nested_timeouts_clamp_to_4ms_past_level_5",
       "expect_detail": "expected value to be 4, got 0"
     },
     {
       "name": "timers-nesting-clamp dies without the nesting clamp",
       "why": "The JS-visible half: from level 6 on the 0 ms timer would still fire ahead of the 4 ms one, where Chrome prints four,zero.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif parent > TIMER_NESTING_LEVEL_MAX {\n",
       "replace": "\tif false {\n",
       "gate": "web:timers-nesting-clamp",
@@ -2889,43 +2889,43 @@
     {
       "name": "nested_timeouts_clamp_to_4ms_past_level_5 dies when the clamp waits one level more",
       "why": "Level 5 is the last unclamped one: Chrome clamps the timers a level-6 task creates (the 7th of a chain), not those of level 7.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif parent > TIMER_NESTING_LEVEL_MAX {\n",
       "replace": "\tif parent > TIMER_NESTING_LEVEL_MAX + 1 {\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.nested_timeouts_clamp_to_4ms_past_level_5",
+      "gate": "odin:pkg/eventloop:eventloop.nested_timeouts_clamp_to_4ms_past_level_5",
       "expect_detail": "expected value to be 4, got 0"
     },
     {
       "name": "nested_timeouts_clamp_to_4ms_past_level_5 dies when a timer task does not name its nesting level",
       "why": "With running_nesting left 0 every timer is created at level 1 and none is ever clamped.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tloop.running_id, loop.running_dispose, loop.running_nesting = timer.id, timer.dispose, timer.nesting\n",
       "replace": "\tloop.running_id, loop.running_dispose, loop.running_nesting = timer.id, timer.dispose, 0\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.nested_timeouts_clamp_to_4ms_past_level_5",
+      "gate": "odin:pkg/eventloop:eventloop.nested_timeouts_clamp_to_4ms_past_level_5",
       "expect_detail": "expected value to be 4, got 0"
     },
     {
       "name": "nested_intervals_clamp_to_4ms_past_level_5 dies when an interval does not clamp its own period",
       "why": "Each fire of an interval is a level deeper; without the re-arm clamp a 0 ms interval fires at once forever.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif timer.nesting > TIMER_NESTING_LEVEL_MAX {\n",
       "replace": "\tif false {\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.nested_intervals_clamp_to_4ms_past_level_5",
+      "gate": "odin:pkg/eventloop:eventloop.nested_intervals_clamp_to_4ms_past_level_5",
       "expect_detail": "expected value to be 4, got 0"
     },
     {
       "name": "nested_intervals_clamp_to_4ms_past_level_5 dies when an interval fire does not nest a level deeper",
       "why": "An interval created outside a timer would then stay at level 1 and never reach the clamp.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tnext.nesting = timer.nesting == max(u8) ? timer.nesting : timer.nesting + 1\n",
       "replace": "\tnext.nesting = timer.nesting\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.nested_intervals_clamp_to_4ms_past_level_5",
+      "gate": "odin:pkg/eventloop:eventloop.nested_intervals_clamp_to_4ms_past_level_5",
       "expect_detail": "expected value to be 4, got 0"
     },
     {
       "name": "timers-interval-nesting-clamp dies when an interval does not clamp its own period",
       "why": "The JS-visible half: fires 7 to 12 of a 0 ms interval run back to back instead of 4 ms apart.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif timer.nesting > TIMER_NESTING_LEVEL_MAX {\n",
       "replace": "\tif false {\n",
       "gate": "web:timers-interval-nesting-clamp",
@@ -3033,64 +3033,64 @@
     {
       "name": "suspended_timers_phase_resumes_the_same_turn dies when a yield breaks out of the timers phase",
       "why": "A slice that falls through to the later phases runs this turn's setImmediate (and any completion) ahead of the timers still due in it: t1,micro,imm,t2 where node prints t1,micro,t2,imm.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\t\tloop.resume_timers = true\n",
       "replace": "\t\t\tif true {\n\t\t\t\tbreak\n\t\t\t}\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.suspended_timers_phase_resumes_the_same_turn",
+      "gate": "odin:pkg/eventloop:eventloop.suspended_timers_phase_resumes_the_same_turn",
       "expect_detail": "expected len(actual) to be 1, got 3"
     },
     {
       "name": "suspended_timers_phase_resumes_the_same_turn dies when the resumed phase recomputes its sequence limit",
       "why": "A fresh limit admits the 0 ms timer an earlier slice's callback created into the same turn, ahead of the turn's immediates (case 05's rule).",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "resuming ? loop.resume_seq_limit : loop.next_sequence",
       "replace": "loop.next_sequence",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.suspended_timers_phase_resumes_the_same_turn",
+      "gate": "odin:pkg/eventloop:eventloop.suspended_timers_phase_resumes_the_same_turn",
       "expect_detail": "expected len(actual) to be 5, got 6"
     },
     {
       "name": "suspended_timers_phase_resumes_the_same_turn dies when a resumed tick drains cross-thread completions first",
       "why": "A completion drained on resume runs between two timers of one turn, which node never does: it drains in poll, after the whole timers phase.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif !resuming {\n",
       "replace": "\tif true {\n",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.suspended_timers_phase_resumes_the_same_turn",
+      "gate": "odin:pkg/eventloop:eventloop.suspended_timers_phase_resumes_the_same_turn",
       "expect_detail": "expected value to be 2, got 6"
     },
     {
       "name": "suspended_turn_with_only_unreffed_timers_left_is_not_idle dies when pending_count ignores a suspended turn",
       "why": "A turn whose remaining due timers are all unreffed reads idle mid-turn, and the page runner closes the page with them unrun.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\tint(loop.resume_timers) +\n",
       "replace": "",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.suspended_turn_with_only_unreffed_timers_left_is_not_idle",
+      "gate": "odin:pkg/eventloop:eventloop.suspended_turn_with_only_unreffed_timers_left_is_not_idle",
       "expect_detail": "expected pending_count(&loop) to be 1, got 0"
     },
     {
       "name": "suspended_turn_is_resumed_after_its_due_timers_are_cleared dies when run_next ignores a suspended turn",
       "why": "pending_count counts the resume, so a run_next that does not consume it leaves the loop pending forever with no tick making progress.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif loop.resume_timers ||\n\t   has_due_timer(loop) ||",
       "replace": "\tif has_due_timer(loop) ||",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.suspended_turn_is_resumed_after_its_due_timers_are_cleared",
+      "gate": "odin:pkg/eventloop:eventloop.suspended_turn_is_resumed_after_its_due_timers_are_cleared",
       "expect_detail": "expected !loop.resume_timers to be true"
     },
     {
       "name": "suspended_turn_is_resumed_after_its_due_timers_are_cleared dies when wait_hint_ms ignores a suspended turn",
       "why": "A multi-loop driver would sleep on a page whose suspended turn is runnable now: until the next timer, or forever with none left.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tif loop.resume_timers {\n\t\treturn 0\n\t}\n",
       "replace": "",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.suspended_turn_is_resumed_after_its_due_timers_are_cleared",
+      "gate": "odin:pkg/eventloop:eventloop.suspended_turn_is_resumed_after_its_due_timers_are_cleared",
       "expect_detail": "expected wait_hint_ms(&loop) to be 0, got -1"
     },
     {
       "name": "suspended_turn_is_resumed_after_its_due_timers_are_cleared dies when a resume is not progress",
       "why": "A resume tick whose timers were all cleared reports no work and blocks in poll(-1) as if the loop had nothing to do.",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\tdid_work = resuming\n",
       "replace": "",
-      "gate": "odin:pkg/runtime/eventloop:eventloop.suspended_turn_is_resumed_after_its_due_timers_are_cleared",
+      "gate": "odin:pkg/eventloop:eventloop.suspended_turn_is_resumed_after_its_due_timers_are_cleared",
       "expect_detail": "timed out",
       "timeout_ms": 30000
     },
@@ -3106,7 +3106,7 @@
     {
       "name": "runner_slicing_keeps_event_loop_order dies when a suspended turn requeues the timer it stopped before",
       "why": "A slice must resume the same turn with its tasks in place; requeued behind what arrived during the turn, Y runs after Z and the interval's second fire after `early` (X,Z,Y,W,T and A,interval1,early,interval2,late).",
-      "source": "pkg/runtime/eventloop/loop.odin",
+      "source": "pkg/eventloop/loop.odin",
       "find": "\t\t\tloop.resume_seq_limit = timer_phase_sequence_limit\n\t\t\treturn did_work\n",
       "replace": "\t\t\tloop.resume_seq_limit = timer_phase_sequence_limit\n\t\t\tready_push(loop, ready_pop(loop))\n\t\t\treturn did_work\n",
       "gate": "odin:pkg/runtime:lava_runtime.runner_slicing_keeps_event_loop_order",

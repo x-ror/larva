@@ -11,12 +11,12 @@ import "core:sync"
 import "core:sys/linux"
 import "core:sys/posix"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import http "lava:pkg/http"
 import cookie "lava:pkg/http/cookie"
+import pico "lava:pkg/picohttpparser"
 import lava "lava:pkg/runtime"
-import eventloop "lava:pkg/runtime/eventloop"
-import pico "lava:pkg/runtime/picohttpparser"
 
 // `lava serve`: the HTTP crawling adapter's server (#15, roadmap stage 5). An HTTP/1.1
 // server on one event loop — the server thread — in front of a page dispatcher's worker

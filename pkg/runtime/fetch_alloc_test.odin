@@ -5,7 +5,7 @@ import "base:runtime"
 import "core:mem"
 import "core:sync"
 import "core:testing"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // A page's fetch() request (pkg/runtime/fetch.odin's Fetch_Request) is made inside a
 // `proc "c"` native, whose ambient allocator is runtime.default_context()'s heap, and is
