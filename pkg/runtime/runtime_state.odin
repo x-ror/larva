@@ -81,11 +81,18 @@ Runtime_State :: struct {
 	// Touched only on the page's thread.
 	net_inflight:      int,
 	net_last_activity: time.Tick,
+	// The page's time origin (performance.odin): `performance.now()` counts from the
+	// first, `performance.timeOrigin` is the second, the Unix epoch in ms of the same
+	// instant.
+	perf_origin:         time.Tick,
+	perf_time_origin_ms: f64,
 }
 
 new_runtime_state :: proc(loop: ^eventloop.Loop, network: Page_Network = {}) -> ^Runtime_State {
 	state := new(Runtime_State)
 	state.loop = loop
+	state.perf_origin = time.tick_now()
+	state.perf_time_origin_ms = f64(time.to_unix_nanoseconds(time.now())) / 1e6
 	// Capture the owning allocator (see the field comment).
 	state.allocator = context.allocator
 	state.active_fetches = make([dynamic]^Fetch_Request, state.allocator)

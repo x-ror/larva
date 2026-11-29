@@ -6286,6 +6286,24 @@
       "replace": "\tif page.loop != nil {\n\t\tpage.loop.destroyed = true\n\t}\n\n\tif report != nil {\n\t\treport(page.result, report_data)\n\t}\n",
       "gate": "odin:pkg/runtime:lava_runtime.page_close_reports_before_the_loop_goes",
       "expect_detail": "the report hook ran after the loop was destroyed"
+    },
+    {
+      "name": "performance_time_origin_is_the_pages dies when pages share one monotonic origin",
+      "why": "A page's performance.now() would count the pages before it and tell how long the process has run.",
+      "source": "pkg/runtime/runtime_state.odin",
+      "find": "\tstate.perf_origin = time.tick_now()\n",
+      "replace": "\t@(static) shared: time.Tick\n\n\tif shared == {} {\n\t\tshared = time.tick_now()\n\t}\n\n\tstate.perf_origin = shared\n",
+      "gate": "odin:pkg/runtime:lava_runtime.performance_time_origin_is_the_pages",
+      "expect_detail": "ms from Date.now()"
+    },
+    {
+      "name": "performance_time_origin_is_the_pages dies when pages share one timeOrigin",
+      "why": "A page's performance.timeOrigin would be from before the page existed, the same for every page of the process.",
+      "source": "pkg/runtime/runtime_state.odin",
+      "find": "\tstate.perf_time_origin_ms = f64(time.to_unix_nanoseconds(time.now())) / 1e6\n",
+      "replace": "\t@(static) shared: f64\n\n\tif shared == 0 {\n\t\tshared = f64(time.to_unix_nanoseconds(time.now())) / 1e6\n\t}\n\n\tstate.perf_time_origin_ms = shared\n",
+      "gate": "odin:pkg/runtime:lava_runtime.performance_time_origin_is_the_pages",
+      "expect_detail": "the second page's timeOrigin is"
     }
   ]
 }

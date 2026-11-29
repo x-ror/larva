@@ -5,7 +5,7 @@
  * module-eval.
  *
  * The clock is native (performance.odin make_performance_bindings, this factory's fourth
- * argument): one process-wide origin, so now() stays comparable across workers. All
+ * argument): one origin per page, taken when the page is created. All
  * the rest is here, shaped by internal/native_shape as Blink's.
  *
  * The buffer holds marks and measures only. Chrome's also holds the page's navigation,
