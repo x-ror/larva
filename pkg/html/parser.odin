@@ -352,7 +352,7 @@ take_inserted :: proc(p: ^Parser) -> []Node {
 //   plain foreign element in Chrome, whose integration-point checks compare localName
 //   case-sensitively, so `<a>` in it is `svg a`/`math a`. lexbor keys the context by its
 //   lowercased tag, so here it still acts as foreignObject/desc/mi and `<a>` parses as
-//   HTML. The canonical spelling (frag-svg-foreignObject, and every html5lib context)
+//   HTML. The canonical spelling (frag-foreign-canonical, and every html5lib context)
 //   matches; the context element keeps the spelling it was given either way.
 //
 // The context is always created in a no-quirks document: a quirks-mode page's fragment

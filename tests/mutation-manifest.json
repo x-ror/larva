@@ -6257,6 +6257,26 @@
       "expect_detail": "\" path\": accepted as a fragment context"
     },
     {
+      "name": "a_malformed_fragment_context_is_refused dies when an empty context reaches lexbor",
+      "why": "lxb_dom_document_create_element dereferences past an empty name and the process dies with SIGSEGV; `lava html --fragment \"\"` or any caller passing an empty context would crash instead of getting an error.",
+      "class": "security",
+      "source": "pkg/html/parser.odin",
+      "find": "\tif context_name == \"\" {\n\t\treturn .HTML, \"\", false\n\t}",
+      "replace": "\tif false {\n\t\treturn .HTML, \"\", false\n\t}",
+      "gate": "odin:pkg/html:larva_html.a_malformed_fragment_context_is_refused",
+      "expect_detail": "Segmentation_Fault"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when a math fragment context is made in the HTML namespace",
+      "why": "`math ms` must make the context element in the MathML namespace, where ms is a text integration point; made as an HTML element, MathML markup in the fragment parses as HTML.",
+      "class": "parity",
+      "source": "pkg/html/parser.odin",
+      "find": "\tcase \"math\":\n\t\treturn .Math, rest, true",
+      "replace": "\tcase \"math\":\n\t\treturn .HTML, rest, true",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-foreign-fragment-019.frag-math-ms.tree: differs from Chrome"
+    },
+    {
       "name": "a_foreign_fragment_context_is_a_foreign_element dies when the context loses its SVG case",
       "why": "lexbor keys an element by its lowercased tag, so without the qualified-name step the `svg foreignObject` context reports localName `foreignobject`, which createElementNS(svg, 'foreignObject') never does.",
       "class": "parity",
