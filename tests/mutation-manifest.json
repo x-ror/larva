@@ -1424,7 +1424,7 @@
       "find": "    InvalidCharacterError: 5,\n",
       "replace": "    InvalidCharacterError: '5',\n",
       "gate": "web:base64-errors",
-      "expect_detail": "FAIL base64-errors"
+      "expect_detail": "got:  \"atob !: DOMException InvalidCharacterError code string 5"
     },
     {
       "name": "run-gates dies when a failing gate no longer sets a non-zero exit code",
@@ -1769,12 +1769,12 @@
     },
     {
       "name": "blob-pristine-reads dies when a view part reads byteOffset through the live accessor",
-      "why": "A forged %TypedArray%.prototype.byteOffset then picks which bytes of the backing store a Blob copies, i.e. a neighbouring Buffer in a shared pool.",
+      "why": "A forged %TypedArray%.prototype.byteOffset then picks which bytes of the backing store a Blob copies: a page's own view over a larger buffer hands the Blob bytes outside its window (\"SESE\" from the buffer's start instead of each view's \"ab\"). Chrome reads the view's slots.",
       "source": "pkg/runtime/js/internal/blob.js",
       "find": "    var off = typed ? TypedArrayPrototypeGetByteOffset(part) : DataViewPrototypeGetByteOffset(part);",
       "replace": "    var off = part.byteOffset;",
       "gate": "web:blob-pristine-reads",
-      "expect_detail": "FAIL blob-pristine-reads"
+      "expect_detail": "got:  \"view windows: \\\"SESE\\\" size 4\""
     },
     {
       "name": "robust-oversized-allocation dies when a Blob part with a numeric length is taken for bytes",
@@ -2928,7 +2928,7 @@
       "find": "\t\tx := math.mod(math.trunc(n), 4294967296)\n",
       "replace": "\t\tx := math.trunc(n)\n",
       "gate": "web:timers-clear-id-forms",
-      "expect_detail": "FAIL timers-clear-id-forms"
+      "expect_detail": "got:  \"N+2^33: fired\""
     },
     {
       "name": "timers-clear-id-forms dies when a BigInt id does not throw",
@@ -2937,7 +2937,7 @@
       "find": "\tif value_is_bigint(ctx, p) {\n",
       "replace": "\tif false {\n",
       "gate": "web:timers-clear-id-forms",
-      "expect_detail": "FAIL timers-clear-id-forms"
+      "expect_detail": "got:  \"BigInt: cancelled\""
     },
     {
       "name": "timers-clear-id-forms dies when an error the argument throws is swallowed",
@@ -2946,7 +2946,7 @@
       "find": "web_rethrow :: proc(thrown: jsc.JSValueRef, exception: ^jsc.JSValueRef) -> bool {\n\tif exception != nil {\n",
       "replace": "web_rethrow :: proc(thrown: jsc.JSValueRef, exception: ^jsc.JSValueRef) -> bool {\n\tif false {\n",
       "gate": "web:timers-clear-id-forms",
-      "expect_detail": "FAIL timers-clear-id-forms"
+      "expect_detail": "got:  \"throwing valueOf: fired\""
     },
     {
       "name": "timers-clear-id-forms dies when a Symbol id converts quietly",
@@ -2955,7 +2955,7 @@
       "find": "\tif jsc.JSValueGetType(ctx, p) == .Symbol {\n",
       "replace": "\tif false {\n",
       "gate": "web:timers-clear-id-forms",
-      "expect_detail": "FAIL timers-clear-id-forms"
+      "expect_detail": "got:  \"Symbol: fired\""
     },
     {
       "name": "timers-clear-id-forms dies when an object id skips ToPrimitive",
@@ -2964,7 +2964,7 @@
       "find": "\tif jsc.JSValueIsObject(ctx, v) {\n\t\tok: bool\n",
       "replace": "\tif false {\n\t\tok: bool\n",
       "gate": "web:timers-clear-id-forms",
-      "expect_detail": "FAIL timers-clear-id-forms"
+      "expect_detail": "got:  \"BigInt obj: cancelled\""
     },
     {
       "name": "timers-clear-id-forms dies when the TypeError loses the binding prefix",
@@ -2973,7 +2973,7 @@
       "find": "\t\tmessage := strings.concatenate({\"Failed to execute '\", op, \"' on 'Window': \", detail})\n",
       "replace": "\t\tmessage := strings.concatenate({detail})\n",
       "gate": "web:timers-clear-id-forms",
-      "expect_detail": "FAIL timers-clear-id-forms"
+      "expect_detail": "got:  \"BigInt: fired (TypeError: Cannot convert a BigInt value to a number)\""
     },
     {
       "name": "timers-clear-id-forms dies when clearInterval names itself clearTimeout",
@@ -2982,7 +2982,7 @@
       "find": "\treturn clear_timer_web(ctx, argument_count, arguments, exception, \"clearInterval\")\n",
       "replace": "\treturn clear_timer_web(ctx, argument_count, arguments, exception, \"clearTimeout\")\n",
       "gate": "web:timers-clear-id-forms",
-      "expect_detail": "FAIL timers-clear-id-forms"
+      "expect_detail": "got:  \"clearInterval(Symbol): TypeError: Failed to execute 'clearTimeout'"
     },
     {
       "name": "timers-clear-id-forms dies when Symbol.toPrimitive is not captured",
@@ -2991,7 +2991,7 @@
       "find": "\tjsc.JSValueProtect(ctx, key)\n\tstate.symbol_to_primitive = key\n",
       "replace": "",
       "gate": "web:timers-clear-id-forms",
-      "expect_detail": "FAIL timers-clear-id-forms"
+      "expect_detail": "got:  \"bad toPrimitive: fired\""
     },
     {
       "name": "js_clear_globals_on_web_cannot_name_an_id_past_2_31 dies when the .Web id is not read as signed",
