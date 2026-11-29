@@ -256,5 +256,11 @@ serve_reports_failed_actions :: proc(t: ^testing.T) {
 			describe(r),
 			header,
 		)
+
+		// The longest list runs whole: one result per action, not just a last one.
+		if c.actions == at_max {
+			ran := strings.count(header, `"ok":true`)
+			testing.expectf(t, ran == MAX_ACTIONS, "%d of %d actions reported ok: %q", ran, MAX_ACTIONS, header)
+		}
 	}
 }

@@ -98,8 +98,10 @@ serve_sessions_share_cookies_across_requests :: proc(t: ^testing.T) {
 		)
 	}
 
-	// An id of exactly MAX_SESSION_ID_BYTES is a session like any other.
-	longest := render(port, origin.port, "/whoami", long_session[:len(long_session) - 1])
+	// An id of exactly MAX_SESSION_ID_BYTES is a session like any other: its login's
+	// cookies come back on its next request.
+	longest_id := long_session[:len(long_session) - 1]
+	longest := render(port, origin.port, "/login", longest_id)
 	defer reply_destroy(&longest)
 	testing.expectf(
 		t,
@@ -107,6 +109,15 @@ serve_sessions_share_cookies_across_requests :: proc(t: ^testing.T) {
 		"a session id of exactly %d bytes: want 200: %s",
 		MAX_SESSION_ID_BYTES,
 		describe(longest),
+	)
+	longest_again := render(port, origin.port, "/whoami", longest_id)
+	defer reply_destroy(&longest_again)
+	testing.expectf(
+		t,
+		element_text(longest_again.body, "hdr") == "sid=s1; vis=v1; pg=p1",
+		"a session id of exactly %d bytes lost its session: %s",
+		MAX_SESSION_ID_BYTES,
+		describe(longest_again),
 	)
 }
 
