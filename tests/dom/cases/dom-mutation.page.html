@@ -67,7 +67,7 @@ try {
 try {
   list.appendChild('text');
 } catch (e) {
-  log('not a node ' + e.constructor.name);
+  log('not a node ' + e.constructor.name + ': ' + e.message);
 }
 
 b.remove();

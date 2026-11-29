@@ -38,7 +38,10 @@ EXT_ALPS :: 17613
 
 @(private = "file")
 Hello :: struct {
+	record_version: u16,
 	legacy_version: u16,
+	session_id_len: int,
+	compression:    []u8,
 	ciphers:        [dynamic]u16,
 	exts:           [dynamic]u16,
 	bodies:         map[u16][]u8,
@@ -82,8 +85,10 @@ parse_hello :: proc(rec: []u8) -> (h: Hello, ok: bool) {
 	}
 
 	p := 4
+	h.record_version = be16(rec, 1)
 	h.legacy_version = be16(b, p)
 	p += 2 + 32
+	h.session_id_len = int(b[p])
 	p += 1 + int(b[p])
 	cipher_end := p + 2 + int(be16(b, p))
 	p += 2
@@ -92,6 +97,7 @@ parse_hello :: proc(rec: []u8) -> (h: Hello, ok: bool) {
 		append(&h.ciphers, be16(b, p))
 	}
 
+	h.compression = b[p + 1:p + 1 + int(b[p])]
 	p += 1 + int(b[p])
 	ext_end := p + 2 + int(be16(b, p))
 	p += 2
@@ -260,6 +266,14 @@ clienthello_matches_chrome_158 :: proc(t: ^testing.T) {
 	if !testing.expect(t, larva_ok, "Larva's ClientHello does not parse") {
 		return
 	}
+
+	// The fixed fields ahead of the lists: the record layer's version, legacy_version,
+	// a session ID (TLS 1.3's middlebox compatibility mode sends a random one, so only its
+	// length is Chrome's) and the compression methods. JA4 reads none of them.
+	testing.expect_value(t, larva.record_version, chrome.record_version)
+	testing.expect_value(t, larva.legacy_version, chrome.legacy_version)
+	testing.expect_value(t, larva.session_id_len, chrome.session_id_len)
+	testing.expectf(t, slice.equal(larva.compression, chrome.compression), "compression methods %v, Chrome's %v", larva.compression, chrome.compression)
 
 	// Ciphers, groups, signature algorithms and versions in Chrome's exact order.
 	testing.expect_value(t, hex_list(no_grease(larva.ciphers[:]), false), hex_list(no_grease(chrome.ciphers[:]), false))

@@ -1,5 +1,8 @@
 // AbortSignal.any: the combined signal follows the first source to abort, takes its
-// reason, starts aborted for a pre-aborted source, and validates its argument.
+// reason, starts aborted for a pre-aborted source, and validates its argument. The
+// message is printed, not only the class: `[{}]` throws a TypeError whether or not the
+// element brand check runs (reading a signal's state off {} throws one too), and only
+// the message says which.
 // Ported from tests/node-compat/cases/24-internals-parity.js (its fileURLToPath and
 // node:timers/promises parts are Node-only).
 const ac1 = new AbortController();
@@ -22,6 +25,6 @@ for (const bad of [null, 42, [{}]]) {
     AbortSignal.any(bad);
     print('any(' + JSON.stringify(bad) + ') did not throw');
   } catch (e) {
-    print('any(' + JSON.stringify(bad) + ') threw ' + e.constructor.name);
+    print('any(' + JSON.stringify(bad) + ') threw ' + e.constructor.name + ': ' + e.message);
   }
 }

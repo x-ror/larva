@@ -2255,8 +2255,8 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\t\tchain, err = plan_decoding(t.resp.headers[:], t.url)",
       "replace": "\t\terr = .None",
-      "gate": "make:test-http-odin",
-      "expect_detail": "larva_http.fetch_decodes_the_response_body"
+      "gate": "odin:pkg/http:larva_http.fetch_decodes_the_response_body",
+      "expect_detail": "fetch gzip: want \"<p>hello decoded</p>\", got 40 bytes"
     },
     {
       "name": "decoded_output_past_max_body_is_refused dies when sink_room stops refusing a full sink",
@@ -2276,8 +2276,8 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\treturn ip4[0] == 127",
       "replace": "\t\treturn false",
-      "gate": "make:test-http-odin",
-      "expect_detail": "larva_http.accept_encoding_follows_the_secure_context"
+      "gate": "odin:pkg/http:larva_http.accept_encoding_follows_the_secure_context",
+      "expect_detail": "http://127.0.0.1:18080/: want \"gzip, deflate, br, zstd\", got \"gzip, deflate\""
     },
     {
       "name": "request_offers_what_it_decodes dies when build_request stops offering what it decodes",
@@ -2286,8 +2286,8 @@
       "source": "pkg/http/request.odin",
       "find": "\t\t\tvalue = accept_encoding(url)\n",
       "replace": "\t\t\tvalue = \"\"\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "larva_http.request_offers_what_it_decodes"
+      "gate": "odin:pkg/http:larva_http.request_offers_what_it_decodes",
+      "expect_detail": "http: no \"Accept-Encoding: gzip, deflate\" in"
     },
     {
       "name": "decoded_size_is_capped dies when decode_content lets max_body + 1 wrap",
@@ -2436,8 +2436,8 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\t\t\tif !decoded {",
       "replace": "\t\t\tif false {",
-      "gate": "make:test-http-odin",
-      "expect_detail": "larva_http.fetch_times_out_while_the_body_decodes"
+      "gate": "odin:pkg/http:larva_http.fetch_times_out_while_the_body_decodes",
+      "expect_detail": "want Timeout while the body decodes, got None"
     },
     {
       "name": "small_single_coding_bodies_decode_on_the_loop_thread dies when an abandoned decode keeps its body",
@@ -5441,8 +5441,8 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\tif c.secure && !secure {\n\t\treturn false\n\t}\n",
       "replace": "",
-      "gate": "make:test-http-odin",
-      "expect_detail": "sending_honours_secure_httponly_and_samesite"
+      "gate": "odin:pkg/http/cookie:larva_cookie.sending_honours_secure_httponly_and_samesite",
+      "expect_detail": "case 1: want \"plain=1; ho=1; strict=1; lax=1\", got \"plain=1; sec=1;"
     },
     {
       "name": "sending_honours_secure_httponly_and_samesite dies when document.cookie reads HttpOnly cookies",
@@ -5451,8 +5451,8 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\tif c.http_only && access == .Script {\n\t\treturn false\n\t}\n",
       "replace": "",
-      "gate": "make:test-http-odin",
-      "expect_detail": "sending_honours_secure_httponly_and_samesite"
+      "gate": "odin:pkg/http/cookie:larva_cookie.sending_honours_secure_httponly_and_samesite",
+      "expect_detail": "case 2: want \"plain=1; sec=1; strict=1; lax=1; none=1\", got \"plain=1; sec=1; ho=1;"
     },
     {
       "name": "cookie-document-attributes.page dies when document.cookie may set an HttpOnly cookie",
@@ -5501,8 +5501,8 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\tif !folded {\n\t\tstore_cookies(t, headers)\n\t}\n",
       "replace": "",
-      "gate": "make:test-http-odin",
-      "expect_detail": "a_redirect_sends_the_cookies_it_set"
+      "gate": "odin:pkg/http:larva_http.a_redirect_sends_the_cookies_it_set",
+      "expect_detail": "/cookies/set: want \"a=1; h=1\", got None \"-\""
     },
     {
       "name": "psl_vectors_match_publicsuffix_org dies when the Public Suffix List lookup finds nothing",
@@ -5511,8 +5511,8 @@
       "source": "pkg/http/cookie/psl.odin",
       "find": "\t\t\treturn entries[at]\n",
       "replace": "\t\t\treturn 0\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "psl_vectors_match_publicsuffix_org"
+      "gate": "odin:pkg/http/cookie:larva_cookie.psl_vectors_match_publicsuffix_org",
+      "expect_detail": "checkPublicSuffix('uk.com', null);: got \"uk.com\", want \"\""
     },
     {
       "name": "psl_vectors_match_publicsuffix_org dies when exception rules are ignored",
@@ -5521,8 +5521,8 @@
       "source": "pkg/http/cookie/psl.odin",
       "find": "\tif flags & RULE_EXCEPTION != 0 {\n",
       "replace": "\tif false {\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "psl_vectors_match_publicsuffix_org"
+      "gate": "odin:pkg/http/cookie:larva_cookie.psl_vectors_match_publicsuffix_org",
+      "expect_detail": "checkPublicSuffix('city.kobe.jp', 'city.kobe.jp');: got \"\", want \"city.kobe.jp\""
     },
     {
       "name": "domain_attribute_refuses_public_suffixes dies when wildcard rules are ignored",
@@ -5531,8 +5531,8 @@
       "source": "pkg/http/cookie/psl.odin",
       "find": "\tif flags & RULE_WILDCARD != 0 {\n",
       "replace": "\tif false {\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "domain_attribute_refuses_public_suffixes"
+      "gate": "odin:pkg/http/cookie:larva_cookie.domain_attribute_refuses_public_suffixes",
+      "expect_detail": "b.test.ck \"a=1; Domain=test.ck\": want Bad_Domain, got Stored"
     },
     {
       "name": "domain_attribute_refuses_public_suffixes dies when Domain= skips the registrable-domain check",
@@ -5541,8 +5541,8 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\tif !ascii_equal_fold(registrable_domain(d), site) || !domain_matches(host, d) {\n",
       "replace": "\tif !domain_matches(host, d) {\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "domain_attribute_refuses_public_suffixes"
+      "gate": "odin:pkg/http/cookie:larva_cookie.domain_attribute_refuses_public_suffixes",
+      "expect_detail": "www.example.co.uk \"a=1; Domain=co.uk\": want Bad_Domain, got Stored"
     },
     {
       "name": "sites_are_registrable_domains dies when a cookie's site is not its registrable domain",
@@ -5551,8 +5551,8 @@
       "source": "pkg/http/cookie/cookie.odin",
       "find": "\tc.site = c.domain[len(c.domain) - len(site_key(c.domain)):]\n",
       "replace": "\tc.site = c.domain[strings.index_byte(c.domain, '.') + 1:]\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "sites_are_registrable_domains"
+      "gate": "odin:pkg/http/cookie:larva_cookie.sites_are_registrable_domains",
+      "expect_detail": "expected len(jar.cookies) to be 181, got 150"
     },
     {
       "name": "domain_to_ascii_punycodes_labels dies when punycode's first bias adaptation does not damp",
@@ -5561,8 +5561,8 @@
       "source": "pkg/http/cookie/punycode.odin",
       "find": "\td := delta / DAMP if first else delta / 2\n",
       "replace": "\td := delta / 2\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "domain_to_ascii_punycodes_labels"
+      "gate": "odin:pkg/http/cookie:larva_cookie.domain_to_ascii_punycodes_labels",
+      "expect_detail": "\"食狮.公司.cn\": got \"xn--85x93p.xn--55qjcb.cn\" (true), want \"xn--85x722f.xn--55qx5d.cn\""
     },
     {
       "name": "gen-psl drift test dies when the drift check always passes",
@@ -7391,6 +7391,329 @@
       "replace": "\tif path == \"\" {",
       "gate": "odin:pkg/http/cookie:larva_cookie.default_path_of_an_empty_or_relative_path_is_the_root",
       "expect_detail": "Invalid slice indices: 0:-1"
+    },
+    {
+      "name": "h2_fetch_through_a_connect_tunnel dies when a proxied fetch connects straight to the origin",
+      "why": "The origin is on loopback and reachable without the proxy, so a transport that ignores Request.proxy still gets its HTTP/2 answer; only the tunnel's own record of the CONNECT and the bytes it relayed shows the fetch went through it.",
+      "class": "security",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "\treturn t.proxy.host != \"\"",
+      "replace": "\treturn false",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_through_a_connect_tunnel",
+      "expect_detail": "the fetch went around it"
+    },
+    {
+      "name": "h2_fetch_follows_a_redirect_with_its_cookie dies when request_fields stops dropping HTTP/2's connection-specific fields",
+      "why": "RFC 9113 §8.2.2 makes a request carrying Keep-Alive, Proxy-Connection, Upgrade or a non-trailers TE malformed, and a strict server resets the stream; Chrome sends none of them over h2.",
+      "class": "parity",
+      "source": "pkg/http/request.odin",
+      "find": "(h2 && is_connection_specific(h.name))",
+      "replace": "false",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_follows_a_redirect_with_its_cookie",
+      "expect_detail": "connection-specific \"keep-alive\" reached the server"
+    },
+    {
+      "name": "abort-any dies when AbortSignal.any stops checking that every element is an AbortSignal",
+      "why": "Without the brand check a plain object in the list still throws, from the private-field read in signalAborted, but with JSC's message instead of Blink's; only the printed message tells the two apart.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/abort.js",
+      "find": "      if (!isSignal(list[i])) {",
+      "replace": "      if (false) {",
+      "gate": "web:abort-any",
+      "expect_detail": "got:  \"any([{}]) threw TypeError: Cannot access invalid private field"
+    },
+    {
+      "name": "dom-mutation.page dies when appendChild stops checking that its argument is a Node",
+      "why": "A string handed to appendChild still throws a TypeError further down, with a generic message; Blink's is \"parameter 1 is not of type 'Node'\", which only the printed message pins.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "      checkNode(node, 'Node', 'appendChild', 1);\n",
+      "replace": "",
+      "gate": "dom:dom-mutation.page",
+      "expect_detail": "got:  \"not a node TypeError: Failed to execute 'appendChild' on 'Node': The operation failed."
+    },
+    {
+      "name": "make-test-one.test.mjs dies when make test-one stops passing a leak-checked package its leak define",
+      "why": "Without ODIN_TEST_FAIL_ON_BAD_MEMORY core/testing prints the leak and still reports success, so a leak-pinned test run alone passes with the leak in and a by-hand mutation of it reads as a survivor.",
+      "class": "gate",
+      "source": "Makefile",
+      "find": "\tcase ' $(LEAK_CHECKED_PKGS) ' in *\" $$pkg \"*) leak='$(LEAK_DEFINE)' ;; esac; \\\n",
+      "replace": "",
+      "gate": "node-test:scripts/make-test-one.test.mjs",
+      "test": "a leak-checked package found from the test name gets the leak define",
+      "expect_detail": "no -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true in: test pkg/tls"
+    },
+    {
+      "name": "h2_fetch_skips_an_interim_response dies when a 1xx head is taken as the final response",
+      "why": "A 103 Early Hints taken as final ends the fetch with status 103, the hint's Link field and none of the real response.",
+      "class": "parity",
+      "source": "pkg/http/h2_linux.odin",
+      "find": "if conn.status >= 200 {",
+      "replace": "if conn.status >= 100 {",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_skips_an_interim_response",
+      "expect_detail": "expected resp.status to be 200, got 103"
+    },
+    {
+      "name": "h2_offered_but_http11_selected_speaks_http11 dies when any ALPN result is taken as h2",
+      "why": "A server that selected http/1.1 gets an HTTP/2 preface it cannot read, and the fetch fails instead of falling back.",
+      "class": "parity",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "if openssl.tls_alpn_selected(t.ssl) == \"h2\" {",
+      "replace": "if true {",
+      "gate": "odin:pkg/http:larva_http.h2_offered_but_http11_selected_speaks_http11",
+      "expect_detail": "expected resp.error to be None, got Read"
+    },
+    {
+      "name": "protected_cookies_stay dies when an insecure origin may shadow a Secure cookie",
+      "why": "RFC 6265bis 5.7 step 15: a non-secure response may not set a cookie that shadows a Secure one, or a network attacker overwrites the session cookie of the https site.",
+      "class": "security",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "if !url.secure && !c.secure && shadows_secure(jar, c) {",
+      "replace": "if false && shadows_secure(jar, c) {",
+      "gate": "odin:pkg/http/cookie:larva_cookie.protected_cookies_stay",
+      "expect_detail": "to be Shadows_Secure, got Stored"
+    },
+    {
+      "name": "protected_cookies_stay dies when a script may overwrite an HttpOnly cookie",
+      "why": "document.cookie replacing an HttpOnly cookie lets page script fixate the session it was never meant to read.",
+      "class": "security",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "if old >= 0 && jar.cookies[old].http_only && access == .Script {",
+      "replace": "if false {",
+      "gate": "odin:pkg/http/cookie:larva_cookie.protected_cookies_stay",
+      "expect_detail": "to be Http_Only, got Stored"
+    },
+    {
+      "name": "jar_uses_only_its_allocator dies when set_cookie clones through the ambient allocator",
+      "why": "A cookie cloned on whatever allocator is live outlives it in a jar that frees through its own: a mismatched free, or a page arena the jar then reads after reset.",
+      "class": "lifetime",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "\tcontext.allocator = jar.allocator\n\tc.name = strings.clone(c.name)",
+      "replace": "\tc.name = strings.clone(c.name)",
+      "gate": "odin:pkg/http/cookie:larva_cookie.jar_uses_only_its_allocator",
+      "expect_detail": "panic allocator, .Alloc_Non_Zeroed called"
+    },
+    {
+      "name": "jar_uses_only_its_allocator dies when the Cookie header's spill list takes the ambient allocator",
+      "why": "The spill list is freed through the jar's allocator; made on the ambient one it is a mismatched free on every header past the fixed slots.",
+      "class": "lifetime",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "spill = make([dynamic]int, 0, 2 * len(fixed), jar.allocator)",
+      "replace": "spill = make([dynamic]int, 0, 2 * len(fixed))",
+      "gate": "odin:pkg/http/cookie:larva_cookie.jar_uses_only_its_allocator",
+      "expect_detail": "panic allocator, .Alloc called"
+    },
+    {
+      "name": "serve_sessions_expire_and_evict dies when an idle session outlives its TTL",
+      "why": "A session kept past its TTL hands the next request under its id the previous client's cookies and storage.",
+      "class": "isolation",
+      "source": "pkg/adapters/serve.odin",
+      "find": "time.tick_diff(session.last_used, now) > ttl {",
+      "replace": "time.tick_diff(session.last_used, now) > ttl * 1000 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_expire_and_evict",
+      "expect_detail": "a outlived its TTL"
+    },
+    {
+      "name": "jsc_value_predicates dies when JSValueToBoolean is declared to return b32",
+      "why": "The C API returns a one-byte _Bool; read as four bytes the upper three are garbage from the register, so false reads as true (#159).",
+      "class": "lifetime",
+      "source": "pkg/jsc/bindings_linux.odin",
+      "find": "\tJSValueToBoolean :: proc(ctx: JSContextRef, value: JSValueRef) -> bool ---",
+      "replace": "\tJSValueToBoolean :: proc(ctx: JSContextRef, value: JSValueRef) -> b32 ---",
+      "gate": "odin:pkg/jsc:jsc.jsc_value_predicates",
+      "expect_detail": "JSValueToBoolean(false) must be false"
+    },
+    {
+      "name": "decode_document_grows_through_the_callers_allocator dies when the decode sink takes the ambient allocator",
+      "why": "The caller deletes the decoded text through its own allocator; a sink made on the ambient one is a bad free there.",
+      "class": "lifetime",
+      "source": "pkg/html/encoding.odin",
+      "find": "out := make([dynamic]byte, 0, len(body), allocator)",
+      "replace": "out := make([dynamic]byte, 0, len(body))",
+      "gate": "odin:pkg/html:larva_html.decode_document_grows_through_the_callers_allocator",
+      "expect_detail": "the sink never grew through the caller's allocator"
+    },
+    {
+      "name": "robust-encoding-pollution dies when the encoding label table inherits from Object.prototype",
+      "why": "A label looked up in a table with a prototype resolves a name a page planted on Object.prototype, so TextDecoder accepts and decodes as whatever the page chose.",
+      "class": "security",
+      "source": "pkg/runtime/js/internal/encoding.js",
+      "find": "  var LABELS = {\n    __proto__: null,",
+      "replace": "  var LABELS = {",
+      "gate": "web:robust-encoding-pollution",
+      "expect_detail": "got:  \"N1 utf-8\""
+    },
+    {
+      "name": "robust-regexp-exec-spin dies when form decoding replaces + through a live regular expression",
+      "why": "String.prototype.replace with a global RegExp re-reads exec off the receiver; a page that poisons RegExp.prototype.exec steers it, or spins it forever on an empty match.",
+      "class": "security",
+      "source": "pkg/runtime/js/internal/url.js",
+      "find": "      name = percentDecode(StringPrototypeReplaceAll(name, '+', ' '));",
+      "replace": "      name = percentDecode(name.replace(/\\+/g, ' '));",
+      "gate": "web:robust-regexp-exec-spin",
+      "expect_detail": "got:  \"plus=THREW:RangeError\""
+    },
+    {
+      "name": "timers-poisoned-intrinsics dies when the microtask queue chains through a live Promise.prototype.then",
+      "why": "A page that replaces Promise.prototype.then would steer, or stop, every microtask the runtime queues through it.",
+      "class": "security",
+      "source": "pkg/runtime/js/bootstrap/microtasks.js",
+      "find": "    promiseThen(resolved, function () {",
+      "replace": "    resolved.then(function () {",
+      "gate": "web:timers-poisoned-intrinsics",
+      "expect_detail": "Error: then poisoned"
+    },
+    {
+      "name": "host_native_sweep_is_scoped_to_its_context dies when the sweep releases every context's natives",
+      "why": "Tearing down one page's context would unprotect and forget the host natives of every other live context on the thread, which then dispatch to nothing.",
+      "class": "isolation",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "\t\tif key.ctx != rawptr(ctx) {\n\t\t\tcontinue\n\t\t}\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.host_native_sweep_is_scoped_to_its_context",
+      "expect_detail": "tearing down context A broke context B's registry"
+    },
+    {
+      "name": "host_native_create_dedupes_per_callback_and_name dies when the cache is never hit",
+      "why": "Every injection would mint and protect a fresh function object for the same (callback, name), growing the protect set and the registry per call.",
+      "class": "lifetime",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "if fn, hit := g_host_native_fns[key]; hit {",
+      "replace": "if fn, hit := g_host_native_fns[key]; hit && false {",
+      "gate": "odin:pkg/runtime:lava_runtime.host_native_create_dedupes_per_callback_and_name",
+      "expect_detail": "same (callback, name) minted a second function object"
+    },
+    {
+      "name": "host_native_create_declines_without_state dies when a stateless context is allowed to register",
+      "why": "A context with no Runtime_State has no allocator to clone the name through and nothing that would free the entry; registering there dereferences the missing state.",
+      "class": "lifetime",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "\tif state == nil {\n\t\treturn nil\n\t}\n\n\tfn, ok := jsc.host_function_create",
+      "replace": "\tfn, ok := jsc.host_function_create",
+      "gate": "odin:pkg/runtime:lava_runtime.host_native_create_declines_without_state",
+      "expect_detail": "Signal caught: Segmentation_Fault"
+    },
+    {
+      "name": "host_native_dispatch_miss_fails_closed dies when a dispatch miss answers undefined",
+      "why": "Natives that write through a caller buffer signal nothing on return, so a miss answered with undefined is silently wrong output (zeroed bytes as CSPRNG output) instead of a throw.",
+      "class": "security",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "return host_dispatch_fail(jsc.JSContextRef(global), \"lava: host native dispatch failed (unregistered callee)\")",
+      "replace": "return 0xa",
+      "gate": "odin:pkg/runtime:lava_runtime.host_native_dispatch_miss_fails_closed",
+      "expect_detail": "dispatch miss did not fail closed: \"NO THROW: undefined\""
+    },
+    {
+      "name": "run_resets_temp_allocator_each_tick dies when a tick stops freeing the temp arena",
+      "why": "A loop that never resets the temp arena grows it for as long as the page runs.",
+      "class": "lifetime",
+      "source": "pkg/runtime/eventloop/loop.odin",
+      "find": "\tdefer free_all(context.temp_allocator)\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.run_resets_temp_allocator_each_tick",
+      "expect_detail": "expected arena.offset to be 0, got"
+    },
+    {
+      "name": "shared_pool_round_robins_clients dies when the pick cursor rewinds to the first client",
+      "why": "Always picking from the first ready client lets one loop's backlog starve every other client of the shared pool.",
+      "class": "isolation",
+      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "find": "pool.cursor = idx + 1",
+      "replace": "pool.cursor = 0",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.shared_pool_round_robins_clients",
+      "expect_detail": "B's one job was dispatch #"
+    },
+    {
+      "name": "timer_index_consistent_after_siftup_and_cancel dies when a heap swap leaves the moved timer's index stale",
+      "why": "clear_timeout finds a timer through timer_index; a stale slot cancels the wrong timer or reads past the heap.",
+      "class": "lifetime",
+      "source": "pkg/runtime/eventloop/loop.odin",
+      "find": "\tloop.timer_index[loop.timers[j].id] = j\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.timer_index_consistent_after_siftup_and_cancel",
+      "expect_detail": "expected idx to be 0, got 7"
+    },
+    {
+      "name": "timer_index_invariant_under_random_churn dies when a heap swap leaves the moved timer's index stale",
+      "why": "Under random insert and cancel a stale index sends the next cancel to a slot past the heap's end.",
+      "class": "lifetime",
+      "source": "pkg/runtime/eventloop/loop.odin",
+      "find": "\tloop.timer_index[loop.timers[j].id] = j\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.timer_index_invariant_under_random_churn",
+      "expect_detail": "Bounds check failed"
+    },
+    {
+      "name": "make-test-one.test.mjs dies when the package targets lose their leak define",
+      "why": "Without ODIN_TEST_FAIL_ON_BAD_MEMORY core/testing prints a leak and still reports success, so every leak-pinned test of the package passes with the leak in.",
+      "class": "gate",
+      "source": "Makefile",
+      "find": "leak_define = $(if $(filter $(1),$(LEAK_CHECKED_PKGS)),$(LEAK_DEFINE))",
+      "replace": "leak_define =",
+      "gate": "node-test:scripts/make-test-one.test.mjs",
+      "test": "the package targets build exactly the leak-checked packages, each with the define",
+      "expect_detail": "no -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true in: odin test pkg/html"
+    },
+    {
+      "name": "make-test-one.test.mjs dies when a package is dropped from LEAK_CHECKED_PKGS",
+      "why": "A package dropped from the list keeps running its tests, just without failing on a leak; a check that reads the list from the Makefile follows the drop and cannot see it.",
+      "class": "gate",
+      "source": "Makefile",
+      "find": "LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls pkg/http/proxy",
+      "replace": "LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls",
+      "gate": "node-test:scripts/make-test-one.test.mjs",
+      "test": "the package targets build exactly the leak-checked packages, each with the define",
+      "expect_detail": "in: odin test pkg/http/proxy"
+    },
+    {
+      "name": "h2_fetch_moves_bodies_past_the_flow_control_windows dies when an h2 request declares a Content-Length its body does not have",
+      "why": "RFC 9113 8.1.1: a Content-Length that disagrees with the DATA makes the request malformed, and a strict server resets the stream.",
+      "class": "parity",
+      "source": "pkg/http/request.odin",
+      "find": "value = length_text(len(body))",
+      "replace": "value = length_text(len(body) + 1)",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_moves_bodies_past_the_flow_control_windows",
+      "expect_detail": "POST echo: HTTP2, 0 of 307200 bytes"
+    },
+    {
+      "name": "dom-attributes.page dies when getAttribute names the wrong operation in its arity error",
+      "why": "Blink's message is page-observable and the case now prints it; a wrong operation name in the WebIDL arity message is a visible difference from Chrome.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "      needArgs(arguments.length, 1, 'Element', 'getAttribute');",
+      "replace": "      needArgs(arguments.length, 1, 'Element', 'getAttributeNS');",
+      "gate": "dom:dom-attributes.page",
+      "expect_detail": "got:  \"missing argument TypeError: Failed to execute 'getAttributeNS' on 'Element'"
+    },
+    {
+      "name": "dom-query.page dies when an invalid selector loses Blink's \"is not a valid selector.\" text",
+      "why": "Blink's message is page-observable and the case now prints it; the SyntaxError used to be logged by name only, so any message passed.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "\"' is not a valid selector.\"",
+      "replace": "\"' is not a selector.\"",
+      "gate": "dom:dom-query.page",
+      "expect_detail": "got:  \"invalid SyntaxError DOMException: Failed to execute 'querySelector' on 'Document': 'a[' is not a selector."
+    },
+    {
+      "name": "dom-query.page dies when document.querySelector reports the Element interface",
+      "why": "Blink's message is page-observable and the case now prints it; Chrome names the receiver's interface, Document, in querySelector's errors.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "return query(this, selectors, false, 'Document', 'querySelector', arguments.length);",
+      "replace": "return query(this, selectors, false, 'Element', 'querySelector', arguments.length);",
+      "gate": "dom:dom-query.page",
+      "expect_detail": "got:  \"invalid SyntaxError DOMException: Failed to execute 'querySelector' on 'Element'"
+    },
+    {
+      "name": "dom-document.page dies when an illegal constructor throws without naming the interface",
+      "why": "Blink's message is page-observable and the case now prints it; Chrome's text is \"Failed to construct '<Interface>': Illegal constructor\".",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/native_shape.js",
+      "find": "new TypeErrorP(\"Failed to construct '\" + name + \"': Illegal constructor\"),",
+      "replace": "new TypeErrorP('Illegal constructor'),",
+      "gate": "dom:dom-document.page",
+      "expect_detail": "got:  \"illegal TypeError: Illegal constructor | TypeError: Illegal constructor"
     }
   ]
 }

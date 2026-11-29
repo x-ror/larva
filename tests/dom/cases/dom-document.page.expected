@@ -1,6 +1,6 @@
 # Recorded from Chrome; Node is never the expectation here (CLAUDE.md §6).
-# chrome: Google Chrome for Testing 158.0.8127.36
-# date: 2026-11-27
+# chrome: Google Chrome 158.0.8127.88
+# date: 2026-11-29
 # runs: 3 identical
 # command: node scripts/record-dom.mjs dom-document.page
 # ---
@@ -59,7 +59,7 @@
 "
 |       "constants 1 3 8 9
 "
-|       "illegal TypeError TypeError
+|       "illegal TypeError: Failed to construct 'Node': Illegal constructor | TypeError: Failed to construct 'HTMLDivElement': Illegal constructor
 "
 |       "receiver TypeError: Illegal invocation
 "
@@ -99,7 +99,7 @@ log('chain list ' + chain(document.body.childNodes) + ' ' + chain(document.body.
 log('chain misc ' + [document.createElement('p'), document.createElement('a'), document.createElement('span'), document.createElement('section'), document.createElement('foo'), document.createElement('my-widget')].map(function (e) { return Object.getPrototypeOf(e).constructor.name; }).join(','));
 log('instanceof ' + (document.body instanceof Node) + ' ' + (document.body instanceof EventTarget) + ' ' + (document instanceof Document) + ' ' + (document.createTextNode('') instanceof CharacterData));
 log('constants ' + Node.ELEMENT_NODE + ' ' + Node.TEXT_NODE + ' ' + document.body.COMMENT_NODE + ' ' + Node.DOCUMENT_NODE);
-log('illegal ' + (function () { try { new Node(); } catch (e) { return e.constructor.name; } })() + ' ' + (function () { try { new HTMLDivElement(); } catch (e) { return e.constructor.name; } })());
+log('illegal ' + (function () { try { new Node(); } catch (e) { return e.constructor.name + ': ' + e.message; } })() + ' | ' + (function () { try { new HTMLDivElement(); } catch (e) { return e.constructor.name + ': ' + e.message; } })());
 var get = Object.getOwnPropertyDescriptor(Node.prototype, 'parentNode').get;
 log('receiver ' + (function () { try { get.call({}); } catch (e) { return e.constructor.name + ': ' + e.message; } })());
 log('native ' + Function.prototype.toString.call(Node.prototype.appendChild) + ' ' + Function.prototype.toString.call(get));
@@ -133,7 +133,7 @@ chain list NodeList&gt;Object HTMLCollection&gt;Object
 chain misc HTMLParagraphElement,HTMLAnchorElement,HTMLSpanElement,HTMLElement,HTMLUnknownElement,HTMLElement
 instanceof true true true true
 constants 1 3 8 9
-illegal TypeError TypeError
+illegal TypeError: Failed to construct 'Node': Illegal constructor | TypeError: Failed to construct 'HTMLDivElement': Illegal constructor
 receiver TypeError: Illegal invocation
 native function appendChild() { [native code] } function get parentNode() { [native code] }
 created DIV custom-el
@@ -166,7 +166,7 @@ log('chain list ' + chain(document.body.childNodes) + ' ' + chain(document.body.
 log('chain misc ' + [document.createElement('p'), document.createElement('a'), document.createElement('span'), document.createElement('section'), document.createElement('foo'), document.createElement('my-widget')].map(function (e) { return Object.getPrototypeOf(e).constructor.name; }).join(','));
 log('instanceof ' + (document.body instanceof Node) + ' ' + (document.body instanceof EventTarget) + ' ' + (document instanceof Document) + ' ' + (document.createTextNode('') instanceof CharacterData));
 log('constants ' + Node.ELEMENT_NODE + ' ' + Node.TEXT_NODE + ' ' + document.body.COMMENT_NODE + ' ' + Node.DOCUMENT_NODE);
-log('illegal ' + (function () { try { new Node(); } catch (e) { return e.constructor.name; } })() + ' ' + (function () { try { new HTMLDivElement(); } catch (e) { return e.constructor.name; } })());
+log('illegal ' + (function () { try { new Node(); } catch (e) { return e.constructor.name + ': ' + e.message; } })() + ' | ' + (function () { try { new HTMLDivElement(); } catch (e) { return e.constructor.name + ': ' + e.message; } })());
 var get = Object.getOwnPropertyDescriptor(Node.prototype, 'parentNode').get;
 log('receiver ' + (function () { try { get.call({}); } catch (e) { return e.constructor.name + ': ' + e.message; } })());
 log('native ' + Function.prototype.toString.call(Node.prototype.appendChild) + ' ' + Function.prototype.toString.call(get));

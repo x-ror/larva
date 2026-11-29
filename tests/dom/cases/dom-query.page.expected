@@ -1,6 +1,6 @@
 # Recorded from Chrome; Node is never the expectation here (CLAUDE.md §6).
-# chrome: Google Chrome for Testing 158.0.8127.36
-# date: 2026-11-27
+# chrome: Google Chrome 158.0.8127.88
+# date: 2026-11-29
 # runs: 3 identical
 # command: node scripts/record-dom.mjs dom-query.page
 # ---
@@ -78,9 +78,9 @@
 "
 |       "collection s2 a
 "
-|       "invalid SyntaxError DOMException
+|       "invalid SyntaxError DOMException: Failed to execute 'querySelector' on 'Document': 'a[' is not a valid selector.
 "
-|       "missing TypeError
+|       "missing TypeError: Failed to execute 'querySelector' on 'Document': 1 argument required, but only 0 present.
 "
 |       "detached in null
 "
@@ -110,12 +110,12 @@ log('collection ' + document.getElementsByClassName('card').namedItem('s2').id +
 try {
   document.querySelector('a[');
 } catch (e) {
-  log('invalid ' + e.name + ' ' + e.constructor.name);
+  log('invalid ' + e.name + ' ' + e.constructor.name + ': ' + e.message);
 }
 try {
   document.querySelector();
 } catch (e) {
-  log('missing ' + e.constructor.name);
+  log('missing ' + e.constructor.name + ': ' + e.message);
 }
 var made = document.createElement('div');
 made.innerHTML = '<span class="x">in</span>';
@@ -146,8 +146,8 @@ byTag 3 15 1
 byClass LI:b,P:d 2 0
 byId SECTION null null
 collection s2 a
-invalid SyntaxError DOMException
-missing TypeError
+invalid SyntaxError DOMException: Failed to execute 'querySelector' on 'Document': 'a[' is not a valid selector.
+missing TypeError: Failed to execute 'querySelector' on 'Document': 1 argument required, but only 0 present.
 detached in null
 </pre>
 <script>
@@ -173,12 +173,12 @@ log('collection ' + document.getElementsByClassName('card').namedItem('s2').id +
 try {
   document.querySelector('a[');
 } catch (e) {
-  log('invalid ' + e.name + ' ' + e.constructor.name);
+  log('invalid ' + e.name + ' ' + e.constructor.name + ': ' + e.message);
 }
 try {
   document.querySelector();
 } catch (e) {
-  log('missing ' + e.constructor.name);
+  log('missing ' + e.constructor.name + ': ' + e.message);
 }
 var made = document.createElement('div');
 made.innerHTML = '<span class="x">in</span>';

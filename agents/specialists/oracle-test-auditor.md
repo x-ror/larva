@@ -167,7 +167,9 @@ name the missing tests concretely.
     whether the assertion would still hold with the code under test removed, and
     whether it observes state it can actually reach (allocations made under
     `runtime.default_context()` are invisible to a caller's tracking allocator;
-    the runner does not fail on leaks — `ODIN_TEST_FAIL_ON_BAD_MEMORY` is false;
+    the runner does not fail on leaks — `ODIN_TEST_FAIL_ON_BAD_MEMORY` is false —
+    except in the Makefile's `LEAK_CHECKED_PKGS`, whose targets and `make test-one`
+    pass it (an `odin:` mutation gate never does);
     `/proc/self/fd` is noise under the default thread-per-core runner).
 11. **Contract comments** (`CLAUDE.md` §4/§5) on new user-visible surfaces: is
     the `Node:` line backed by a real probe, and does `Deviates:` name the test
