@@ -20,9 +20,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+/** The binary every runner and smoke drives: LAVA_BIN (the Makefile passes it), else bin/lava. */
+export const LAVA = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
 // WEB_ORACLE_SUITE points the recorder and runner at another suite directory with the
 // same layout; scripts/run-web-oracle.test.mjs uses it to drive the runner's
-// whole-suite rules over a throwaway suite. Nothing else sets it.
+// whole-suite rules over a throwaway suite. Test-only: nothing else sets it, and
+// runtime/gates/integrity.mjs refuses it on a command line.
 export const SUITE_DIR = process.env.WEB_ORACLE_SUITE
   ? resolve(process.env.WEB_ORACLE_SUITE)
   : join(ROOT, 'tests/web');
@@ -45,8 +48,9 @@ export const STAGES = ['S2', 'S4a', 'S4b', 'S4c', 'S4d', 'S4e', 'S5b', 'unplanne
  * runner was pointed at, so the floor itself is testable. `key` names another
  * suite's entry (scripts/lib/dom-oracle.mjs passes 'tests/dom/cases').
  *
- * A throwaway suite (WEB_ORACLE_SUITE / DOM_ORACLE_SUITE set) takes its floor from
- * ORACLE_CASE_FLOOR instead, so the runners' own tests can check a verdict rule over
+ * A throwaway suite takes its floor from ORACLE_CASE_FLOOR instead — only the suite
+ * whose OWN variable is set (WEB_ORACLE_SUITE for this suite, DOM_ORACLE_SUITE for
+ * 'tests/dom/cases'), since the other runner still reads the real cases — so the runners' own tests can check a verdict rule over
  * six cases rather than 118 stand-in lava runs a case (scripts/run-*-oracle.test.mjs;
  * the two cases about the floor run without it). It opens nothing new: a command
  * line that can point the runner at another suite has already replaced every case,
@@ -55,10 +59,9 @@ export const STAGES = ['S2', 'S4a', 'S4b', 'S4c', 'S4d', 'S4e', 'S5b', 'unplanne
  */
 export function caseFloor(key = 'tests/web/cases') {
   const own = process.env.ORACLE_CASE_FLOOR;
-  if (
-    (process.env.WEB_ORACLE_SUITE || process.env.DOM_ORACLE_SUITE) &&
-    /^[1-9]\d*$/.test(own ?? '')
-  ) {
+  const redirected =
+    key === 'tests/dom/cases' ? process.env.DOM_ORACLE_SUITE : process.env.WEB_ORACLE_SUITE;
+  if (redirected && /^[1-9]\d*$/.test(own ?? '')) {
     return Number(own);
   }
   const counts = JSON.parse(readFileSync(join(ROOT, 'runtime/gates/case-counts.json'), 'utf8'));

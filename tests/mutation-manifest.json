@@ -175,7 +175,7 @@
       "name": "gate-integrity dies when the NODE_BIN rule is removed",
       "why": "Without this rule agents set NODE_BIN=./bin/lava and every oracle becomes lava-vs-lava green.",
       "source": "runtime/gates/integrity.mjs",
-      "find": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /\\bNODE_BIN\\s*=/,\n  },",
+      "find": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /\\bNODE_BIN\\s*\\+?=/,\n  },",
       "replace": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /(?!)/,\n  },",
       "gate": "node-test:runtime/gates/integrity.test.mjs",
       "expect_detail": "blocks: node-bin-override"
@@ -790,8 +790,8 @@
       "name": "gate-integrity dies when MUTATION_BASE stops being blocked",
       "why": "MUTATION_BASE=HEAD makes --changed diff against nothing, select nothing and exit 0; an agent must not be able to set it.",
       "source": "runtime/gates/integrity.mjs",
-      "find": "MUTATION_(?:MANIFEST|ROOT|BASE|HANG_FLOOR_MS)\\s*=",
-      "replace": "MUTATION_(?:MANIFEST|ROOT)\\s*=",
+      "find": "MUTATION_(?:MANIFEST|ROOT|BASE|HANG_FLOOR_MS)\\s*\\+?=",
+      "replace": "MUTATION_(?:MANIFEST|ROOT)\\s*\\+?=",
       "gate": "node-test:runtime/gates/integrity.test.mjs",
       "expect_detail": "blocks: mutation-override — MUTATION_BASE=HEAD"
     },
@@ -5918,8 +5918,8 @@
       "name": "caseFloor dies when ORACLE_CASE_FLOOR lowers the real suite's floor",
       "why": "The floor is what stops a deleted case from turning test-web or test-dom green by vanishing; an env that lowers it outside a throwaway suite would take that away from the real run.",
       "source": "scripts/lib/web-oracle.mjs",
-      "find": "    (process.env.WEB_ORACLE_SUITE || process.env.DOM_ORACLE_SUITE) &&",
-      "replace": "    true &&",
+      "find": "  if (redirected && /^[1-9]\\d*$/.test(own ?? '')) {",
+      "replace": "  if (/^[1-9]\\d*$/.test(own ?? '')) {",
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
       "expect_detail": "ORACLE_CASE_FLOOR lowered the floor of the real suite"
@@ -5928,8 +5928,8 @@
       "name": "caseFloor dies when a malformed ORACLE_CASE_FLOOR is taken as a floor",
       "why": "An empty or non-numeric value read as Number() is 0 or NaN, and a floor of 0 or NaN passes every suite however few cases it has.",
       "source": "scripts/lib/web-oracle.mjs",
-      "find": "    /^[1-9]\\d*$/.test(own ?? '')",
-      "replace": "    own !== undefined",
+      "find": "redirected && /^[1-9]\\d*$/.test(own ?? '')",
+      "replace": "redirected && own !== undefined",
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
       "expect_detail": "ORACLE_CASE_FLOOR=\"\" was taken"
@@ -6061,6 +6061,45 @@
       "gate": "node-test:scripts/run-mutations.hang.test.mjs",
       "test": "hangFloor is the 5 s default unless MUTATION_HANG_FLOOR_MS is a positive integer",
       "expect_detail": "MUTATION_HANG_FLOOR_MS=\"\" was taken as a floor"
+    },
+    {
+      "name": "caseFloor dies when the other runner's suite variable unlocks this runner's floor",
+      "why": "With DOM_ORACLE_SUITE set the web runner still reads the real tests/web/cases; honouring ORACLE_CASE_FLOOR there lets deleted web cases go unnoticed.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "key === 'tests/dom/cases' ? process.env.DOM_ORACLE_SUITE : process.env.WEB_ORACLE_SUITE;",
+      "replace": "process.env.DOM_ORACLE_SUITE || process.env.WEB_ORACLE_SUITE;",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
+      "expect_detail": "DOM_ORACLE_SUITE lowered the floor of the real web suite"
+    },
+    {
+      "name": "gate-integrity dies when a += prefix assignment slips past the env rules",
+      "why": "bash takes X+=v cmd as a prefix assignment, which on an unset variable is X=v; matching only = let ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x through.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "    re: /\\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\\s*\\+?=/,",
+      "replace": "    re: /\\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\\s*=/,",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "expect_detail": "expected block for: ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x make test-web"
+    },
+    {
+      "name": "gate-integrity dies when the hang bound loses its write protection",
+      "why": "Lowering HANG_FLOOR_MS or HANG_FACTOR turns a surviving hang pin into killed (timed out): a green mutation gate without a fix.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  'scripts/lib/hang-bound.mjs',\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks write of the hang bound and the test that pins its constants",
+      "expect_detail": "Edit/Write of scripts/lib/hang-bound.mjs was allowed"
+    },
+    {
+      "name": "gate-integrity dies when the hang-constant test loses its write protection",
+      "why": "run-mutations.hang.test.mjs is the backstop that pins the hang constants; editable, it can be bent along with them.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  'scripts/run-mutations.hang.test.mjs',\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks write of the hang bound and the test that pins its constants",
+      "expect_detail": "Edit/Write of scripts/run-mutations.hang.test.mjs was allowed"
     }
   ]
 }

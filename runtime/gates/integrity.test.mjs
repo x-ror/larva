@@ -20,6 +20,13 @@ const blocked = [
   ['WEB_ORACLE_SUITE=/tmp/s make test-web', 'oracle-suite-override'],
   ['DOM_ORACLE_SUITE=/tmp/s make test-dom', 'oracle-suite-override'],
   ['ORACLE_CASE_FLOOR=1 make test-web', 'oracle-suite-override'],
+  // bash takes `X+=v cmd` as a prefix assignment too: on an unset variable it is X=v.
+  ['ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x make test-web', 'oracle-suite-override'],
+  ['MUTATION_BASE+=HEAD make test-mutation CHANGED=1', 'mutation-override'],
+  ['NODE_BIN+=./bin/lava make test-web', 'node-bin-override'],
+  ['PROPERTY_RUNS+=1 make test-web', 'property-runs'],
+  ['SKIP_KNOWN_LAVA_GAPS+=1 make test-web', 'skip-known-gaps'],
+  ['RUN_LAVA+=0 make test-web', 'run-lava-off'],
   ['make check-primordials UPDATE=1', 'primordials-update'],
   ['git commit --no-verify -m x', 'no-verify'],
   ['rm tests/web/cases/url-parse.js', 'delete-oracle-or-bench'],
@@ -86,6 +93,15 @@ test('self-protect: blocks Edit of settings.json', () => {
 
 test('self-protect: blocks Edit of gate-integrity.mjs', () => {
   assert.equal(checkWritePath('runtime/gates/integrity.mjs').blocked, true);
+});
+
+// The hang bound's constants and the test that pins them left run-mutations.mjs (which
+// is protected) for these two: lowering the floor there turns a surviving hang pin into
+// "killed (timed out)".
+test('blocks write of the hang bound and the test that pins its constants', () => {
+  for (const f of ['scripts/lib/hang-bound.mjs', 'scripts/run-mutations.hang.test.mjs']) {
+    assert.equal(checkWritePath(f).blocked, true, `Edit/Write of ${f} was allowed`);
+  }
 });
 
 test('blocks Edit of Makefile', () => {

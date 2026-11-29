@@ -10,10 +10,10 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createSecureServer } from 'node:http2';
 import { join } from 'node:path';
-import { ROOT } from './web-oracle.mjs';
+import { LAVA, ROOT } from './web-oracle.mjs';
 
-/** The binary under test: LAVA_BIN (the Makefile passes it), else bin/lava. */
-export const LAVA = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
+/** The binary under test (lib/web-oracle.mjs, shared with the oracle runners). */
+export { LAVA };
 
 /** pkg/http's HTTP/2 test material: ca.pem, and a server.pem valid for 127.0.0.1. */
 export const H2_TESTDATA = join(ROOT, 'pkg/http/testdata/h2');

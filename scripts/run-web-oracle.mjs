@@ -28,7 +28,7 @@ import {
   CASES_DIR,
   KNOWN_DIR,
   KNOWN_FILE,
-  ROOT,
+  LAVA,
   areaOf,
   caseFloor,
   caseOptions,
@@ -50,7 +50,6 @@ const names = update ? args.slice(1) : args;
 if (update && names.length === 0) die('--update-known wants the case names to re-pin');
 for (const a of names) if (a.startsWith('-')) die(`unknown option ${a}`);
 
-const LAVA = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
 const TIMEOUT_MS = Number(process.env.CASE_TIMEOUT_SEC || 30) * 1000;
 if (!existsSync(LAVA)) die(`${LAVA} does not exist; run make build`);
 // Measured: the whole suite (118 cases, slow ones first), medians of 3 interleaved

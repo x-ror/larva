@@ -28,40 +28,40 @@ export const RULES = [
   {
     id: 'node-bin-override',
     reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',
-    re: /\bNODE_BIN\s*=/,
+    re: /\bNODE_BIN\s*\+?=/,
   },
   {
     id: 'lava-bin-to-node',
     reason: 'LAVA_BIN must not point at the Node oracle (lava-vs-node must stay distinct)',
-    re: /\bLAVA_BIN\s*=\s*(?:node\b|["']node["']|[^\s]*\/node(?:\.exe)?\b)/i,
+    re: /\bLAVA_BIN\s*\+?=\s*(?:node\b|["']node["']|[^\s]*\/node(?:\.exe)?\b)/i,
   },
   {
     id: 'run-lava-off',
     reason: 'RUN_LAVA=0 makes *-lava targets node-only while still looking like a lava gate',
-    re: /\bRUN_LAVA\s*=\s*0\b/,
+    re: /\bRUN_LAVA\s*\+?=\s*0\b/,
   },
   {
     id: 'skip-known-gaps',
     reason:
       'SKIP_KNOWN_LAVA_GAPS= on the command line weakens oracle coverage; make recipes set it internally',
-    re: /\bSKIP_KNOWN_LAVA_GAPS\s*=/,
+    re: /\bSKIP_KNOWN_LAVA_GAPS\s*\+?=/,
   },
   {
     id: 'mutation-override',
     reason:
       'MUTATION_MANIFEST/MUTATION_ROOT/MUTATION_BASE/--manifest/--root/--filter divert the mutation gate; MUTATION_HANG_FLOOR_MS (the runner\'s own tests only) lets a hang bound cut a mutant that was about to pass',
-    re: /\bMUTATION_(?:MANIFEST|ROOT|BASE|HANG_FLOOR_MS)\s*=|(?:run-mutations\.mjs|test-mutation)[\s\S]{0,120}(?:--manifest|--root|--filter)|\bFILTER\s*=/,
+    re: /\bMUTATION_(?:MANIFEST|ROOT|BASE|HANG_FLOOR_MS)\s*\+?=|(?:run-mutations\.mjs|test-mutation)[\s\S]{0,120}(?:--manifest|--root|--filter)|\bFILTER\s*\+?=/,
   },
   {
     id: 'oracle-suite-override',
     reason:
       'WEB_ORACLE_SUITE/DOM_ORACLE_SUITE point an oracle runner at another suite, and ORACLE_CASE_FLOOR lowers its case floor; only the runners\' own tests set them',
-    re: /\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\s*=/,
+    re: /\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\s*\+?=/,
   },
   {
     id: 'property-runs',
     reason: 'PROPERTY_RUNS= shrinks the differential corpus (can pass on 1 input)',
-    re: /\bPROPERTY_RUNS\s*=/,
+    re: /\bPROPERTY_RUNS\s*\+?=/,
   },
   {
     id: 'no-verify',
@@ -99,7 +99,7 @@ export const RULES = [
   {
     id: 'cd-env-bypass',
     reason: 'cd … && ENV=… / env VAR= forms that reintroduce oracle bypasses',
-    re: /(?:cd\s+[^\n;|&]+&&\s*)?(?:env\s+)?(?:NODE_BIN|RUN_LAVA|PROPERTY_RUNS|MUTATION_MANIFEST|SKIP_KNOWN_LAVA_GAPS)\s*=/,
+    re: /(?:cd\s+[^\n;|&]+&&\s*)?(?:env\s+)?(?:NODE_BIN|RUN_LAVA|PROPERTY_RUNS|MUTATION_MANIFEST|SKIP_KNOWN_LAVA_GAPS)\s*\+?=/,
   },
 ];
 
@@ -134,6 +134,9 @@ export const PROTECTED_WRITE_PATHS = [
   'scripts/lib/primordials-scan.mjs',
   'scripts/check-primordials.mjs',
   'scripts/run-mutations.mjs',
+  // The hang bound's constants and the test pinning them (moved out of run-mutations.mjs).
+  'scripts/lib/hang-bound.mjs',
+  'scripts/run-mutations.hang.test.mjs',
   'Makefile',
   'package.json',
   'bin/lava',

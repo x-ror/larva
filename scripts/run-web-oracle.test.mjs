@@ -416,6 +416,22 @@ test('ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite', () => {
       'a throwaway dom suite did not take its own floor',
     );
   });
+  // Only a runner's OWN suite override unlocks its floor: with the other suite's
+  // variable set, the runner still reads the real cases and must keep the real floor.
+  withEnv({ ...real, DOM_ORACLE_SUITE: '/nonexistent', ORACLE_CASE_FLOOR: '3' }, () => {
+    assert.equal(
+      caseFloor(),
+      REAL_FLOOR,
+      'DOM_ORACLE_SUITE lowered the floor of the real web suite',
+    );
+  });
+  withEnv({ ...real, WEB_ORACLE_SUITE: '/nonexistent', ORACLE_CASE_FLOOR: '3' }, () => {
+    assert.notEqual(
+      caseFloor('tests/dom/cases'),
+      3,
+      'WEB_ORACLE_SUITE lowered the floor of the real dom suite',
+    );
+  });
   // Anything but a positive integer keeps the real floor rather than reading as 0.
   for (const bad of ['', '0', '-1', '2.5', 'x']) {
     withEnv({ ...real, WEB_ORACLE_SUITE: '/nonexistent', ORACLE_CASE_FLOOR: bad }, () => {
