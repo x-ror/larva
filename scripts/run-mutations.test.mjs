@@ -380,6 +380,36 @@ process.exitCode = broken ? 1 : 0;
     );
   });
 
+  test("a web: entry's timeout_ms reaches the oracle runner as its case bound, the mutant run only", async () => {
+    // The real runner kills a case's lava at CASE_TIMEOUT_SEC (default 30 s) and still
+    // reports the got: line; a mutant case that never ends waited all 30 s of it.
+    const oracle = fakeOracle('web').replace(
+      "appendFileSync('bin/oracle.log',",
+      "appendFileSync('bin/oracle.log', 'case bound ' + (process.env.CASE_TIMEOUT_SEC ?? 'unset') + ' ' +",
+    );
+    await withOracleTree(
+      'web',
+      [
+        entry({
+          gate: 'web:the-case',
+          expect_detail: 'got:  "THE-MUTANT-OUTPUT"',
+          timeout_ms: 2500,
+        }),
+      ],
+      async (dir, env) => {
+        const { status, out } = await runClean(dir, [], env);
+        assert.equal(
+          oracleLog(dir),
+          'case bound unset web the-case\ncase bound 2.5 web the-case\n',
+          'the entry timeout_ms did not reach the oracle runner as CASE_TIMEOUT_SEC',
+        );
+        assert.match(out, /killed \(FAIL the-case/);
+        assert.equal(status, 0, out);
+      },
+      oracle,
+    );
+  });
+
   test('a red web: gate reports the first differing line, not only the case name', async () => {
     // The runner prints a mismatch as `FAIL <case>` then the first differing line and
     // the mutant's stderr, then a summary table. The verdict kept `FAIL <case>` and the

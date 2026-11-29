@@ -3050,7 +3050,8 @@
       "find": "\tn, ok := web_to_number(ctx, arguments[1], op, exception)\n",
       "replace": "\tn, ok := jsc.JSValueToNumber(ctx, arguments[1], nil), true\n",
       "gate": "web:timers-delay-coercion",
-      "expect_detail": "got:  \"valueOf,after,throwing valueOf no throw,Symbol no throw,BigInt no throw,setInterval BigInt no throw\""
+      "expect_detail": "got:  \"valueOf,after,throwing valueOf no throw,Symbol no throw,BigInt no throw,setInterval BigInt no throw\"",
+      "timeout_ms": 5000
     },
     {
       "name": "due_timer_is_queued_between_tasks dies when due timers are looked for once per turn",
@@ -7911,6 +7912,17 @@
         "was accepted",
         "a refused quarantine still ran a gate"
       ]
+    },
+    {
+      "name": "the runner tests die when a web: entry's timeout_ms no longer reaches the oracle runner",
+      "why": "Without it a web: mutant case that prints its verdict and never ends waits out the oracle runner's 30 s default per entry, and as the gate bound instead it would cut the runner off before it reports the got: line the entry records.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      ...(caseMs === undefined ? {} : { CASE_TIMEOUT_SEC: String(caseMs / 1000) }),",
+      "replace": "      ...{},",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a web: entry's timeout_ms reaches the oracle runner as its case bound, the mutant run only",
+      "expect_detail": "did not reach the oracle runner as CASE_TIMEOUT_SEC"
     }
   ]
 }

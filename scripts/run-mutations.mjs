@@ -68,7 +68,11 @@
 //   MUTATION_OPT=none|minimal|speed                # opt level of mutant builds (default none)
 //   MUTATION_TIMEOUT_MS=N                          # default per-gate bound (default 120000)
 //   manifest timeout_ms                            # per-entry override (hang pins use 30000;
-//                                                  # cut at a baseline-scaled bound, lib/hang-bound.mjs)
+//                                                  # cut at a baseline-scaled bound, lib/hang-bound.mjs);
+//                                                  # on a web:/dom: entry, the oracle runner's per-case
+//                                                  # bound (CASE_TIMEOUT_SEC) instead
+//   manifest quarantine                            # "#N — reason": a miss is printed, not a failure
+//                                                  # (lib/mutation-quarantine.mjs)
 //   MUTATION_HANG_FLOOR_MS=N                       # the runner's own tests only (lib/hang-bound.mjs)
 //   MUTATION_MEMORY_MAX=8G|<n>[KMGT]|off           # cgroup memory cap per gate (default 8G), through
 //                                                  # systemd-run --user --scope; uncapped, with one
@@ -450,9 +454,10 @@ if (listOnly) {
 // Every gate returns {ok, detail}. `ok: false` is RED, which under mutation is
 // what we want and on the baseline is a hard stop.
 // `timeout` bounds the gate's RUN; an odin: gate's compile keeps the default bound.
-function runGate(gate, test, timeout = GATE_TIMEOUT_MS) {
+// `caseMs`: a web:/dom: entry's timeout_ms, the oracle runner's own per-case bound.
+function runGate(gate, test, timeout = GATE_TIMEOUT_MS, caseMs = undefined) {
   const [kind, ...rest] = gate.split(':');
-  if (kind === 'web' || kind === 'dom') return gateOracle(kind, rest.join(':'), timeout);
+  if (kind === 'web' || kind === 'dom') return gateOracle(kind, rest.join(':'), timeout, caseMs);
   if (kind === 'odin') return gateOdin(rest[0], rest[1], timeout);
   if (kind === 'node-test') return gateNodeTest(rest.join(':'), test, timeout);
   if (kind === 'make') return gateMake(rest.join(':'), timeout);
@@ -504,6 +509,13 @@ const GATE_TIMEOUT_MS = positiveIntMs(process.env.MUTATION_TIMEOUT_MS, 120_000);
 // constant for the header, a floor changed at the bound's call site went unseen.
 const HANG_BOUNDS = { defaultMs: GATE_TIMEOUT_MS, floorMs: hangFloor(process.env) };
 const baselineMs = new Map(); // gate -> ms its green baseline took (run phase only)
+
+// A web:/dom: entry's timeout_ms bounds each lava run of its case (gateOracle), so the
+// gate itself keeps the default bound.
+function caseBoundMs(m) {
+  const oracle = /^(?:web|dom):/.test(m.gate);
+  return oracle && Number.isInteger(m.timeout_ms) && m.timeout_ms > 0 ? m.timeout_ms : undefined;
+}
 
 function entryTimeoutMs(m) {
   return hangBound(m, baselineMs.get(gateKey(m)), HANG_BOUNDS);
@@ -780,10 +792,22 @@ function oracleDetail(r, fallback) {
 // `<suite> oracle: P pass, K known, F fail`; a run whose P + K is 0 judged nothing,
 // and a green baseline on it would make every mutation SURVIVED for a case nobody
 // ran — the same hole gateNodeTest closes for a test name that matches nothing.
-async function gateOracle(suite, name, timeout) {
+//
+// A web:/dom: entry's `timeout_ms` is handed to the oracle runner as its per-case bound
+// (CASE_TIMEOUT_SEC, default 30 s), not used as the gate's: a mutant case that prints
+// its verdict and then never ends was killed by the runner at 30 s, and the runner's
+// report — the `got:` line the entry records — is only there if the runner does the
+// killing. As the gate's bound it would cut the runner off first and leave "gate timed
+// out" instead (timers-delay-coercion's throwing-conversion entry: 30.5 s of a 760 s
+// full run, base 4b4b0f63, 16 cores).
+async function gateOracle(suite, name, timeout, caseMs) {
   const r = await capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`), name], {
     cwd: ROOT,
-    env: { ...mutantEnv(), LAVA_BIN: join(ROOT, 'bin', 'lava') },
+    env: {
+      ...mutantEnv(),
+      LAVA_BIN: join(ROOT, 'bin', 'lava'),
+      ...(caseMs === undefined ? {} : { CASE_TIMEOUT_SEC: String(caseMs / 1000) }),
+    },
     timeout,
   });
   const to = timedOut(r);
@@ -1219,7 +1243,10 @@ try {
     const t0 = Date.now();
     try {
       const built = buildsBinary(m) ? await buildMutant() : null;
-      const r = built ?? (await runGate(m.gate, m.test, entryTimeoutMs(m)));
+      const caseMs = caseBoundMs(m);
+      const r =
+        built ??
+        (await runGate(m.gate, m.test, caseMs ? GATE_TIMEOUT_MS : entryTimeoutMs(m), caseMs));
       const ms = Date.now() - t0;
       process.stdout.write(`${secs(ms)} `);
       if (r.ok) {
