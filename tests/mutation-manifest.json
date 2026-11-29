@@ -7122,6 +7122,26 @@
       "replace": "",
       "gate": "odin:pkg/html:larva_html.parse_destroy_churn_keeps_malloc_flat",
       "expect_detail": "parse/destroy rounds (slack 4096 KB)"
+    },
+    {
+      "name": "fetch_abort_cancels_the_transfer dies when the cancel handle leaves the transfer running",
+      "why": "An aborted fetch would hold its connection and the page's loop until the origin answered (or pkg/http's 30 s timeout), while the page sees the same AbortError either way.",
+      "class": "lifetime",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "\tif f != nil && f.transfer != nil {\n\t\thttp.cancel(f.transfer)\n\t}\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.fetch_abort_cancels_the_transfer",
+      "expect_detail": "the abort left the transfer running"
+    },
+    {
+      "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when a fetch's cancel handle stays rooted",
+      "why": "fetch_release would leave the cancel handle protected (and its private pointing at a freed request) after every fetch, one root per request for the VM's life.",
+      "class": "lifetime",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "\tjs_root_clear_private(f.ctx, &f.cancel_fn)\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
+      "expect_detail": "fetch page left the VM's protect count at"
     }
   ]
 }
