@@ -7142,6 +7142,86 @@
       "replace": "",
       "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
       "expect_detail": "fetch page left the VM's protect count at"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when an empty actions list is accepted",
+      "why": "A request with actions=[] would navigate and render as if it had asked for nothing, instead of being refused before the navigation.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
+      "replace": "if !is_list || len(list) > MAX_ACTIONS {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when the MAX_ACTIONS bound goes",
+      "why": "One request could queue an unbounded list of actions on a page thread; the contract caps it at 100.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
+      "replace": "if !is_list || len(list) == 0 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "{\"type\":\"wait\",\"ms\":0}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_sessions_share_cookies_across_requests dies when the session id length bound goes",
+      "why": "Session ids key a server-wide table; an unbounded id lets one request pin arbitrary memory per session.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if len(id) == 0 || len(id) > MAX_SESSION_ID_BYTES {",
+      "replace": "if len(id) == 0 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_share_cookies_across_requests",
+      "expect_detail": "&session=ssssssss"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when an empty selector is accepted",
+      "why": "An empty selector reaches querySelector as a SyntaxError mid-run instead of a refusal before the navigation.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_string || (name == \"selector\" && s == \"\") {",
+      "replace": "if !is_string {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"click\",\"selector\":\"\"}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when a fractional ms is accepted",
+      "why": "An ms that is not whole would be truncated by the integer conversion the runner makes, running a different wait than asked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\t\t\t   n > 1e9 ||\n\t\t\t\t   n != f64(i64(n)) {",
+      "replace": "\t\t\t\t   n > 1e9 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"wait\",\"ms\":1.5}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when an action wait may exceed the server maximum",
+      "why": "A wait longer than the server maximum timeout would hold a page thread past the bound the operator configured.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\t\t\t   (name != \"y\" && n > f64(cfg.max_timeout_ms)) ||\n",
+      "replace": "",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"wait\",\"ms\":300001}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_refuses_what_it_does_not_serve dies when a bad percent-encoding is not refused",
+      "why": "A malformed parameter would be read as whatever the decoder left (here an unknown wait) instead of being refused as malformed.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\tif !name_ok || !value_ok {",
+      "replace": "\t\tif false {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_refuses_what_it_does_not_serve",
+      "expect_detail": "wait=%ZZ: want 400 bad_request"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when a non-string text is accepted",
+      "why": "A number where the contract wants a string reaches the page as whatever JSON.parse made of it.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\t\t\tif !is_string || (name == \"selector\" && s == \"\") {",
+      "replace": "\t\t\t\tif name == \"selector\" && s == \"\" {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"fill\",\"selector\":\"#name\",\"text\":1}]: want 400 actions_invalid"
     }
   ]
 }

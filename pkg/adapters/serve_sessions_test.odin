@@ -80,8 +80,13 @@ serve_sessions_share_cookies_across_requests :: proc(t: ^testing.T) {
 	testing.expect_value(t, element_text(json_seed.body, "js"), "js:")
 
 	// __Host- without Secure is refused by the jar: the caller's error, not a page
-	// without the cookie. So are a session id with a space and a JSON array of numbers.
-	for extra in ([]string{"&cookies=__Host-x%3D1", "&session=a%20b", "&cookies=%5B1%5D"}) {
+	// without the cookie. So are a session id with a space, one past MAX_SESSION_ID_BYTES,
+	// and a JSON array of numbers.
+	long_session := strings.concatenate(
+		{"&session=", strings.repeat("s", MAX_SESSION_ID_BYTES + 1, context.temp_allocator)},
+		context.temp_allocator,
+	)
+	for extra in ([]string{"&cookies=__Host-x%3D1", "&session=a%20b", long_session, "&cookies=%5B1%5D"}) {
 		bad := render(port, origin.port, "/whoami", extra)
 		defer reply_destroy(&bad)
 		testing.expectf(
