@@ -17,7 +17,7 @@
 // feeds the bound a RUN-only baseline. Those inject a small hang floor through
 // MUTATION_HANG_FLOOR_MS, which nothing but these tests sets.
 
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -110,66 +110,78 @@ test('the injected floor replaces the default and still loses to a larger scaled
 
 // --- through the runner: what arithmetic cannot show --------------------------------
 
-test('a gate that hangs is RED with a timeout verdict, not a hang', () => {
-  // Several manifest entries deliberately reintroduce a spin, because the bug class
-  // they pin is "a global regex replace never terminates". Without a bound here the
-  // gate ran until the allocator gave up — 6.2 GB and climbing locally, 3m16s in CI
-  // — and a SIGKILL under a memory cap produced no error line at all, so the verdict
-  // degraded to WRONG REASON naming nothing about memory.
-  //
-  // capture() kills the whole process group (spawnSync alone leaves a node --test
-  // worker spinning). Assert no orphan. One second is the entry's own bound: long
-  // enough for node --test to have its worker spinning, which is what makes the
-  // orphan check mean something.
-  withTree(
-    [entry({ gate: 'node-test:fx/hang.test.mjs', expect_detail: 'timed out', timeout_ms: 1_000 })],
-    {},
-    (dir) => {
-      const hangPath = join(dir, 'fx', 'hang.test.mjs');
-      writeFileSync(
-        hangPath,
-        // Green when VALUE is intact, spins when it is not — the shape of the real
-        // entries, without the multi-GB appetite.
-        "import { VALUE } from './src.mjs';\n" + "if (VALUE !== 'expected') { for (;;) {} }\n",
-      );
-      const { status, out } = run(dir);
-      assert.match(out, /killed/);
-      assert.match(out, /timed out after 1000ms/);
-      assert.equal(status, 0);
-      assert.equal(sourceOf(dir), SOURCE);
-      // No worker still executing THIS hang fixture (process-group kill).
-      // Scope to hangPath so leftovers from earlier runs do not false-positive.
-      const ps = spawnSync('ps', ['-eo', 'args='], { encoding: 'utf8' });
-      const survivors = (ps.stdout ?? '').split('\n').filter((l) => l.includes(hangPath));
-      assert.equal(survivors.length, 0, `orphan hang process(es):\n${survivors.join('\n')}`);
-    },
-  );
-});
+// The two run at once: each is a runner subprocess in its own throwaway tree.
+describe('through the runner', { concurrency: true }, () => {
+  test('a gate that hangs is RED with a timeout verdict, not a hang', async () => {
+    // Several manifest entries deliberately reintroduce a spin, because the bug class
+    // they pin is "a global regex replace never terminates". Without a bound here the
+    // gate ran until the allocator gave up — 6.2 GB and climbing locally, 3m16s in CI
+    // — and a SIGKILL under a memory cap produced no error line at all, so the verdict
+    // degraded to WRONG REASON naming nothing about memory.
+    //
+    // capture() kills the whole process group (spawnSync alone leaves a node --test
+    // worker spinning). Assert no orphan. One second is the entry's own bound: long
+    // enough for node --test to have its worker spinning, which is what makes the
+    // orphan check mean something.
+    await withTree(
+      [
+        entry({
+          gate: 'node-test:fx/hang.test.mjs',
+          expect_detail: 'timed out',
+          timeout_ms: 1_000,
+        }),
+      ],
+      {},
+      async (dir) => {
+        const hangPath = join(dir, 'fx', 'hang.test.mjs');
+        writeFileSync(
+          hangPath,
+          // Green when VALUE is intact, spins when it is not — the shape of the real
+          // entries, without the multi-GB appetite.
+          "import { VALUE } from './src.mjs';\n" + "if (VALUE !== 'expected') { for (;;) {} }\n",
+        );
+        const { status, out } = await run(dir);
+        assert.match(out, /killed/);
+        assert.match(out, /timed out after 1000ms/);
+        assert.equal(status, 0);
+        assert.equal(sourceOf(dir), SOURCE);
+        // No worker still executing THIS hang fixture (process-group kill).
+        // Scope to hangPath so leftovers from earlier runs do not false-positive.
+        const ps = spawnSync('ps', ['-eo', 'args='], { encoding: 'utf8' });
+        const survivors = (ps.stdout ?? '').split('\n').filter((l) => l.includes(hangPath));
+        assert.equal(survivors.length, 0, `orphan hang process(es):\n${survivors.join('\n')}`);
+      },
+    );
+  });
 
-// The case below drives an `odin:` gate through a stub compiler (ODIN=), since
-// gateOdin is the only gate that reports a run-only time and so the only place the
-// bound's build/run split can be seen.
+  // The case below drives an `odin:` gate through a stub compiler (ODIN=), since
+  // gateOdin is the only gate that reports a run-only time and so the only place the
+  // bound's build/run split can be seen.
 
-test('an odin: hang bound scales with the test run, not with the compile', () => {
-  // The build takes 0.5 s and the run is instant. Charging the build to the baseline
-  // would make the bound 20 x ~0.5 s, capped here at the entry's 5 s; the run alone
-  // keeps it at the (injected) 300 ms floor.
-  withTree(
-    [entry({ gate: 'odin:pkg:main.t', expect_detail: 'timed out', timeout_ms: 5_000 })],
-    {},
-    (dir) => {
-      const odin = odinStub(dir, { green: ODIN_PASS, mutant: 'exec sleep 600', buildDelay: 0.5 });
-      const { status, out } = runClean(dir, [], { ODIN: odin, MUTATION_HANG_FLOOR_MS: '300' });
-      assert.equal(status, 0, out);
-      assert.match(out, /killed/);
-      const ms = Number(/timed out after (\d+)ms/.exec(out)?.[1]);
-      // At least the floor; well under the 5 s a compile-charged baseline reaches
-      // (an instant run times 20 stays near the floor even on a loaded runner).
-      assert.ok(
-        ms >= 300 && ms < 5_000,
-        `the odin: hang bound was ${ms}ms — the compile was charged to the baseline`,
-      );
-      assert.equal(sourceOf(dir), SOURCE);
-    },
-  );
+  test('an odin: hang bound scales with the test run, not with the compile', async () => {
+    // The build takes 0.5 s and the run is instant. Charging the build to the baseline
+    // would make the bound 20 x ~0.5 s, capped here at the entry's 5 s; the run alone
+    // keeps it at the (injected) 300 ms floor.
+    await withTree(
+      [entry({ gate: 'odin:pkg:main.t', expect_detail: 'timed out', timeout_ms: 5_000 })],
+      {},
+      async (dir) => {
+        const odin = odinStub(dir, { green: ODIN_PASS, mutant: 'exec sleep 600', buildDelay: 0.5 });
+        const { status, out } = await runClean(dir, [], {
+          ODIN: odin,
+          MUTATION_HANG_FLOOR_MS: '300',
+        });
+        assert.equal(status, 0, out);
+        assert.match(out, /killed/);
+        const ms = Number(/timed out after (\d+)ms/.exec(out)?.[1]);
+        // At least the floor; well under the 5 s a compile-charged baseline reaches
+        // (an instant run times 20 stays near the floor even on a loaded runner).
+        assert.ok(
+          ms >= 300 && ms < 5_000,
+          `the odin: hang bound was ${ms}ms — the compile was charged to the baseline`,
+        );
+        assert.equal(sourceOf(dir), SOURCE);
+      },
+    );
+  });
 });
