@@ -3933,8 +3933,8 @@
       "name": "the web oracle's pipe test dies when the runner prints before its cases ran",
       "why": "The stalled reader assumes the report is the first output; a progress line starts the stall early, it expires while cases still run, and the pipe test silently returns to a coin toss (#177).",
       "source": "scripts/run-web-oracle.mjs",
-      "find": "const results = [];",
-      "replace": "const results = [];\nconsole.log('progress: running cases');",
+      "find": "let results;",
+      "replace": "let results;\nconsole.log('progress: running cases');",
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "a long failing run reaches a pipe whole: every FAIL line and the summary",
       "expect_detail": "the stalled-reader premise broke"
@@ -3943,8 +3943,8 @@
       "name": "the DOM oracle's pipe test dies when the runner prints before its cases ran",
       "why": "The stalled reader assumes the report is the first output; a progress line starts the stall early, it expires while cases still run, and the pipe test silently returns to a coin toss (#177).",
       "source": "scripts/run-dom-oracle.mjs",
-      "find": "const perCase = new Array(order.length);",
-      "replace": "const perCase = new Array(order.length);\nconsole.log('progress: running cases');",
+      "find": "const results = (await mapPool(names.length ? names : all, JOBS, runCase)).flat();",
+      "replace": "console.log('progress: running cases');\nconst results = (await mapPool(names.length ? names : all, JOBS, runCase)).flat();",
       "gate": "node-test:scripts/run-dom-oracle.test.mjs",
       "test": "a long failing run reaches a pipe whole: every FAIL line and the summary",
       "expect_detail": "the stalled-reader premise broke"
