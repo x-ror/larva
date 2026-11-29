@@ -7567,6 +7567,26 @@
       "gate": "node-test:scripts/ci-scope.test.mjs",
       "test": "agent prompts are tooling, not docs",
       "expect_detail": "agents/specialists/gate-runner.md classified as docs"
+    },
+    {
+      "name": "fmt-if test dies when the blank line before an if is no longer inserted",
+      "why": "CI's `make fmt && git diff --exit-code` cannot see a formatter that stopped applying a rule, so the §4 blank-line rule would lapse with every gate green.",
+      "class": "gate",
+      "source": "scripts/fmt-if.mjs",
+      "find": "    if (top > 0 && !isBlank(src2[top - 1]) && !opensOrLabels(src2[top - 1])) blankBefore.add(top);",
+      "replace": "",
+      "gate": "node-test:scripts/fmt-if.test.mjs",
+      "expect_detail": "blank lines around an if (C): blank.c is not as the rule says"
+    },
+    {
+      "name": "fmt-if test dies when a one-line block is no longer spread",
+      "why": "`if x {return 2}` (what odinfmt's convert_do leaves) would stay on one line, against the §4 brace rule, and CI's no-diff check would not notice.",
+      "class": "gate",
+      "source": "scripts/fmt-if.mjs",
+      "find": "    out.push(...(spread ?? [line]));",
+      "replace": "    out.push(line);",
+      "gate": "node-test:scripts/fmt-if.test.mjs",
+      "expect_detail": "one-line block spread over lines: spread.odin is not as the rule says"
     }
   ]
 }
