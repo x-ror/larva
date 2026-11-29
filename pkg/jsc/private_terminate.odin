@@ -26,14 +26,6 @@ package jsc
 // Heap::stopIfNecessarySlow in the same probe. JSLockHolder is recursive, so the
 // host-call path, which already holds the lock, pays one uncontended re-entry.
 when ODIN_OS == .Linux {
-	foreign import libdl_term "system:dl"
-
-	@(default_calling_convention = "c")
-	foreign libdl_term {
-		@(private = "file", link_name = "dlsym")
-		term_dlsym :: proc(handle: rawptr, name: cstring) -> rawptr ---
-	}
-
 	// JSC::Exception* JSC::VM::ensureTerminationException()
 	@(private = "file")
 	Ensure_Term_Proc :: #type proc "c" (vm: rawptr) -> rawptr
@@ -58,9 +50,9 @@ when ODIN_OS == .Linux {
 	termination_exception :: proc "contextless" (ctx: JSContextRef) -> JSValueRef {
 		if !g_term_checked {
 			g_term_checked = true
-			pe := term_dlsym(nil, "_ZN3JSC2VM26ensureTerminationExceptionEv")
-			pl := term_dlsym(nil, "_ZN3JSC12JSLockHolderC1EPNS_14JSGlobalObjectE")
-			pd := term_dlsym(nil, "_ZN3JSC12JSLockHolderD1Ev")
+			pe := private_symbol("_ZN3JSC2VM26ensureTerminationExceptionEv")
+			pl := private_symbol("_ZN3JSC12JSLockHolderC1EPNS_14JSGlobalObjectE")
+			pd := private_symbol("_ZN3JSC12JSLockHolderD1Ev")
 
 			if pe != nil && pl != nil && pd != nil {
 				g_term_ensure = transmute(Ensure_Term_Proc)pe

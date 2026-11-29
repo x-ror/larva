@@ -7229,7 +7229,7 @@
       "name": "jsc_value_predicates dies when JSValueToBoolean is declared to return b32",
       "why": "The C API returns a one-byte _Bool; read as four bytes the upper three are garbage from the register, so false reads as true (#159).",
       "class": "lifetime",
-      "source": "pkg/jsc/bindings_linux.odin",
+      "source": "pkg/jsc/bindings.odin",
       "find": "\tJSValueToBoolean :: proc(ctx: JSContextRef, value: JSValueRef) -> bool ---",
       "replace": "\tJSValueToBoolean :: proc(ctx: JSContextRef, value: JSValueRef) -> b32 ---",
       "gate": "odin:pkg/jsc:jsc.jsc_value_predicates",

@@ -32,14 +32,6 @@ import "core:c"
 // ok=false and callers stay on the public-API construction path.
 
 when ODIN_OS == .Linux {
-	foreign import libdl "system:dl"
-
-	@(default_calling_convention = "c")
-	foreign libdl {
-		@(private = "file")
-		dlsym :: proc(handle: rawptr, name: cstring) -> rawptr ---
-	}
-
 	@(private = "file")
 	Wtf_Span8 :: struct {
 		data: [^]byte,
@@ -109,9 +101,9 @@ when ODIN_OS == .Linux {
 
 		g_checked = true
 
-		p8 := dlsym(nil, "_ZN3WTF10StringImpl19createUninitializedEmRSt4spanIhLm18446744073709551615EE")
-		p16 := dlsym(nil, "_ZN3WTF10StringImpl19createUninitializedEmRSt4spanIDsLm18446744073709551615EE")
-		pt := dlsym(nil, "_ZN14OpaqueJSString9tryCreateEON3WTF6StringE")
+		p8 := private_symbol("_ZN3WTF10StringImpl19createUninitializedEmRSt4spanIhLm18446744073709551615EE")
+		p16 := private_symbol("_ZN3WTF10StringImpl19createUninitializedEmRSt4spanIDsLm18446744073709551615EE")
+		pt := private_symbol("_ZN14OpaqueJSString9tryCreateEON3WTF6StringE")
 
 		if p8 == nil || p16 == nil || pt == nil {
 			return

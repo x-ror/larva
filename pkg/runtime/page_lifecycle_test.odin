@@ -27,7 +27,7 @@ import jsc "lava:pkg/jsc"
 // test binary, so a JSC build without it would fail to link every test in the package,
 // not just the ones that read it. Missing, each answers nil/false and the calling test
 // fails with that reason. core:sys/posix's dlsym, with a nil handle (RTLD_DEFAULT on
-// glibc), the lookup heap_size_bytes makes through its file-private binding.
+// glibc), the lookup heap_size_bytes makes through jsc.private_symbol.
 @(private = "file")
 Collect_Now_Proc :: #type proc "c" (ctx: jsc.JSContextRef)
 @(private = "file")

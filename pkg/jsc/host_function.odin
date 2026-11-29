@@ -48,14 +48,6 @@ CALL_FRAME_THIS_SLOT :: 5
 CALL_FRAME_FIRST_ARG_SLOT :: 6
 
 when ODIN_OS == .Linux {
-	foreign import libdl_host "system:dl"
-
-	@(default_calling_convention = "c")
-	foreign libdl_host {
-		@(private = "file", link_name = "dlsym")
-		host_dlsym :: proc(handle: rawptr, name: cstring) -> rawptr ---
-	}
-
 	// JSFunction* JSC::JSFunction::create(VM&, JSGlobalObject*, unsigned length,
 	//   const String& name, NativeFunction, ImplementationVisibility, Intrinsic,
 	//   NativeFunction ctor, const DOMJIT::Signature*)
@@ -229,13 +221,12 @@ when ODIN_OS == .Linux {
 		// Resolved once even across a transient retry: dlsym is the expensive half
 		// and its answer is definitive either way.
 		if g_host_create == nil {
-			pc := host_dlsym(
-				nil,
+			pc := private_symbol(
 				"_ZN3JSC10JSFunction6createERNS_2VMEPNS_14JSGlobalObjectEjRKN3WTF6StringENS5_11FunctionPtrILNS5_6PtrTagE1EFlS4_PNS_9CallFrameEELNS5_18FunctionAttributesE2EEENS_24ImplementationVisibilityENS_9IntrinsicESF_PKNS_6DOMJIT9SignatureE",
 			)
-			pl := host_dlsym(nil, "_ZN3JSC12JSLockHolderC1EPNS_14JSGlobalObjectE")
-			pd := host_dlsym(nil, "_ZN3JSC12JSLockHolderD1Ev")
-			pt := host_dlsym(nil, "_ZN3JSC2VM14throwExceptionEPNS_14JSGlobalObjectENS_7JSValueE")
+			pl := private_symbol("_ZN3JSC12JSLockHolderC1EPNS_14JSGlobalObjectE")
+			pd := private_symbol("_ZN3JSC12JSLockHolderD1Ev")
+			pt := private_symbol("_ZN3JSC2VM14throwExceptionEPNS_14JSGlobalObjectENS_7JSValueE")
 
 			if pc == nil || pl == nil || pd == nil || pt == nil {
 				debug_log("hostfn: dlsym miss")
@@ -362,7 +353,7 @@ when ODIN_OS == .Linux {
 	host_non_constructor_available :: proc() -> bool {
 		if !g_not_ctor_checked {
 			g_not_ctor_checked = true
-			g_not_ctor = host_dlsym(nil, "_ZN3JSC29callHostFunctionAsConstructorEPNS_14JSGlobalObjectEPNS_9CallFrameE")
+			g_not_ctor = private_symbol("_ZN3JSC29callHostFunctionAsConstructorEPNS_14JSGlobalObjectEPNS_9CallFrameE")
 		}
 
 		return g_not_ctor != nil

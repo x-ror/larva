@@ -40,14 +40,6 @@ package jsc
 // the page's heap plus whatever earlier pages on the VM left that no collection has
 // reclaimed yet.
 when ODIN_OS == .Linux {
-	foreign import libdl_heap "system:dl"
-
-	@(default_calling_convention = "c")
-	foreign libdl_heap {
-		@(private = "file", link_name = "dlsym")
-		heap_dlsym :: proc(handle: rawptr, name: cstring) -> rawptr ---
-	}
-
 	@(private = "file")
 	Memory_Stats_Proc :: #type proc "c" (ctx: JSContextRef) -> JSObjectRef
 
@@ -71,7 +63,7 @@ when ODIN_OS == .Linux {
 
 		if !g_heap_checked {
 			if g_heap_stats == nil {
-				p := heap_dlsym(nil, "JSGetMemoryUsageStatistics")
+				p := private_symbol("JSGetMemoryUsageStatistics")
 
 				if p == nil {
 					g_heap_checked = true // definitive: this JSC does not export it

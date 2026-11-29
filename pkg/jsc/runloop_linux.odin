@@ -111,14 +111,6 @@ foreign glib {
 	g_main_context_check :: proc(ctx: rawptr, max_priority: i32, fds: [^]GPollFD, n_fds: i32) -> gboolean ---
 }
 
-foreign import libdl_runloop "system:dl"
-
-@(default_calling_convention = "c")
-foreign libdl_runloop {
-	@(private = "file", link_name = "dlsym")
-	runloop_dlsym :: proc(handle: rawptr, name: cstring) -> rawptr ---
-}
-
 @(private = "file")
 Disable_GC_Timer_Proc :: #type proc "c" ()
 @(private = "file")
@@ -188,7 +180,7 @@ runloop_before_vm :: proc() -> (pushed: bool) {
 	}
 
 	sync.once_do(&g_gc_timer_once, proc "contextless" () {
-		p := runloop_dlsym(nil, "JSDisableGCTimer")
+		p := private_symbol("JSDisableGCTimer")
 
 		if p != nil {
 			(transmute(Disable_GC_Timer_Proc)p)()
@@ -451,7 +443,7 @@ collect_garbage_now :: proc(ctx: JSContextRef) -> bool {
 	// A missing symbol is the library's shape, so one dlsym per thread decides it.
 	if !g_collect_checked {
 		g_collect_checked = true
-		g_collect = transmute(Collect_Now_Proc)runloop_dlsym(nil, "JSSynchronousGarbageCollectForDebugging")
+		g_collect = transmute(Collect_Now_Proc)private_symbol("JSSynchronousGarbageCollectForDebugging")
 	}
 
 	collect := g_collect
