@@ -683,6 +683,8 @@ try {
   die(err.message);
 }
 
+const ODIN_TRACKER_LINE = /\[ERROR\] --- \[[^\]]*\] <\s*[\d.]+\w*\s*\/\s*[\d.]+\w*> </;
+
 async function gateOdin(pkg, testName, timeout) {
   if (existsSync(NATIVE_DEPS)) {
     const n = await capture(NATIVE_DEPS, [], { cwd: ROOT, timeout: GATE_TIMEOUT_MS });
@@ -733,7 +735,14 @@ async function gateOdin(pkg, testName, timeout) {
   // assert that fires has none of those lines, only "[FATAL] … runtime assertion:",
   // so [FATAL] is the fallback: first, it would shadow the signal summary, which a
   // caught signal also prints a [FATAL] line ahead of.
-  const lines = text.split('\n');
+  //
+  // core/testing's memory tracker lists every allocation still live when a test ends as
+  // an [ERROR] line, `<  cur/ peak> <total> (n/m) :: pkg.test`. Under the leak define (a
+  // leak-checked package) a test that panics or crashes leaves some, printed after the
+  // [FATAL] line that says why and ahead of the "Signal caught:" summary: read as the
+  // first [ERROR] they turned a panic or a segfault into an allocation size. They are
+  // never why; "Memory failure in `…`", the leak verdict, is a separate line.
+  const lines = text.split('\n').filter((l) => !ODIN_TRACKER_LINE.test(l));
   const err =
     lines.find(
       (l) => l.includes('[ERROR]') || l.includes('Error:') || l.includes('Signal caught:'),

@@ -1398,6 +1398,53 @@ test('second is second', () => {
     );
   });
 
+  test("an odin: gate reads past the memory tracker's [ERROR] lines to why the test died", async () => {
+    // Under the leak define (a leak-checked package) a test that panics or crashes still
+    // has allocations live, and core/testing lists each as an [ERROR] line — after the
+    // [FATAL] line that says why, ahead of the "Signal caught:" summary. Read as the
+    // first [ERROR], the detail was an allocation size, and both kinds of entry read
+    // WRONG REASON (jar_uses_only_its_allocator's panic, the html shim's segfault).
+    const TRACKER = '[ERROR] --- [t] <  87.40KiB/ 173.31KiB> < 116.36KiB> (   22/  304) :: main.t';
+    const cases = [
+      ['[FATAL] --- [c.odin:384:p()] panic: mem: panic allocator, .Alloc called', null],
+      [
+        '[FATAL] --- [t] Caught signal to stop test #0 main.t for: Segmentation_Fault.',
+        ' - main.t \tSignal caught: Segmentation_Fault',
+      ],
+    ];
+    for (const [fatal, summary] of cases) {
+      const want = summary ? 'Signal caught: Segmentation_Fault' : 'panic allocator, .Alloc called';
+      await withTree([entry({ gate: 'odin:pkg:main.t', expect_detail: want })], {}, async (dir) => {
+        // The built test, as a file: the lines carry characters a shell line would eat.
+        const died = join(dir, 'died.sh');
+        writeFileSync(
+          died,
+          '#!/bin/sh\ncat <<"EOF"\n' +
+            [fatal, TRACKER, summary ?? ''].join('\n') +
+            '\nEOF\nexit 1\n',
+        );
+        const odin = join(dir, 'odin-died-stub.sh');
+        writeFileSync(
+          odin,
+          '#!/bin/sh\nfor a in "$@"; do case "$a" in -out:*) out="${a#-out:}" ;; esac; done\n' +
+            'mkdir -p "$(dirname "$out")"\n' +
+            'if grep -q BROKEN "$(dirname "$0")/fx/src.mjs"; then cp "$(dirname "$0")/died.sh" "$out"\n' +
+            `else printf '%s\\n' '#!/bin/sh' 'echo "All tests were successful."' > "$out"; fi\n` +
+            'chmod +x "$out"\n',
+        );
+        chmodSync(odin, 0o755);
+        const { status, out } = await runClean(dir, [], { ODIN: odin });
+        // Read as why, the tracker's line gave WRONG REASON with it as the got: line.
+        assert.match(
+          out,
+          /\.\.\. [\d.]+s killed \(/,
+          `the tracker's line was read as why the test died:\n${out}`,
+        );
+        assert.equal(status, 0, out);
+      });
+    }
+  });
+
   test('an odin: gate reports a runtime assertion by its [FATAL] line', async () => {
     // An Odin assert that fires in a test prints "[FATAL] … runtime assertion: <message>"
     // and no [ERROR] line. Without the [FATAL] line the only detail was "odin test exited

@@ -7400,9 +7400,9 @@
     },
     {
       "name": "make-test-one.test.mjs dies when a package is dropped from LEAK_CHECKED_PKGS",
-      "why": "A package dropped from the list keeps running its tests, just without failing on a leak; a check that reads the list from the Makefile follows the drop and cannot see it.",
+      "why": "A package dropped from the list keeps running its tests, just without failing on a leak; a check that reads the list from scripts/leak-checked.mk (the Makefile and the mutation gate do) follows the drop and cannot see it.",
       "class": "gate",
-      "source": "Makefile",
+      "source": "scripts/leak-checked.mk",
       "find": "LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls pkg/http/proxy",
       "replace": "LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls",
       "gate": "node-test:scripts/make-test-one.test.mjs",
@@ -7932,6 +7932,17 @@
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a web: entry's timeout_ms reaches the oracle runner as its case bound, the mutant run only",
       "expect_detail": "did not reach the oracle runner as CASE_TIMEOUT_SEC"
+    },
+    {
+      "name": "the runner tests die when an odin: gate reads the memory tracker's [ERROR] line as why a test died",
+      "why": "Under the leak define a panicking or crashing test also lists its live allocations as [ERROR] lines; taken as the detail, every panic and segfault pin in a leak-checked package read WRONG REASON.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  const lines = text.split('\\n').filter((l) => !ODIN_TRACKER_LINE.test(l));",
+      "replace": "  const lines = text.split('\\n');",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate reads past the memory tracker's [ERROR] lines to why the test died",
+      "expect_detail": "the tracker's line was read as why"
     }
   ]
 }
