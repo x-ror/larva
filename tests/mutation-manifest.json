@@ -570,8 +570,8 @@
       "name": "runner_busy_page_is_not_held_up_by_a_waiting_sibling dies when a page loop may block in its own poll",
       "why": "A page loop that blocks in its own poll sleeps through the round until its timer, so a sibling 1 s from its only timer is reported before a busy page that needs 30 rounds of ~4 ms.",
       "source": "pkg/runtime/page_runner.odin",
-      "find": "\trp.loop.never_block = true\n",
-      "replace": "\trp.loop.never_block = false\n",
+      "find": "\t\tnever_block = true,\n",
+      "replace": "\t\tnever_block = false,\n",
       "gate": "odin:pkg/runtime:lava_runtime.runner_busy_page_is_not_held_up_by_a_waiting_sibling",
       "expect_detail": "it waited on its sibling's timers"
     },
@@ -2531,15 +2531,6 @@
       "replace": "message = msg, is_allocated = false})",
       "gate": "odin:pkg/runtime:lava_runtime.runner_churn_of_mixed_fates_frees_everything_it_allocates",
       "expect_detail": "runner allocator leaked"
-    },
-    {
-      "name": "runner_churn_of_mixed_fates_frees_everything_it_allocates dies when a page loop is freed through the runner allocator",
-      "why": "Page loops are heap memory (a worker grows the loop's async_queue from its own thread, so loop.allocator must be thread-safe); freeing one through the runner allocator hands the embedder memory it never allocated.",
-      "source": "pkg/runtime/page_runner.odin",
-      "find": "\tfree(rp.loop, runtime.heap_allocator())\n",
-      "replace": "\tfree(rp.loop)\n",
-      "gate": "odin:pkg/runtime:lava_runtime.runner_churn_of_mixed_fates_frees_everything_it_allocates",
-      "expect_detail": "free(s) through the runner allocator of memory it never allocated"
     },
     {
       "name": "cpu_budget_spent_in_the_install_is_reported_by_the_result_alone dies when a killed install reports its termination",
@@ -6259,6 +6250,42 @@
       "replace": "",
       "gate": "odin:pkg/runtime:lava_runtime.a_polled_function_is_held_to_the_heap_limit",
       "expect_detail": "polls over its heap limit"
+    },
+    {
+      "name": "runner_page_loops_allocate_on_the_heap dies when a page loop takes the runner allocator",
+      "why": "A worker grows the loop's async_queue from its own thread, so loop.allocator must be thread-safe, which the runner's need not be. Replaces the entry for the loop struct's own free, which went with that allocation: the struct is inside Page.",
+      "source": "pkg/runtime/page_runner.odin",
+      "find": "\t\tallocator = runtime.heap_allocator(),\n",
+      "replace": "\t\tallocator = runner.allocator,\n",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_page_loops_allocate_on_the_heap",
+      "expect_detail": "a page loop is not on the heap"
+    },
+    {
+      "name": "runner_page_loops_allocate_on_the_heap dies when page_create does not attach the loop to the pool it was given",
+      "why": "The page would make a private pool, and its close would wait on the runner thread for whatever its worker is blocked in (#34).",
+      "source": "pkg/runtime/page.odin",
+      "find": "\t\t\teventloop.pool_attach(&page.own_loop, loop.workers)\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_page_loops_allocate_on_the_heap",
+      "expect_detail": "a page loop is not on the runner's pool"
+    },
+    {
+      "name": "page_api_lifecycle_frees_everything_it_allocates dies when page_close does not finish the loop",
+      "why": "Every page would leave its loop's containers and wakeup pipe behind.",
+      "source": "pkg/runtime/page.odin",
+      "find": "\tif page.loop != nil {\n\t\teventloop.close_finish(page.loop)\n\t}\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.page_api_lifecycle_frees_everything_it_allocates",
+      "expect_detail": "the page leaked"
+    },
+    {
+      "name": "page_close_reports_before_the_loop_goes dies when page_close reports after the loop's close",
+      "why": "A top-level throw's report would wait behind the join of a blocked pool worker.",
+      "source": "pkg/runtime/page.odin",
+      "find": "\tif report != nil {\n\t\treport(page.result, report_data)\n\t}\n",
+      "replace": "\tif page.loop != nil {\n\t\tpage.loop.destroyed = true\n\t}\n\n\tif report != nil {\n\t\treport(page.result, report_data)\n\t}\n",
+      "gate": "odin:pkg/runtime:lava_runtime.page_close_reports_before_the_loop_goes",
+      "expect_detail": "the report hook ran after the loop was destroyed"
     }
   ]
 }

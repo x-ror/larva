@@ -2,7 +2,6 @@
 package lava_runtime
 
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 
 // Function.prototype.toString's mask and the registry behind it (internal/native_shape,
 // #114) are per realm: each page's context builds its own at its loader's eval, and
@@ -44,9 +43,7 @@ for (const k of Object.keys(want)) {
 @(test)
 native_shape_mask_is_per_page :: proc(t: ^testing.T) {
 	run_page :: proc(t: ^testing.T, source: string) {
-		loop := eventloop.init()
-		// eval consumes (destroys) the loop on every path; do not destroy it here.
-		result := eval(source, "<native-shape-test>", &loop)
+		result := eval(source, "<native-shape-test>", .Virtual)
 		defer result_destroy(&result)
 		testing.expectf(t, result.status == .Ok, "page failed: status=%v message=%q", result.status, result.message)
 	}

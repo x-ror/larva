@@ -3,7 +3,6 @@ package lava_runtime
 
 import "core:strings"
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 
 // Pins the Window global surface boundaries Chrome cannot check: internal `__lava*` hooks
 // must not leak onto `globalThis` (sync or after top-level drain), and classic-script-only
@@ -36,9 +35,7 @@ setTimeout(function () {
 
 @(test)
 global_surface_has_no_lava_internals :: proc(t: ^testing.T) {
-	loop := eventloop.init()
-	// eval consumes (destroys) the loop on every path; do not destroy it here.
-	result := eval(GLOBAL_SURFACE_INTERNALS_SCRIPT, "<global-surface-internals-test>", &loop, false)
+	result := eval(GLOBAL_SURFACE_INTERNALS_SCRIPT, "<global-surface-internals-test>", .Virtual, false)
 	defer result_destroy(&result)
 
 	testing.expectf(

@@ -154,7 +154,8 @@ keep :: proc(resp: Response, user_data: rawptr) {
 
 @(private = "file")
 run_fetch :: proc(req: Request) -> (resp: Response, err: Error) {
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 	err = fetch(&loop, req, keep, &resp)
 	eventloop.run(&loop)
 	eventloop.destroy(&loop)

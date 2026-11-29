@@ -18,7 +18,6 @@ import "core:strings"
 import "core:sync"
 import "core:sys/linux"
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
 import testutil "lava:pkg/testutil"
 
@@ -32,8 +31,7 @@ repeated_eval_reuses_pooled_vm_census :: proc(t: ^testing.T) {
 		return
 	}
 	run_one :: proc(t: ^testing.T) {
-		loop := eventloop.init()
-		result := eval("globalThis.x = [1, 2, 3].map(n => n * 2).join(',');", "<vm-pool-test>", &loop, false)
+		result := eval("globalThis.x = [1, 2, 3].map(n => n * 2).join(',');", "<vm-pool-test>", .Virtual, false)
 		defer result_destroy(&result)
 		testing.expect_value(t, result.status, Status.Ok)
 	}
@@ -428,10 +426,9 @@ cpu_budget_spent_in_the_install_is_reported_by_the_result_alone :: proc(t: ^test
 		linux.dup2(capture, 2)
 
 		page: Page
-		loop := eventloop.init(real_time = true)
-		live := page_create(&page, "<install-kill>", &loop, limits = {cpu_budget = 1e-6})
+		live := page_create(&page, "<install-kill>", {clock = .Real_Time}, limits = {cpu_budget = 1e-6})
 		loader_reached := page.state != nil && page.state.roots[.Loader] != nil
-		result, _ := page_close(&page)
+		result := page_close(&page)
 		defer result_destroy(&result)
 
 		linux.dup2(saved, 2)

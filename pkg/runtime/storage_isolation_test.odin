@@ -1,7 +1,6 @@
 package lava_runtime
 
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 
 // Web Storage is per page (pkg/runtime/js/internal/storage.js: both areas live in the
 // module's closure, which the loader instantiates afresh for every page's context).
@@ -26,9 +25,7 @@ if (localStorage.getItem('k') !== null || 'named' in localStorage || sessionStor
 @(test)
 storage_is_per_page :: proc(t: ^testing.T) {
 	run :: proc(t: ^testing.T, source: string, what: string) {
-		loop := eventloop.init()
-		// eval consumes (destroys) the loop on every path.
-		result := eval(source, "<storage-isolation-test>", &loop, false)
+		result := eval(source, "<storage-isolation-test>", .Virtual, false)
 		defer result_destroy(&result)
 		testing.expectf(t, result.status == .Ok, "%s: status=%v message=%q", what, result.status, result.message)
 	}

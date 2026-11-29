@@ -64,7 +64,8 @@ expect_events :: proc(t: ^testing.T, actual: []int, expected: []int) {
 
 @(test)
 immediates_run_after_due_timers :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -79,7 +80,8 @@ immediates_run_after_due_timers :: proc(t: ^testing.T) {
 
 @(test)
 cleared_immediate_does_not_run :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -93,7 +95,8 @@ cleared_immediate_does_not_run :: proc(t: ^testing.T) {
 
 @(test)
 interval_repeats_until_cleared :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -109,7 +112,8 @@ interval_repeats_until_cleared :: proc(t: ^testing.T) {
 
 @(test)
 timers_are_ordered_by_due_time_then_insertion :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -130,7 +134,8 @@ timers_are_ordered_by_due_time_then_insertion :: proc(t: ^testing.T) {
 
 @(test)
 cleared_timeout_disposes_binding :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -148,7 +153,8 @@ cleared_timeout_disposes_binding :: proc(t: ^testing.T) {
 
 @(test)
 fired_timeout_is_not_disposed :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -163,7 +169,8 @@ fired_timeout_is_not_disposed :: proc(t: ^testing.T) {
 
 @(test)
 cleared_immediate_disposes_binding :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -178,7 +185,8 @@ cleared_immediate_disposes_binding :: proc(t: ^testing.T) {
 
 @(test)
 cleared_pending_interval_disposes_binding :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -194,7 +202,8 @@ cleared_pending_interval_disposes_binding :: proc(t: ^testing.T) {
 
 @(test)
 interval_cleared_from_own_callback_disposes_binding :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -211,7 +220,8 @@ interval_cleared_from_own_callback_disposes_binding :: proc(t: ^testing.T) {
 
 @(test)
 timer_scheduled_by_timer_waits_for_next_turn :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -250,7 +260,8 @@ spin_400_then_zero_timer :: proc(loop: ^Loop, user_data: rawptr) {
 // (tests/web/cases/timers-due-mid-callback); ordering by deadline gave A,B,C.
 @(test)
 zero_delay_timer_runs_before_a_timer_that_fell_due_during_its_creator :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -287,7 +298,8 @@ record_2_then_zero_timer :: proc(loop: ^Loop, user_data: rawptr) {
 // T behind W; ordering them by deadline put T ahead of Z.
 @(test)
 due_timer_is_queued_between_tasks :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -326,7 +338,8 @@ record_fire_time_overrun_700 :: proc(loop: ^Loop, user_data: rawptr) {
 // clock after it 200,1100,1300; catching up every missed beat 200,900,900.
 @(test)
 interval_rearms_on_its_schedule_grid :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -367,7 +380,8 @@ record_interval_zero_timer_first_fire :: proc(loop: ^Loop, user_data: rawptr) {
 // Re-arming after the callback gave I1,Z,I2,I3.
 @(test)
 interval_rearms_before_its_callback :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -398,7 +412,8 @@ record_fire_time_and_chain_zero_timer :: proc(loop: ^Loop, user_data: rawptr) {
 // tests/web/cases/timers-nesting-clamp by order instead of by clock).
 @(test)
 nested_timeouts_clamp_to_4ms_past_level_5 :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -430,7 +445,8 @@ record_fire_time_clear_at_10 :: proc(loop: ^Loop, user_data: rawptr) {
 @(test)
 nested_intervals_clamp_to_4ms_past_level_5 :: proc(t: ^testing.T) {
 	{
-		loop := init()
+		loop: Loop
+		init(&loop)
 		defer destroy(&loop)
 
 		rec := Recorder{}
@@ -443,7 +459,8 @@ nested_intervals_clamp_to_4ms_past_level_5 :: proc(t: ^testing.T) {
 	}
 
 	{
-		loop := init()
+		loop: Loop
+		init(&loop)
 		defer destroy(&loop)
 
 		rec := Recorder{}
@@ -495,7 +512,8 @@ rearming_dispose :: proc(user_data: rawptr) {
 @(test)
 cleared_timer_stays_cleared_when_its_dispose_arms_timers :: proc(t: ^testing.T) {
 	for delay in ([2]u64{0, 10}) {
-		loop := init()
+		loop: Loop
+		init(&loop)
 		r := Rearming_Dispose {
 			loop  = &loop,
 			delay = delay == 0 ? 0 : 1,
@@ -535,7 +553,8 @@ record_and_rearm_debounced :: proc(loop: ^Loop, user_data: rawptr) {
 // and only that one fires.
 @(test)
 ready_index_holds_only_live_queued_timers :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -594,7 +613,8 @@ record_and_yield :: proc(loop: ^Loop, user_data: rawptr) {
 //   - running drain_async on resume runs the completion (6) between t1 and t2.
 @(test)
 suspended_timers_phase_resumes_the_same_turn :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -628,7 +648,8 @@ suspended_timers_phase_resumes_the_same_turn :: proc(t: ^testing.T) {
 // page runner closes the page with them unrun.
 @(test)
 suspended_turn_with_only_unreffed_timers_left_is_not_idle :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -654,7 +675,8 @@ suspended_turn_with_only_unreffed_timers_left_is_not_idle :: proc(t: ^testing.T)
 // read as alive forever while no tick ever made progress.
 @(test)
 suspended_turn_is_resumed_after_its_due_timers_are_cleared :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -677,7 +699,8 @@ suspended_turn_is_resumed_after_its_due_timers_are_cleared :: proc(t: ^testing.T
 
 @(test)
 unreffed_timer_does_not_keep_loop_alive :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -693,7 +716,8 @@ unreffed_timer_does_not_keep_loop_alive :: proc(t: ^testing.T) {
 
 @(test)
 refd_timer_keeps_loop_alive :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -722,7 +746,8 @@ wakeup_worker :: proc(data: rawptr) {
 
 @(test)
 wakeup_unblocks_blocking_poll :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	// Keep the worker handle (self_cleanup=false) and join it before destroy. Defers
@@ -759,7 +784,8 @@ async_worker :: proc(data: rawptr) {
 
 @(test)
 async_handoff_runs_posted_callback :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -800,7 +826,8 @@ async_handoff_runs_posted_callback :: proc(t: ^testing.T) {
 // passed, and passed just as well with the fix reverted.
 @(test)
 run_until_idle_waits_out_a_stale_wakeup :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -826,7 +853,8 @@ run_until_idle_waits_out_a_stale_wakeup :: proc(t: ^testing.T) {
 
 @(test)
 run_ignores_stale_wakeup_while_async_is_active :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -873,7 +901,8 @@ pool_test_done :: proc(loop: ^Loop, user_data: rawptr) {
 
 @(test)
 threadpool_runs_work_offloop_and_completes_on_loop :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -901,7 +930,8 @@ threadpool_shutdown_joins_inflight_work :: proc(t: ^testing.T) {
 	// Submitting then destroying without running the loop must not hang or leak: the
 	// worker is joined, the job wrapper is freed, and the dropped completion's task is
 	// never invoked (so the freed wrapper is not dereferenced).
-	loop := init()
+	loop: Loop
+	init(&loop)
 	job := Pool_Test_Job{}
 	testing.expect(t, pool_submit(&loop, pool_test_work, pool_test_done, &job))
 	destroy(&loop) // joins the worker mid-flight; reaching the next line is the assertion
@@ -925,7 +955,8 @@ threadpool_shutdown_disposes_undelivered_jobs :: proc(t: ^testing.T) {
 	// A queued backlog (more jobs than workers) torn down before the loop ever runs:
 	// no completion is delivered, so every job's `dispose` must run exactly once (and
 	// its `done` never does), letting a caller release user_data on abnormal teardown.
-	loop := init()
+	loop: Loop
+	init(&loop)
 	disposed := 0
 	N :: 16
 	jobs: [N]Pool_Dispose_Job
@@ -998,7 +1029,8 @@ run_resets_temp_allocator_each_tick :: proc(t: ^testing.T) {
 	mem.arena_init(&arena, buf[:])
 	context.temp_allocator = mem.arena_allocator(&arena)
 
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -1017,7 +1049,8 @@ run_resets_temp_allocator_each_tick :: proc(t: ^testing.T) {
 
 @(test)
 async_cancel_undoes_begin :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	// async_begin marks an off-loop op in flight; if dispatch then fails (e.g. a
@@ -1033,7 +1066,8 @@ async_cancel_undoes_begin :: proc(t: ^testing.T) {
 
 @(test)
 backend_error_stops_run_drivers :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	// An in-flight off-loop op keeps the loop alive: has_pending_work stays true,
@@ -1054,7 +1088,8 @@ backend_error_stops_run_drivers :: proc(t: ^testing.T) {
 
 @(test)
 cancelled_heap_timer_is_skipped_and_uncounted :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -1080,7 +1115,8 @@ record_now :: proc(loop: ^Loop, user_data: rawptr) {
 
 @(test)
 many_timers_fire_in_sorted_order :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Recorder{}
@@ -1137,7 +1173,8 @@ watch_fd_fires_on_readable_socket :: proc(t: ^testing.T) {
 	defer net.close(client)
 	defer net.close(server)
 
-	loop := init(real_time = true)
+	loop: Loop
+	init(&loop, real_time = true)
 	defer destroy(&loop)
 
 	probe := IO_Probe {
@@ -1227,7 +1264,8 @@ io_count_accounting_is_idempotent :: proc(t: ^testing.T) {
 	defer net.close(client)
 	defer net.close(server)
 
-	loop := init(real_time = true)
+	loop: Loop
+	init(&loop, real_time = true)
 	defer destroy(&loop)
 
 	w := IO_Watcher {
@@ -1292,7 +1330,8 @@ immediate_chain_does_not_starve_io :: proc(t: ^testing.T) {
 	defer net.close(client)
 	defer net.close(server)
 
-	loop := init(real_time = true)
+	loop: Loop
+	init(&loop, real_time = true)
 	defer destroy(&loop)
 
 	st := Immediate_Starvation {
@@ -1377,7 +1416,8 @@ unwatch_fd_drops_stale_io_completion :: proc(t: ^testing.T) {
 	defer net.close(client)
 	defer net.close(server)
 
-	loop := init(real_time = true)
+	loop: Loop
+	init(&loop, real_time = true)
 	defer destroy(&loop)
 
 	counter := Watch_Counter{}
@@ -1431,7 +1471,8 @@ rewatch_after_unwatch_dispatches_live_watcher :: proc(t: ^testing.T) {
 	defer net.close(client)
 	defer net.close(server)
 
-	loop := init(real_time = true)
+	loop: Loop
+	init(&loop, real_time = true)
 	defer destroy(&loop)
 
 	stale := Watch_Counter{}
@@ -1496,7 +1537,8 @@ repeated_unwatch_never_dispatches_stale :: proc(t: ^testing.T) {
 	defer net.close(client)
 	defer net.close(server)
 
-	loop := init(real_time = true)
+	loop: Loop
+	init(&loop, real_time = true)
 	defer destroy(&loop)
 
 	counter := Watch_Counter{}
@@ -1570,7 +1612,8 @@ rewatch_within_callback_keeps_watcher_live :: proc(t: ^testing.T) {
 	defer net.close(client)
 	defer net.close(server)
 
-	loop := init(real_time = true)
+	loop: Loop
+	init(&loop, real_time = true)
 	defer destroy(&loop)
 
 	// Make the fd permanently readable (the byte is never consumed), so each fresh
@@ -1633,7 +1676,8 @@ test_lcg :: proc(s: ^u64) -> u64 {
 // find it at its current slot (not its insertion slot) and remove it without tombstones.
 @(test)
 timer_index_consistent_after_siftup_and_cancel :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 	rec := Recorder{}
 	defer delete(rec.events)
@@ -1660,7 +1704,8 @@ timer_index_consistent_after_siftup_and_cancel :: proc(t: ^testing.T) {
 // re-armed instance via the index and remove it cleanly.
 @(test)
 interval_rearm_then_external_cancel :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 	rec := Recorder{}
 	defer delete(rec.events)
@@ -1683,7 +1728,8 @@ interval_rearm_then_external_cancel :: proc(t: ^testing.T) {
 // Randomized arm/cancel churn: the id->slot invariant must hold after every operation.
 @(test)
 timer_index_invariant_under_random_churn :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 	rec := Recorder{}
 	defer delete(rec.events)

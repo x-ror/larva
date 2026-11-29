@@ -54,7 +54,7 @@ held_dispose :: proc(user_data: rawptr) {
 close_begin_never_disposes_a_job_its_worker_is_running :: proc(t: ^testing.T) {
 	heap := runtime.heap_allocator()
 	loop := new(Loop, heap)
-	loop^ = init(heap)
+	init(loop, heap)
 	job := new(Held_Job, heap)
 	testing.expect(t, pool_submit(loop, held_work, held_done, job, held_dispose, held_cancel))
 	deadline := time.tick_add(time.tick_now(), 2 * time.Second)

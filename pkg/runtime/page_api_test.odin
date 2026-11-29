@@ -82,8 +82,7 @@ page_create_then_run_script_ends_like_page_open :: proc(t: ^testing.T) {
 @(test)
 page_run_script_runs_once :: proc(t: ^testing.T) {
 	page: Page
-	loop: eventloop.Loop
-	open_web_page(t, &page, &loop, `globalThis.runs = 1;`)
+	open_web_page(t, &page, `globalThis.runs = 1;`)
 	defer close_page(&page)
 
 	again := page_run_script(&page, `globalThis.runs = 2; 'again'`, "<page-api>", true)
@@ -99,8 +98,7 @@ page_run_script_runs_once :: proc(t: ^testing.T) {
 @(test)
 page_eval_sees_the_page_and_returns_its_completion :: proc(t: ^testing.T) {
 	page: Page
-	loop: eventloop.Loop
-	open_web_page(t, &page, &loop, `globalThis.a = 40;`)
+	open_web_page(t, &page, `globalThis.a = 40;`)
 	defer close_page(&page)
 
 	v, ok := page_eval(&page, `var b = a + 1; b`)
@@ -117,8 +115,7 @@ page_eval_sees_the_page_and_returns_its_completion :: proc(t: ^testing.T) {
 @(test)
 page_eval_throw_leaves_the_page_usable :: proc(t: ^testing.T) {
 	page: Page
-	loop: eventloop.Loop
-	open_web_page(t, &page, &loop, `globalThis.n = 1;`)
+	open_web_page(t, &page, `globalThis.n = 1;`)
 
 	_, ok := page_eval(&page, `throw new Error('from page_eval')`)
 	testing.expect(t, !ok, "a throwing page_eval reported ok")
@@ -128,9 +125,8 @@ page_eval_throw_leaves_the_page_usable :: proc(t: ^testing.T) {
 	testing.expect(t, ok2, "page_eval after a thrown one was refused")
 	testing.expect_value(t, eval_number(&page, v), 2)
 
-	result, busy := page_close(&page)
+	result := page_close(&page)
 	defer result_destroy(&result)
-	testing.expect(t, busy == nil, "page_close handed back a busy loop")
 	testing.expect_value(t, result.status, Status.Ok)
 	testing.expect_value(t, result.exit_code, 0)
 }
@@ -140,8 +136,7 @@ page_eval_throw_leaves_the_page_usable :: proc(t: ^testing.T) {
 @(test)
 page_eval_cpu_budget_kill_finishes_the_page :: proc(t: ^testing.T) {
 	page: Page
-	loop: eventloop.Loop
-	open_web_page(t, &page, &loop, `globalThis.n = 1;`, KILL_LIMITS)
+	open_web_page(t, &page, `globalThis.n = 1;`, KILL_LIMITS)
 
 	_, ok := page_eval(&page, `for (;;) {}`)
 	testing.expect(t, !ok, "a page_eval killed by the CPU budget reported ok")
@@ -150,7 +145,7 @@ page_eval_cpu_budget_kill_finishes_the_page :: proc(t: ^testing.T) {
 	_, ok = page_eval(&page, `n`)
 	testing.expect(t, !ok, "page_eval on a killed page was not refused")
 
-	result, _ := page_close(&page)
+	result := page_close(&page)
 	defer result_destroy(&result)
 	testing.expect_value(t, result.status, Status.Execution_Error)
 	testing.expect_value(t, result.kill, Kill_Reason.Cpu_Budget)
@@ -166,8 +161,7 @@ page_eval_cpu_budget_kill_finishes_the_page :: proc(t: ^testing.T) {
 @(test)
 page_eval_protects_one_value_at_a_time :: proc(t: ^testing.T) {
 	page: Page
-	loop: eventloop.Loop
-	open_web_page(t, &page, &loop, `globalThis.n = 1;`)
+	open_web_page(t, &page, `globalThis.n = 1;`)
 	defer close_page(&page)
 
 	sources := []string{`({a:1})`, `({b:2})`, `({c:3})`}
@@ -203,8 +197,7 @@ page_eval_protects_one_value_at_a_time :: proc(t: ^testing.T) {
 @(test)
 page_eval_leaves_the_temp_arena_empty :: proc(t: ^testing.T) {
 	page: Page
-	loop: eventloop.Loop
-	open_web_page(t, &page, &loop, `globalThis.n = 1;`)
+	open_web_page(t, &page, `globalThis.n = 1;`)
 	defer close_page(&page)
 
 	arena: runtime.Arena
@@ -223,19 +216,18 @@ page_eval_leaves_the_temp_arena_empty :: proc(t: ^testing.T) {
 @(test)
 page_run_until_met_after_a_timer :: proc(t: ^testing.T) {
 	page: Page
-	loop: eventloop.Loop
-	open_web_page(t, &page, &loop, `globalThis.done = false; setTimeout(() => { done = true; }, 20);`)
+	open_web_page(t, &page, `globalThis.done = false; setTimeout(() => { done = true; }, 20);`)
 	defer close_page(&page)
 
-	timers := len(loop.timer_index)
+	timers := len(page.loop.timer_index)
 	stop := page_run_until(&page, cond_global_done, nil, 10_000)
 	testing.expect_value(t, stop, Run_Stop.Met)
 	testing.expect(t, !page.finished, "Met finished the page")
 	testing.expectf(
 		t,
-		len(loop.timer_index) == timers - 1,
+		len(page.loop.timer_index) == timers - 1,
 		"page_run_until left %d timers on the loop, want %d (the deadline timer is cleared)",
-		len(loop.timer_index),
+		len(page.loop.timer_index),
 		timers - 1,
 	)
 }
@@ -247,26 +239,24 @@ page_run_until_met_after_a_timer :: proc(t: ^testing.T) {
 @(test)
 page_run_until_met_before_any_tick :: proc(t: ^testing.T) {
 	page: Page
-	loop: eventloop.Loop
 	open_web_page(
 		t,
 		&page,
-		&loop,
 		`globalThis.fired = false; setTimeout(() => { fired = true; }, 0);
 		const s = Date.now(); while (Date.now() - s < 5) {}`,
 	)
 	defer close_page(&page)
 
-	ticks := eventloop.iteration_count(&loop)
+	ticks := eventloop.iteration_count(page.loop)
 	calls := 0
 	stop := page_run_until(&page, cond_count_true, &calls, 10_000)
 	testing.expect_value(t, stop, Run_Stop.Met)
 	testing.expect_value(t, calls, 1)
 	testing.expectf(
 		t,
-		eventloop.iteration_count(&loop) == ticks,
+		eventloop.iteration_count(page.loop) == ticks,
 		"the loop ticked %d time(s) before Met",
-		eventloop.iteration_count(&loop) - ticks,
+		eventloop.iteration_count(page.loop) - ticks,
 	)
 	v, _ := page_eval(&page, `fired`)
 	testing.expect(t, !jsc.JSValueToBoolean(cast(jsc.JSContextRef)page.ctx, v), "a due timer fired before Met")
@@ -278,17 +268,16 @@ page_run_until_met_before_any_tick :: proc(t: ^testing.T) {
 @(test)
 page_run_until_idle_returns_before_the_deadline :: proc(t: ^testing.T) {
 	page: Page
-	loop: eventloop.Loop
-	open_web_page(t, &page, &loop, `globalThis.x = 0; setTimeout(() => { x = 1; }, 5);`)
+	open_web_page(t, &page, `globalThis.x = 0; setTimeout(() => { x = 1; }, 5);`)
 	defer close_page(&page)
 
-	timers := len(loop.timer_index)
+	timers := len(page.loop.timer_index)
 	start := time.tick_now()
 	stop := page_run_until(&page, cond_never, nil, 3_000)
 	elapsed := time.duration_seconds(time.tick_since(start))
 	testing.expect_value(t, stop, Run_Stop.Idle)
 	testing.expectf(t, elapsed < 1.5, "Idle took %.2fs: the deadline timer kept the loop alive", elapsed)
-	testing.expect_value(t, len(loop.timer_index), timers - 1)
+	testing.expect_value(t, len(page.loop.timer_index), timers - 1)
 
 	v, ok := page_eval(&page, `x`)
 	testing.expect(t, ok, "page_eval after Idle was refused")
@@ -306,8 +295,7 @@ page_run_until_returns_at_the_deadline :: proc(t: ^testing.T) {
 	sources := []string{`setTimeout(() => {}, 3000);`, `setInterval(() => {}, 1);`}
 	for source in sources {
 		page: Page
-		loop: eventloop.Loop
-		open_web_page(t, &page, &loop, source)
+		open_web_page(t, &page, source)
 		// Quiesce the heap first. A page whose install allocates past the eden threshold
 		// is collected while it starts, and the incremental sweeper then runs on the
 		// thread's RunLoop every few ms; each run wakes the page loop (its RunLoop
@@ -364,8 +352,7 @@ page_run_until_deadline_survives_page_js_clearing_it :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		page: Page
-		loop: eventloop.Loop
-		open_web_page(t, &page, &loop, c.source, {cpu_budget = 2})
+		open_web_page(t, &page, c.source, {cpu_budget = 2})
 
 		start := time.tick_now()
 		stop := page_run_until(&page, cond_never, nil, 100)
@@ -422,8 +409,7 @@ cond_clear_unreffed_timers :: proc(page: ^Page, user_data: rawptr) -> bool {
 page_run_until_deadline_survives_a_native_clear_of_its_wake :: proc(t: ^testing.T) {
 	for attempt in 0 ..< 10 {
 		page: Page
-		loop: eventloop.Loop
-		open_web_page(t, &page, &loop, `setTimeout(() => {}, 10000); setTimeout(() => {}, 10);`)
+		open_web_page(t, &page, `setTimeout(() => {}, 10000); setTimeout(() => {}, 10);`)
 
 		cleared := 0
 		start := time.tick_now()
@@ -454,14 +440,13 @@ page_run_until_deadline_survives_a_native_clear_of_its_wake :: proc(t: ^testing.
 @(test)
 page_run_until_finished_by_a_kill :: proc(t: ^testing.T) {
 	page: Page
-	loop: eventloop.Loop
-	open_web_page(t, &page, &loop, `setTimeout(() => { for (;;) {} }, 5);`, KILL_LIMITS)
+	open_web_page(t, &page, `setTimeout(() => { for (;;) {} }, 5);`, KILL_LIMITS)
 
 	stop := page_run_until(&page, cond_never, nil, 10_000)
 	testing.expect_value(t, stop, Run_Stop.Finished)
 	testing.expect(t, page.finished, "Finished left the page running")
 
-	result, _ := page_close(&page)
+	result := page_close(&page)
 	defer result_destroy(&result)
 	testing.expect_value(t, result.kill, Kill_Reason.Cpu_Budget)
 }
@@ -476,8 +461,7 @@ page_run_until_finished_by_a_kill :: proc(t: ^testing.T) {
 page_api_lifecycle_frees_everything_it_allocates :: proc(t: ^testing.T) {
 	{
 		warm: Page
-		warm_loop: eventloop.Loop
-		open_web_page(t, &warm, &warm_loop, `1`)
+		open_web_page(t, &warm, `1`)
 		page_eval(&warm, `1`)
 		close_page(&warm)
 	}
@@ -490,13 +474,12 @@ page_api_lifecycle_frees_everything_it_allocates :: proc(t: ^testing.T) {
 	{
 		context.allocator = mem.tracking_allocator(&track)
 		page: Page
-		loop: eventloop.Loop
-		open_web_page(t, &page, &loop, `globalThis.done = false; setTimeout(() => { done = true; }, 5);`)
+		open_web_page(t, &page, `globalThis.done = false; setTimeout(() => { done = true; }, 5);`)
 		page_eval(&page, `var k = 1; k`)
 		page_eval(&page, `throw new Error('k')`)
 		page_eval(&page, `({k})`)
 		testing.expect_value(t, page_run_until(&page, cond_global_done, nil, 10_000), Run_Stop.Met)
-		result, _ := page_close(&page)
+		result := page_close(&page)
 		testing.expect_value(t, result.status, Status.Ok)
 		result_destroy(&result)
 		free_all(context.temp_allocator)
@@ -513,20 +496,17 @@ page_api_lifecycle_frees_everything_it_allocates :: proc(t: ^testing.T) {
 	}
 }
 
-// open_web_page creates a `.Web` page on a fresh real_time loop and runs `source` as
+// open_web_page creates a `.Web` page on a real-time loop and runs `source` as
 // its top-level script, failing the test if either step ends the page.
 @(private = "file")
 open_web_page :: proc(
 	t: ^testing.T,
 	page: ^Page,
-	loop: ^eventloop.Loop,
 	source: string,
 	limits := API_LIMITS,
 	loc := #caller_location,
 ) {
-	loop^ = eventloop.init(real_time = true)
-
-	if !page_create(page, "<page-api>", loop, limits = limits) {
+	if !page_create(page, "<page-api>", {clock = .Real_Time}, limits = limits) {
 		testing.fail_now(t, "page_create refused the page", loc)
 	}
 
@@ -539,21 +519,16 @@ open_web_page :: proc(
 
 @(private = "file")
 close_page :: proc(page: ^Page) {
-	result, busy := page_close(page)
+	result := page_close(page)
 	result_destroy(&result)
-
-	if busy != nil {
-		eventloop.close_finish(busy)
-	}
 }
 
 // run_to_close_via_open drives a page the way eval does: page_open, tick, close.
 @(private = "file")
 run_to_close_via_open :: proc(source, source_name: string) -> Result {
 	page: Page
-	loop := eventloop.init(real_time = true)
 
-	if page_open(&page, source, source_name, &loop, true, limits = API_LIMITS) {
+	if page_open(&page, source, source_name, {clock = .Real_Time}, true, limits = API_LIMITS) {
 		for {
 			if alive, _ := page_tick(&page); !alive {
 				break
@@ -561,7 +536,7 @@ run_to_close_via_open :: proc(source, source_name: string) -> Result {
 		}
 	}
 
-	result, _ := page_close(&page)
+	result := page_close(&page)
 	return result
 }
 
@@ -569,9 +544,8 @@ run_to_close_via_open :: proc(source, source_name: string) -> Result {
 @(private = "file")
 run_to_close_via_create :: proc(source, source_name: string) -> Result {
 	page: Page
-	loop := eventloop.init(real_time = true)
 
-	if page_create(&page, source_name, &loop, limits = API_LIMITS) &&
+	if page_create(&page, source_name, {clock = .Real_Time}, limits = API_LIMITS) &&
 	   page_run_script(&page, source, source_name, true) {
 		for {
 			if alive, _ := page_tick(&page); !alive {
@@ -580,7 +554,7 @@ run_to_close_via_create :: proc(source, source_name: string) -> Result {
 		}
 	}
 
-	result, _ := page_close(&page)
+	result := page_close(&page)
 	return result
 }
 

@@ -3,7 +3,6 @@ package lava_runtime
 
 import "core:strings"
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 
 // Pins eval's `report` hook (runtime.odin, Result_Hook): it fires exactly once per eval,
 // with the Result eval returns, and BEFORE eval's deferred teardown — the loop is not
@@ -16,7 +15,7 @@ import eventloop "lava:pkg/eventloop"
 
 @(private = "file")
 Seen :: struct {
-	loop:          ^eventloop.Loop,
+	page:          ^Page,
 	calls:         int,
 	status:        Status,
 	exit_code:     int,
@@ -32,15 +31,44 @@ record_report :: proc(result: Result, user_data: rawptr) {
 	seen.exit_code = result.exit_code
 	delete(seen.message)
 	seen.message = strings.clone(result.message)
-	seen.loop_was_live = !seen.loop.destroyed
+	seen.loop_was_live = seen.page != nil && seen.page.loop != nil && !seen.page.loop.destroyed
 }
 
 @(private = "file")
 eval_reported :: proc(t: ^testing.T, src: string, echo: bool, seen: ^Seen) -> Result {
-	loop := eventloop.init()
-	seen.loop = &loop
-	defer seen.loop = nil
-	return eval(src, "<report-hook-test>", &loop, echo, nil, nil, record_report, seen)
+	return eval(src, "<report-hook-test>", .Virtual, echo, nil, nil, record_report, seen)
+}
+
+// page_reported runs `src` by eval's three steps, so that the hook can be given the page:
+// eval keeps its own to itself.
+@(private = "file")
+page_reported :: proc(src: string, seen: ^Seen) -> Result {
+	page: Page
+	seen.page = &page
+	defer seen.page = nil
+
+	if page_open(&page, src, "<report-hook-test>", {clock = .Virtual}) {
+		for {
+			if alive, _ := page_tick(&page); !alive {
+				break
+			}
+		}
+	}
+
+	return page_close(&page, report = record_report, report_data = seen)
+}
+
+// The hook runs before page_close tears the loop down, whether the script threw or not.
+@(test)
+page_close_reports_before_the_loop_goes :: proc(t: ^testing.T) {
+	for src in ([]string{"setTimeout(() => {}, 0); throw new Error('early')", "setTimeout(() => {}, 0);"}) {
+		seen: Seen
+		defer delete(seen.message)
+		result := page_reported(src, &seen)
+		defer result_destroy(&result)
+		testing.expect_value(t, seen.calls, 1)
+		testing.expectf(t, seen.loop_was_live, "%q: the report hook ran after the loop was destroyed", src)
+	}
 }
 
 @(test)
@@ -50,7 +78,6 @@ eval_reports_a_top_level_throw_before_teardown :: proc(t: ^testing.T) {
 	result := eval_reported(t, "setTimeout(() => {}, 0); throw new Error('reported-early')", false, &seen)
 	defer result_destroy(&result)
 	testing.expect_value(t, seen.calls, 1)
-	testing.expect(t, seen.loop_was_live, "the report hook ran after eval had destroyed its loop")
 	testing.expect_value(t, seen.status, Status.Execution_Error)
 	testing.expect_value(t, seen.exit_code, 1)
 	testing.expect_value(t, seen.message, "Error: reported-early")
@@ -64,7 +91,6 @@ eval_reports_an_echoed_result_once_before_teardown :: proc(t: ^testing.T) {
 	result := eval_reported(t, "setTimeout(() => {}, 0); 6 * 7", true, &seen)
 	defer result_destroy(&result)
 	testing.expect_value(t, seen.calls, 1)
-	testing.expect(t, seen.loop_was_live, "the report hook ran after eval had destroyed its loop")
 	testing.expect_value(t, seen.status, Status.Ok)
 	testing.expect_value(t, seen.message, "42")
 }

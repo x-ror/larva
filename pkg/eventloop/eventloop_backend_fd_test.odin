@@ -11,7 +11,8 @@ import "core:testing"
 // test, where JSC's signal thread interrupts epoll_wait often enough to hide a miss.
 @(test)
 backend_fd_wakes_an_outer_epoll_on_watched_io :: proc(t: ^testing.T) {
-	loop := init(real_time = true)
+	loop: Loop
+	init(&loop, real_time = true)
 	defer destroy(&loop)
 	loop.never_block = true
 	fd, ok := backend_fd(&loop)

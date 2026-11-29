@@ -1,7 +1,6 @@
 package lava_runtime
 
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 
 // The page's error reporting (pkg/runtime/js/internal/error_event.js, report_uncaught and
 // unhandled_rejection_cb in pkg/runtime/uncaught.odin): an uncaught error is the window's
@@ -51,9 +50,7 @@ setTimeout(function () { throw 't'; });
 @(test)
 error_events_decide_the_exit_code :: proc(t: ^testing.T) {
 	run :: proc(t: ^testing.T, source: string, want: int, what: string) {
-		loop := eventloop.init()
-		// eval consumes (destroys) the loop on every path.
-		result := eval(source, "<error-events-test>", &loop, false)
+		result := eval(source, "<error-events-test>", .Virtual, false)
 		defer result_destroy(&result)
 		testing.expectf(
 			t,

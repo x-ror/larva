@@ -45,7 +45,7 @@ page_scripts_free_the_jobs_that_never_ran :: proc(t: ^testing.T) {
 		page: Page
 
 		if !testing.expect(t, page_create(&page, "<page-script>"), "page_create failed") {
-			result, _ := page_close(&page)
+			result := page_close(&page)
 			result_destroy(&result)
 			return
 		}
@@ -77,7 +77,7 @@ page_scripts_free_the_jobs_that_never_ran :: proc(t: ^testing.T) {
 			delete(text)
 		}
 
-		result, _ := page_close(&page)
+		result := page_close(&page)
 		result_destroy(&result)
 	}
 

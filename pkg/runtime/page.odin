@@ -1,5 +1,6 @@
 package lava_runtime
 
+import "base:runtime"
 import "core:strings"
 import eventloop "lava:pkg/eventloop"
 import proxy "lava:pkg/http/proxy"
@@ -51,8 +52,7 @@ HEAP_CHECK_FIRST_RATE :: 1.0
 //   page_open   runtime install + the top-level script, charged to the page's limits;
 //               itself page_create + page_run_script
 //   page_tick   one event-loop tick, charged to the page's limits
-//   page_close  the Result, then teardown in the order eval has always used; a loop
-//               whose pool worker is still blocked is handed back, not waited for
+//   page_close  the Result, then teardown in the order eval has always used
 //
 // A caller that keeps the page between those steps (issue #3) has two more, on a
 // live page, both charged to the same limits:
@@ -70,15 +70,21 @@ HEAP_CHECK_FIRST_RATE :: 1.0
 // Pool jobs are the one thing a page's loop does not own outright: the page runner's
 // pages share its worker pool, and a job that is still running when its page closes
 // finishes without it (eventloop threadpool.odin, #36).
+//
+// A Page stays where page_create made it until page_close: its loop is inside it, and
+// the loop, the state and the DOM hold pointers to it. Never copy or move one by value.
 Page :: struct {
 	vm:           ^VM,
 	ctx:          jsc.JSGlobalContextRef,
 	global_class: jsc.JSClassRef,
 	state:        ^Runtime_State,
-	// The page's loop; nil for a loop-less eval. Owned (closed by page_close, or
-	// handed back by it with a private pool's worker busy) from the moment it is
-	// handed to page_open, on every path.
+	// The page's loop: &own_loop, or nil for a page without one (Page_Clock.None). Made
+	// by page_create, closed by page_close.
 	loop:         ^eventloop.Loop,
+	own_loop:     eventloop.Loop,
+	// The shared pool the loop is a client of (Page_Loop.workers); nil for a pool of its
+	// own.
+	workers:      ^eventloop.Worker_Pool,
 	// The top-level completion value, kept for `lava eval`'s echo and GC-protected
 	// until page_close, since the loop runs (and can collect) in between.
 	completion:   jsc.JSValueRef,
@@ -92,6 +98,30 @@ Page :: struct {
 	// a limit kill): no more ticks, and page_close returns `result` as is.
 	finished:     bool,
 	result:       Result,
+}
+
+// Page_Clock is what a page's loop runs on.
+Page_Clock :: enum {
+	// No loop: nothing the script schedules runs.
+	None,
+	// Logical time, which jumps to the next timer: deterministic tests.
+	Virtual,
+	// The monotonic clock: every page the CLI and the page runner run.
+	Real_Time,
+}
+
+// Page_Loop is how page_create makes the page's loop.
+Page_Loop :: struct {
+	clock:       Page_Clock,
+	// The page shares its thread: its loop never blocks in its own poll
+	// (eventloop.Loop.never_block).
+	never_block: bool,
+	// The pool the loop's blocking work goes to; nil for a private one, which page_close
+	// then waits out.
+	workers:     ^eventloop.Worker_Pool,
+	// The loop's allocator; the zero value is context.allocator. With a worker that can
+	// post to the loop it must be thread-safe (eventloop.post_async).
+	allocator:   runtime.Allocator,
 }
 
 // Page_Network is where a page's requests go: the session they belong to, nil for one of
@@ -140,7 +170,7 @@ page_open :: proc(
 	page: ^Page,
 	source: string,
 	source_name := "<eval>",
-	loop: ^eventloop.Loop = nil,
+	loop: Page_Loop = {},
 	echo_result := false,
 	limits: Page_Limits = {},
 	pool: ^VM_Pool = nil,
@@ -149,7 +179,7 @@ page_open :: proc(
 	page^ = {}
 
 	if refusal, refused := page_preflight(source, source_name); refused {
-		return page_finish_early(page, loop, refusal)
+		return page_finish_early(page, refusal)
 	}
 
 	if !page_create(page, source_name, loop, limits, pool, origin) {
@@ -165,8 +195,8 @@ page_open :: proc(
 // Params:
 //   source_name  The entry's name, the one the top-level script will be run under
 //                (page_run_script's source_name).
-//   loop         Owned by the page from this call on, on EVERY path: a failure here
-//                destroys it, a success hands it to page_close.
+//   loop         The loop the page makes for itself, once it has a VM and a context: a
+//                page refused before that opens no descriptor.
 // Returns:
 //   true when the page is live: its context is installed and page_run_script,
 //   page_eval, page_tick and page_run_until may follow. false when it finished
@@ -183,7 +213,7 @@ page_open :: proc(
 page_create :: proc(
 	page: ^Page,
 	source_name := "<eval>",
-	loop: ^eventloop.Loop = nil,
+	loop: Page_Loop = {},
 	limits: Page_Limits = {},
 	pool: ^VM_Pool = nil,
 	origin := "",
@@ -215,18 +245,16 @@ page_create :: proc(
 		case .Exhausted:
 			return page_finish_early(
 				page,
-				loop,
 				vm_pool_unavailable("VM pool exhausted: every JavaScriptCore VM on this thread is busy"),
 			)
 		case .Create_Failed:
 			return page_finish_early(
 				page,
-				loop,
 				vm_pool_unavailable("JavaScriptCore could not create a VM (JSContextGroupCreate failed)"),
 			)
 		case .None:
 		}
-		return page_finish_early(page, loop, native_runtime_unavailable())
+		return page_finish_early(page, native_runtime_unavailable())
 	}
 
 	// Limits live on the VM, so without one (Windows: see create_eval_context) they
@@ -237,7 +265,6 @@ page_create :: proc(
 		jsc.JSClassRelease(global_class)
 		return page_finish_early(
 			page,
-			loop,
 			Result {
 				status = .Invalid_Input,
 				exit_code = 2,
@@ -266,15 +293,25 @@ page_create :: proc(
 		vm_set_heap_limit(vm, limits.heap_bytes)
 	}
 
-	state := new_runtime_state(loop, network)
+	if loop.clock != .None {
+		allocator := loop.allocator.procedure != nil ? loop.allocator : context.allocator
+		eventloop.init(&page.own_loop, allocator, real_time = loop.clock == .Real_Time)
+		page.own_loop.never_block = loop.never_block
+
+		if loop.workers != nil {
+			eventloop.pool_attach(&page.own_loop, loop.workers)
+		}
+
+		page.workers = loop.workers
+		page.loop = &page.own_loop
+	}
+
+	state := new_runtime_state(page.loop, network)
 	state.ctx = cast(jsc.JSContextRef)ctx
 	state.vm = vm
 	// Borrowed for the install below only (Runtime_State.page_origin).
 	state.page_origin = origin
 	page.state = state
-	// From here the loop is torn down by page_close, with the state and context
-	// still alive around it.
-	page.loop = loop
 	jsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(cast(jsc.JSContextRef)ctx), cast(rawptr)state)
 
 	// Snapshot the standard error constructors while globalThis is still pristine —
@@ -294,7 +331,7 @@ page_create :: proc(
 	// budget spent here was reported by the script's end-of-run check instead — the
 	// same kill Result, now decided one step earlier.
 	vm_cpu_enter(vm)
-	setup_page_environment(cast(jsc.JSContextRef)ctx, loop)
+	setup_page_environment(cast(jsc.JSContextRef)ctx, page.loop)
 	vm_cpu_exit(vm)
 	// Before any page code: what the install could not replace is not left as the engine's
 	// on a thread whose RunLoop is driven (deferred.odin).
@@ -556,7 +593,7 @@ page_run_element_script :: proc(page: ^Page, source, source_name: string) -> boo
 // a map lookup, versus a clear plus a heap push and a fresh id on every tick were it simply
 // re-set each turn). Residual: a page that clears it DURING a tick can still block that
 // one tick's poll until its own next timer or I/O. Cleared on every return — unless
-// `cond` broke the contract and the page no longer holds the loop it was armed on. A
+// `cond` broke the contract and closed the page. A
 // tick is page_tick, limits and all, so a run that crosses many ticks is charged
 // exactly like eval's loop. Single page only: the page runner drives its own loop.
 page_run_until :: proc(page: ^Page, cond: Run_Until_Cond, user_data: rawptr = nil, deadline_ms: u64 = 0) -> Run_Stop {
@@ -678,16 +715,12 @@ page_tick :: proc(page: ^Page) -> (alive: bool, did_work: bool) {
 //                      reports through on_done) fires nothing.
 //   report_data        Passed to `report`.
 // Returns:
-//   result     The page's Result.
-//   busy_loop  nil once the page's loop is fully closed, or when it had none — always
-//              for a loop attached to a shared pool (the page runner's): a job still
-//              running there is an orphan its worker finishes alone. The loop itself
-//              when it owns a private pool (eval) and one of its workers was still
-//              inside a job — a read on a FIFO, a DNS lookup the resolver has not
-//              answered — so that closing it would wait for as long as the job blocks
-//              (#34). Its JS side is gone and every callback released; what is left is
-//              the loop's pool, its async queue and its wakeup pipe, which the caller
-//              owns finishing with eventloop.close_finish, which waits.
+//   The page's Result.
+//
+// Blocks while a worker of the loop's PRIVATE pool is still inside a job — a read on a
+// FIFO, a DNS lookup the resolver has not answered (#34): eval owns its thread. Never
+// for a loop on a shared pool (the page runner's), whose running job is an orphan its
+// worker finishes alone. The page's JS side is gone and its VM returned by then.
 // Node:
 //   No observable change: a closing page's callbacks never ran after close before
 //   either; only when the thread gets back moves.
@@ -709,18 +742,14 @@ page_tick :: proc(page: ^Page) -> (alive: bool, did_work: bool) {
 //      (pinned by vm_watchdog_cut_job_chain_does_not_outlive_the_next_api_exits and
 //      runner_second_page_in_a_reused_vm_sees_nothing_of_a_killed_first);
 //   5. release the global class;
-//   6. eventloop.close_finish, when no worker was busy: it returns at once (a private
-//      pool's idle workers exit on its release; a shared pool is not waited on at all)
-//      and closes the loop's last descriptor, its wakeup pipe.
+//   6. eventloop.close_finish: it waits out a private pool and closes the loop's last
+//      descriptor, its wakeup pipe. A shared pool is not waited on at all.
 page_close :: proc(
 	page: ^Page,
 	heap_sample_every := 0,
 	report: Result_Hook = nil,
 	report_data: rawptr = nil,
-) -> (
-	result: Result,
-	busy_loop: ^eventloop.Loop,
-) {
+) -> Result {
 	ctx := cast(jsc.JSContextRef)page.ctx
 
 	if !page.finished && page.state != nil {
@@ -796,9 +825,9 @@ page_close :: proc(
 		deferred_unwatch_loop(page.state)
 		fetch_shutdown_active(page.state)
 
-		if eventloop.close_begin(page.loop) {
-			busy_loop = page.loop
-		}
+		busy := eventloop.close_begin(page.loop)
+		// close_finish below would wait for that worker, on a thread other pages share.
+		assert(!busy || page.workers == nil, "a page loop on a shared pool has a pool of its own")
 	}
 
 	if page.state != nil {
@@ -823,13 +852,13 @@ page_close :: proc(
 		jsc.JSClassRelease(page.global_class)
 	}
 
-	if page.loop != nil && busy_loop == nil {
+	if page.loop != nil {
 		eventloop.close_finish(page.loop)
 	}
 
-	result = page.result
+	result := page.result
 	page^ = {}
-	return
+	return result
 }
 
 // page_fail records an early Result; page_close returns it after the teardown. Package
@@ -1051,15 +1080,9 @@ page_heap_check :: proc(page: ^Page) -> bool {
 	return true
 }
 
-// page_finish_early ends a page that holds no context yet. The loop is consumed on
-// EVERY path (eval's OWNERSHIP contract), and until the page owns a context it holds
-// no handles, so these early exits destroy it directly.
+// page_finish_early ends a page that holds no context and no loop yet.
 @(private = "file")
-page_finish_early :: proc(page: ^Page, loop: ^eventloop.Loop, result: Result) -> bool {
-	if loop != nil {
-		eventloop.destroy(loop)
-	}
-
+page_finish_early :: proc(page: ^Page, result: Result) -> bool {
 	page.finished = true
 	page.result = result
 	return false

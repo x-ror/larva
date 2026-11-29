@@ -216,11 +216,13 @@ IO_Watcher :: struct {
 	backend_slot: u32,
 }
 
-// init creates a loop. Pass real_time=true (the lava runtime) to have timer
+// init makes a loop in place: it holds mutexes and a ring, and its address is what
+// watchers, the pool client and every callback are given, so it never moves after this.
+// Pass real_time=true (the lava runtime) to have timer
 // deadlines elapse against the monotonic wall clock; leave it false (the default,
 // used by deterministic tests) to drive a logical clock via run_next/advance_time.
-init :: proc(allocator := context.allocator, real_time := false) -> Loop {
-	loop := Loop {
+init :: proc(loop: ^Loop, allocator := context.allocator, real_time := false) {
+	loop^ = Loop {
 		backend       = .Unavailable,
 		next_timer_id = 1,
 		allocator     = allocator,
@@ -245,11 +247,9 @@ init :: proc(allocator := context.allocator, real_time := false) -> Loop {
 		loop.start_tick = time.tick_now()
 	}
 
-	if platform_init(&loop) {
+	if platform_init(loop) {
 		loop.backend = .Native
 	}
-
-	return loop
 }
 
 // real_now_ms returns milliseconds elapsed on the monotonic clock since the loop

@@ -2,7 +2,6 @@ package lava_runtime
 
 import "core:mem"
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 
 // Every free path for a timer binding (JS_Callback + its forwarded args), each under
 // a different ambient context:
@@ -67,8 +66,7 @@ timer_binding_frees_through_its_own_allocator :: proc(t: ^testing.T) {
 	context.allocator = mem.Allocator{binding_counter_proc, &counter}
 
 	run :: proc(t: ^testing.T, src: string, want: Status) {
-		loop := eventloop.init(real_time = true)
-		result := eval(src, "<timer-alloc-test>", &loop, false)
+		result := eval(src, "<timer-alloc-test>", .Real_Time, false)
 		defer result_destroy(&result)
 		testing.expect_value(t, result.status, want)
 	}

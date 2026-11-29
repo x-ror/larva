@@ -7,7 +7,6 @@ import "base:runtime"
 import "core:mem"
 import "core:sync"
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
 
 // Closable_Allocator is an arena over a buffer this test owns, which can be closed: from
@@ -76,8 +75,7 @@ host_tables_outlive_the_allocator_of_the_first_eval :: proc(t: ^testing.T) {
 		a := g_first_eval_allocator
 		{
 			context.allocator = mem.Allocator{closable_proc, a}
-			loop := eventloop.init()
-			result := eval("globalThis.x = atob('YQ==');", "<host-tables-a>", &loop, false)
+			result := eval("globalThis.x = atob('YQ==');", "<host-tables-a>", .Virtual, false)
 			testing.expectf(t, result.status == .Ok, "eval under A: %v %q", result.status, result.message)
 			result_destroy(&result)
 		}
@@ -105,8 +103,7 @@ host_tables_outlive_the_allocator_of_the_first_eval :: proc(t: ^testing.T) {
 		}
 
 		// B: the heap, as the next eval on a reused thread would have.
-		loop := eventloop.init()
-		result := eval("globalThis.y = atob('Yg==');", "<host-tables-b>", &loop, false)
+		result := eval("globalThis.y = atob('Yg==');", "<host-tables-b>", .Virtual, false)
 		testing.expectf(t, result.status == .Ok, "eval under B: %v %q", result.status, result.message)
 		result_destroy(&result)
 	})

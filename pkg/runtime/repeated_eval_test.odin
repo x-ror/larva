@@ -5,7 +5,6 @@
 package lava_runtime
 
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
 
 // Proves that a process can run many lava.eval calls in a row. This is a
@@ -53,9 +52,7 @@ repeated_eval_stays_correct :: proc(t: ^testing.T) {
 	}
 	// 12 is comfortably past the 3rd-4th eval where address reuse first bit.
 	for i in 0 ..< 12 {
-		loop := eventloop.init()
-		// eval consumes (destroys) the loop on every path; do not destroy it here.
-		result := eval(REPEATED_EVAL_SOURCE, "<repeated-eval-test>", &loop, false)
+		result := eval(REPEATED_EVAL_SOURCE, "<repeated-eval-test>", .Virtual, false)
 		defer result_destroy(&result)
 
 		testing.expectf(

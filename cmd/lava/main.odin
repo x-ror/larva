@@ -96,14 +96,10 @@ eval_command :: proc(args: []string) {
 		os.exit(2)
 	}
 
-	loop := eventloop.init(real_time = true)
-	// eval tears the loop down before its JS context is released (it owns both); see
-	// the destroy call there. Calling destroy here instead would run the handles'
-	// dispose hooks against an already-freed context. print_result is eval's report
-	// hook rather than a call after it returns: the teardown joins the loop's pool
-	// workers, and a worker blocked without bound would otherwise hold back the report
+	// print_result is eval's report hook rather than a call after it returns: the
+	// teardown joins the loop's pool workers, and a worker blocked without bound would otherwise hold back the report
 	// of a top-level throw (see lava_runtime.Result_Hook).
-	result := lava_runtime.eval(args[0], "<eval>", &loop, true, report = print_result)
+	result := lava_runtime.eval(args[0], "<eval>", .Real_Time, true, report = print_result)
 	exit_code := result.exit_code
 	lava_runtime.result_destroy(&result)
 	os.exit(exit_code)
@@ -169,10 +165,9 @@ run_command :: proc(raw_args: []string) {
 		os.exit(2)
 	}
 
-	loop := eventloop.init(real_time = true)
-	// run_file forwards to eval, which tears the loop down before releasing its JS
-	// context and reports through print_result before that teardown (see eval_command).
-	result := lava_runtime.run_file(args[0], &loop, report = print_result, origin = opts.origin)
+	// run_file forwards to eval, which reports through print_result before its teardown
+	// (see eval_command).
+	result := lava_runtime.run_file(args[0], .Real_Time, report = print_result, origin = opts.origin)
 	exit_code := result.exit_code
 	lava_runtime.result_destroy(&result)
 	os.exit(exit_code)
@@ -458,11 +453,10 @@ page_command :: proc(args: []string) {
 		os.exit(1)
 	}
 
-	loop := eventloop.init(real_time = true)
 	result, output := lava_runtime.run_html_page(
 		data,
 		path,
-		&loop,
+		.Real_Time,
 		view,
 		report = print_result,
 		origin = origin,
@@ -549,7 +543,8 @@ fetch_command :: proc(args: []string) {
 	resp: http.Response
 	net_session: session.Session
 	session.init(&net_session)
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 
 	if err := http.fetch(&loop, {url = args[0], session = &net_session}, on_done, &resp); err != .None {
 		fmt.eprintfln("lava fetch: %v", err)

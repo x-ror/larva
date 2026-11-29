@@ -40,7 +40,8 @@ fetch_decodes_the_response_body :: proc(t: ^testing.T) {
 
 	for c in cases {
 		resp: Response
-		loop := eventloop.init(real_time = true)
+		loop: eventloop.Loop
+		eventloop.init(&loop, real_time = true)
 		url := fmt.tprintf("http://127.0.0.1:%d/%s/%s", server.port, c.encoding, c.name)
 		err := fetch(&loop, {url = url}, keep_response, &resp)
 		testing.expectf(t, err == .None, "%s: fetch: %v", c.name, err)
@@ -111,7 +112,8 @@ fetch_times_out_while_the_body_decodes :: proc(t: ^testing.T) {
 	}
 
 	state: State
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 	busy_gate_arm(t, &loop, &state.gate)
 	watchdog: Busy_Gate_Watchdog
 	busy_gate_watch(&watchdog, &state.gate)
@@ -201,7 +203,8 @@ small_single_coding_bodies_decode_on_the_loop_thread :: proc(t: ^testing.T) {
 
 	batch: Batch_State
 	slots: [BATCH_LEN]Batch_Slot
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 	busy_gate_arm(t, &loop, &batch.gate)
 	watchdog: Busy_Gate_Watchdog
 	busy_gate_watch(&watchdog, &batch.gate)
@@ -236,7 +239,8 @@ small_single_coding_bodies_decode_on_the_loop_thread :: proc(t: ^testing.T) {
 
 	// Unblocked pool decodes a body exceeding the inline cap cleanly.
 	resp: Response
-	free_loop := eventloop.init(real_time = true)
+	free_loop: eventloop.Loop
+	eventloop.init(&free_loop, real_time = true)
 	url := fmt.tprintf("http://127.0.0.1:%d/gzip/limit-gzip", server.port)
 	err := fetch(&free_loop, {url = url, timeout_ms = TIMEOUT_MS}, keep_response, &resp)
 	testing.expectf(t, err == .None, "gzip/limit-gzip: fetch: %v", err)
@@ -314,7 +318,8 @@ destroying_the_loop_cancels_a_fetch_in_flight :: proc(t: ^testing.T) {
 			status = -1,
 		}
 		gate: Busy_Pool_Gate
-		loop := eventloop.init(real_time = true)
+		loop: eventloop.Loop
+		eventloop.init(&loop, real_time = true)
 
 		if c.busy_pool {
 			busy_gate_arm(t, &loop, &gate)
@@ -399,7 +404,8 @@ destroying_the_loop_cancels_a_decode_a_worker_holds :: proc(t: ^testing.T) {
 	resp := Response {
 		status = -1,
 	}
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 	url := fmt.tprintf("http://127.0.0.1:%d/gzip/gzip-incompressible", server.port)
 	err := fetch(&loop, {url = url}, keep_response, &resp, allocator)
 	testing.expectf(t, err == .None, "fetch: %v", err)
@@ -434,7 +440,8 @@ fetch_from_an_on_done_run_by_destroy_is_refused :: proc(t: ^testing.T) {
 		r.again = fetch(r.loop, {url = "http://127.0.0.1:9/", timeout_ms = 1}, keep_response, nil)
 	}
 
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 	r := Refetch {
 		loop  = &loop,
 		again = .None,
@@ -488,7 +495,8 @@ cancel_finishes_the_transfer_at_once :: proc(t: ^testing.T) {
 	}
 
 	for started in ([]bool{false, true}) {
-		loop := eventloop.init(real_time = true)
+		loop: eventloop.Loop
+		eventloop.init(&loop, real_time = true)
 		c := Cancel {
 			server   = &server,
 			before   = sync.atomic_load(&server.stalled),
@@ -556,7 +564,8 @@ a_redirect_sends_the_cookies_it_set :: proc(t: ^testing.T) {
 
 	for c in cases {
 		resp: Response
-		loop := eventloop.init(real_time = true)
+		loop: eventloop.Loop
+		eventloop.init(&loop, real_time = true)
 		url := fmt.tprintf("http://127.0.0.1:%d%s", server.port, c.path)
 		err := fetch(&loop, {url = url, session = c.session, headers = c.headers}, keep_response, &resp)
 		testing.expectf(t, err == .None, "%s: fetch: %v", c.path, err)

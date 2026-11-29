@@ -5,7 +5,6 @@ package lava_runtime
 
 import "core:strings"
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 
 // Pins what no Chrome recording can show about internal/layout and internal/observers
 // (#14): the observers' deliveries and the viewport's scroll events. Chrome delivers
@@ -63,9 +62,8 @@ setTimeout(async function () {
 </script>`
 
 
-	// A loop, or no timer would run (run_html_page consumes it).
-	loop := eventloop.init()
-	result, output := run_html_page(transmute([]byte)string(MARKUP), "<window-layout>", &loop)
+	// A loop, or no timer would run.
+	result, output := run_html_page(transmute([]byte)string(MARKUP), "<window-layout>", .Virtual)
 	result_destroy(&result)
 	defer delete(output)
 	testing.expectf(

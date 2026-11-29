@@ -2,7 +2,6 @@ package lava_runtime
 
 import "core:os"
 import "core:strings"
-import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
 
 Status :: enum {
@@ -140,7 +139,7 @@ Pre_Run_Hook :: proc(user_data: rawptr) -> bool
 //   once a worker sat in the FIFO open, stderr watched while the process was stuck,
 //   then killed. The CLI passes its printer here to keep that
 //   order: eval's loop teardown joins the loop's pool workers (in Larva,
-//   eventloop.close_finish after page_close), and printing after eval returned left
+//   eventloop.close_finish in page_close), and printing after eval returned left
 //   Lava hanging with empty stderr. Pinned by
 //   tests/stdio/uncaught-before-teardown.test.mjs and
 //   pkg/runtime/eval_report_hook_test.odin.
@@ -169,17 +168,13 @@ reported :: proc(result: Result, report: Result_Hook, report_data: rawptr) -> Re
 // running a file never echoes a trailing expression value, matching `node file`
 // (and avoiding JSC-version-dependent completion values like `[object Promise]`).
 //
-// OWNERSHIP: a non-nil `loop` is CONSUMED — eval destroys it before returning on
-// EVERY path (a pre-flight input rejection, a thrown top-level exception, or a
-// clean run), and for any path that created handles it does so while the context
-// they are GC-protected against is still alive. Callers must not destroy the loop
-// themselves (a double destroy closes fd 0); they only init it and pass it in.
+// CLOCK: `clock` is what the eval's loop runs on (Page_Clock); the loop is the page's
+// (page_create makes it, page_close closes it). .None: timers and I/O never run.
 //
 // REPORT: a non-nil `report` (Result_Hook) fires exactly once on every return —
 // pre-flight rejections included — with the Result being returned, before eval's
 // loop teardown and context release run. eval hands it to page_close, which fires it
-// once the Result is decided and before its teardown (page.odin); a pre-flight
-// rejection page_open makes has destroyed the loop already, as in Lava.
+// once the Result is decided and before its teardown (page.odin).
 //
 // SURFACE: the script runs with the Window globals and nothing of Node's (docs/LARVA.md
 // decision 1), as a classic script: an `.mjs` source name is refused up front
@@ -199,7 +194,7 @@ reported :: proc(result: Result, report: Result_Hook, report_data: rawptr) -> Re
 eval :: proc(
 	source: string,
 	source_name := "<eval>",
-	loop: ^eventloop.Loop = nil,
+	clock: Page_Clock = .None,
 	echo_result := false,
 	pre_run: Pre_Run_Hook = nil,
 	pre_run_data: rawptr = nil,
@@ -221,8 +216,7 @@ eval :: proc(
 	// drives the same three steps for many pages interleaved on one thread.
 	page: Page
 
-	if page_open(&page, source, source_name, loop, echo_result, limits, origin = origin) &&
-	   loop != nil {
+	if page_open(&page, source, source_name, {clock = clock}, echo_result, limits, origin = origin) {
 		// nil hook: just run. false: skip the loop; the teardown below still runs.
 		if pre_run == nil || pre_run(pre_run_data) {
 			for {
@@ -236,17 +230,9 @@ eval :: proc(
 	}
 
 	// The report fires inside page_close, before its teardown: the Result is final
-	// there, and close_finish below is where eval joins a pool worker that is still
-	// blocked — a top-level throw must reach stderr before that join, not after it.
-	result, busy_loop := page_close(&page, report = report, report_data = report_data)
-
-	// eval owns its thread, so it waits for blocking pool work as it always has; only
-	// the page runner, which shares its thread with other pages, must not (#34).
-	if busy_loop != nil {
-		eventloop.close_finish(busy_loop)
-	}
-
-	return result
+	// there, and the teardown is where eval joins a pool worker that is still blocked —
+	// a top-level throw must reach stderr before that join, not after it.
+	return page_close(&page, report = report, report_data = report_data)
 }
 
 // resolve_exit_code computes the final exit code after the event loop drains: an
@@ -264,16 +250,12 @@ resolve_exit_code :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) -> int {
 // (cmd/lava/main.odin parse_run_args).
 run_file :: proc(
 	path: string,
-	loop: ^eventloop.Loop = nil,
+	clock: Page_Clock = .None,
 	report: Result_Hook = nil,
 	report_data: rawptr = nil,
 	origin := "",
 ) -> Result {
 	if len(path) == 0 {
-		if loop != nil {
-			eventloop.destroy(loop)
-		}
-
 		return reported(
 			Result{status = .Invalid_Input, exit_code = 2, message = "missing JavaScript file path"},
 			report,
@@ -284,10 +266,6 @@ run_file :: proc(
 	data, err := os.read_entire_file(path, context.allocator)
 
 	if err != os.ERROR_NONE {
-		if loop != nil {
-			eventloop.destroy(loop)
-		}
-
 		return reported(
 			Result{status = .Read_Error, exit_code = 1, message = "could not read JavaScript file"},
 			report,
@@ -300,7 +278,7 @@ run_file :: proc(
 	return eval(
 		string(data),
 		path,
-		loop,
+		clock,
 		false,
 		report = report,
 		report_data = report_data,

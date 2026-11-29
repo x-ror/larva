@@ -30,7 +30,7 @@ a_polled_function_is_held_to_the_heap_limit :: proc(t: ^testing.T) {
 	}
 
 	if !testing.expect(t, page_create(&page, "<polled>", limits = limits, pool = &pool), "page_create failed") {
-		result, _ := page_close(&page)
+		result := page_close(&page)
 		result_destroy(&result)
 		return
 	}
@@ -50,7 +50,7 @@ a_polled_function_is_held_to_the_heap_limit :: proc(t: ^testing.T) {
 	text, threw := page_call_eval_value(&page)
 	testing.expect_value(t, text, "")
 	testing.expect_value(t, threw, true)
-	result, _ := page_close(&page)
+	result := page_close(&page)
 	testing.expect_value(t, result.kill, Kill_Reason.Heap_Limit)
 	result_destroy(&result)
 }

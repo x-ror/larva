@@ -2,7 +2,6 @@
 package lava_runtime
 
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 
 // Pins a deliberate §1 deviation where Lava is STRICTER than node:
 // Function.prototype.call/apply/bind are locked realm-wide before user code runs
@@ -188,9 +187,7 @@ console.log('function-call-lock ok');
 
 @(test)
 function_call_lock :: proc(t: ^testing.T) {
-	loop := eventloop.init()
-	// eval consumes (destroys) the loop on every path; do not destroy it here.
-	result := eval(FUNCTION_CALL_LOCK_SCRIPT, "<function-call-lock-test>", &loop, false)
+	result := eval(FUNCTION_CALL_LOCK_SCRIPT, "<function-call-lock-test>", .Virtual, false)
 	defer result_destroy(&result)
 
 	testing.expectf(

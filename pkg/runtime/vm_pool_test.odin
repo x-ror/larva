@@ -7,7 +7,6 @@ package lava_runtime
 import "core:mem"
 import "core:strings"
 import "core:testing"
-import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
 
 @(private = "file")
@@ -26,8 +25,7 @@ eval_source :: proc(ctx: jsc.JSContextRef, src: cstring) -> (ok: bool) {
 @(test)
 repeated_eval_reuses_pooled_vm :: proc(t: ^testing.T) {
 	run_one :: proc(t: ^testing.T) {
-		loop := eventloop.init()
-		result := eval("globalThis.x = [1, 2, 3].map(n => n * 2).join(',');", "<vm-pool-test>", &loop, false)
+		result := eval("globalThis.x = [1, 2, 3].map(n => n * 2).join(',');", "<vm-pool-test>", .Virtual, false)
 		defer result_destroy(&result)
 		testing.expect_value(t, result.status, Status.Ok)
 	}
@@ -177,8 +175,7 @@ eval_reports_exhausted_vm_pool :: proc(t: ^testing.T) {
 		testing.expect_value(t, busy, 0)
 	}
 
-	loop := eventloop.init()
-	result := eval("1", "<vm-pool-exhausted-test>", &loop, false)
+	result := eval("1", "<vm-pool-exhausted-test>", .Virtual, false)
 	defer result_destroy(&result)
 	testing.expect(t, result.status != .Ok, "eval ran with every pooled VM busy")
 	testing.expectf(t, strings.contains(result.message, "VM pool exhausted"), "unexpected message: %q", result.message)

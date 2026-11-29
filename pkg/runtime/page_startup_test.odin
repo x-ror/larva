@@ -65,7 +65,7 @@ page_eval_text :: proc(t: ^testing.T, page: ^Page, source: string, loc := #calle
 
 @(private = "file")
 close_page :: proc(page: ^Page) {
-	result, _ := page_close(page)
+	result := page_close(page)
 	result_destroy(&result)
 }
 

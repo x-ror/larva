@@ -3,12 +3,13 @@
 #+build linux
 package lava_runtime
 
+import "base:runtime"
 import "core:log"
+import "core:mem"
 import "core:sys/linux"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
 
 // LIMITS is what a page under test runs with when its limits are not the subject: the
@@ -649,4 +650,30 @@ runner_step_wakes_on_a_watched_fd :: proc(t: ^testing.T) {
 	elapsed := time.duration_seconds(time.tick_since(start))
 	testing.expectf(t, elapsed > 0.2 && elapsed < 3, "the byte written at 300 ms was seen after %.2fs", elapsed)
 	testing.expectf(t, steps < 50, "%d steps in %.2fs: step did not block until the fd was readable", steps, elapsed)
+}
+
+// A page loop allocates on the heap whatever the runner's allocator is: a pool worker
+// grows its async_queue from its own thread. And it is on the runner's pool.
+@(test)
+runner_page_loops_allocate_on_the_heap :: proc(t: ^testing.T) {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	runner: Page_Runner
+
+	if !page_runner_init(&runner, 1, record_page_outcome, mem.tracking_allocator(&track)) {
+		testing.fail_now(t, "page_runner_init failed")
+	}
+
+	defer page_runner_destroy(&runner)
+	outcome: Page_Outcome
+	page_runner_open(&runner, "setTimeout(() => {}, 1);", "<heap-loop>", LIMITS, &outcome)
+
+	if !testing.expect_value(t, page_runner_live(&runner), 1) {
+		return
+	}
+
+	loop := runner.pages[0].page.loop
+	testing.expect(t, loop.allocator == runtime.heap_allocator(), "a page loop is not on the heap")
+	testing.expect(t, loop.pool == runner.workers && !loop.owns_pool, "a page loop is not on the runner's pool")
 }

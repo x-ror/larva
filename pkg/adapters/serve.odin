@@ -234,7 +234,7 @@ server_init :: proc(s: ^Server, cfg: Server_Config) -> (err: string) {
 	}
 
 	s.loop = new(eventloop.Loop)
-	s.loop^ = eventloop.init(s.allocator, real_time = true)
+	eventloop.init(s.loop, s.allocator, real_time = true)
 
 	if s.loop.backend != .Native {
 		server_release(s)

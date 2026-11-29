@@ -1,6 +1,5 @@
 package lava_runtime
 
-import "base:runtime"
 import "core:strings"
 import "core:time"
 import eventloop "lava:pkg/eventloop"

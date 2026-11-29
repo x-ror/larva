@@ -10,7 +10,6 @@ import "core:strings"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import jsc "lava:pkg/jsc"
 
@@ -152,8 +151,7 @@ script_origin_serve :: proc(o: ^Script_Origin) {
 @(private = "file")
 run_network_page :: proc(port: int, markup: string) -> string {
 	url := fmt.tprintf("http://127.0.0.1:%d/dir/page.html", port)
-	loop := eventloop.init(real_time = true)
-	result, output := run_html_page(transmute([]byte)markup, url, &loop, origin = url)
+	result, output := run_html_page(transmute([]byte)markup, url, .Real_Time, origin = url)
 	result_destroy(&result)
 	return output
 }
@@ -278,13 +276,13 @@ page_network_script_in_flight_is_freed_with_the_page :: proc(t: ^testing.T) {
 	{
 		context.allocator = mem.tracking_allocator(&track)
 		page: Page
-		loop := new(eventloop.Loop, runtime.heap_allocator())
-		defer free(loop, runtime.heap_allocator())
-		loop^ = eventloop.init(real_time = true)
-		loop.never_block = true
 
-		if !testing.expect(t, page_create(&page, url, loop, origin = url), "page_create failed") {
-			result, _ := page_close(&page)
+		if !testing.expect(
+			t,
+			page_create(&page, url, {clock = .Real_Time, never_block = true}, origin = url),
+			"page_create failed",
+		) {
+			result := page_close(&page)
 			result_destroy(&result)
 			return
 		}
@@ -313,7 +311,7 @@ page_network_script_in_flight_is_freed_with_the_page :: proc(t: ^testing.T) {
 		}
 
 		testing.expect(t, scripts.pending.fetch != nil && scripts.pending.fetch.in_flight, "the fetch ended on its own")
-		result, _ := page_close(&page)
+		result := page_close(&page)
 		result_destroy(&result)
 	}
 

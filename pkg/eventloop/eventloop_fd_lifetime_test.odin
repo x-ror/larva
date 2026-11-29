@@ -66,7 +66,8 @@ failed_platform_init_does_not_double_close :: proc(t: ^testing.T) {
 		return
 	}
 
-	loop := init()
+	loop: Loop
+	init(&loop)
 	// Restore before anything else — the runner itself needs descriptors.
 	linux.setrlimit(.NOFILE, &saved)
 
