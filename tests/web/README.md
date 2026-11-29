@@ -8,6 +8,7 @@ rewritten as page scripts and recorded in headless Chrome.
 
 ```sh
 make test-web                       # every case under bin/lava vs its recording
+WEB_ORACLE_JOBS=1 make test-web     # one case at a time (default: min(cores, 8) at once)
 make record-web CASES="url-parse"   # re-record (needs google-chrome; CHROME_BIN overrides)
 node scripts/run-web-oracle.mjs --update-known <case>   # re-pin a known gap's Lava output
 ```
@@ -36,6 +37,12 @@ paths relative to it, never the port.
   when the budget is spent. A case whose callbacks spin on the clock (virtual time
   freezes it inside a task) records in real time instead: add
   `// web-oracle: real-time <ms>` with the wall-clock time it needs.
+- **Share nothing with the other cases**: the runner runs several at once against
+  the one fixture server, so a case must not depend on what another one did
+  (the server keeps no state between requests, and each `lava run` has its own
+  cookies and storage). A case that runs over ~0.6 s alone takes
+  `// web-oracle: slow`, which only makes the runner start it before the rest, so
+  the suite's wall time is not that case's start plus its length.
 
 `cases/<case>.expected` is the recording: a header (Chrome version, date, how many
 runs agreed, the command that re-records it), `# ---`, then Chrome's bytes. The

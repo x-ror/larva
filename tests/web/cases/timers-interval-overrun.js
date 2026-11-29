@@ -9,6 +9,7 @@
 // The spin reads the clock inside a timer callback, which Chrome's virtual time
 // freezes; recorded in real time:
 // web-oracle: real-time 2000
+// web-oracle: slow
 const ev = [];
 let fires = 0;
 const id = setInterval(() => {

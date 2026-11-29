@@ -138,7 +138,7 @@ async function main() {
   xhr = new XMLHttpRequest();
   done = track(xhr, 'timeout');
   xhr.open('GET', ORIGIN + '/fx/slow');
-  xhr.timeout = 200;
+  xhr.timeout = 50;
   xhr.send();
   await done;
 

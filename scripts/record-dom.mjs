@@ -68,6 +68,7 @@ import {
 import {
   chromeVersion as readChromeVersion,
   formatExpected,
+  mapPool,
   recordRuns,
   startServer,
 } from './lib/web-oracle.mjs';
@@ -191,11 +192,7 @@ const recordOne = async (name) => {
 };
 
 try {
-  let next = 0;
-  const worker = async () => {
-    while (next < selected.length) await recordOne(selected[next++]);
-  };
-  await Promise.all(Array.from({ length: Math.min(jobs, selected.length) }, worker));
+  await mapPool(selected, jobs, recordOne);
 } finally {
   await server.close();
 }

@@ -1400,15 +1400,31 @@
       "expect_detail": "want push-hijack=0 a=1&b=2&c=3 http://a/b?c got push-hijack="
     },
     {
-      "name": "atob_invalid_character_shape dies when the InvalidCharacterError code stops being the number 5",
-      "why": "DOMException's code getter answers from its names table; a string there reads '5' through console.log just as 5 does, so only the Lava-only test sees the type.",
+      "name": "globals-window dies when a bootstrap script leaves a global lexical binding a page can reach by name",
+      "why": "A top-level let/const in a script the runtime evaluates in the page's global scope is reachable as a bare name but is no property of window, so typeof globalThis.x alone reads it as absent; only the free-name probe sees it.",
+      "source": "pkg/runtime/js/bootstrap/console.js",
+      "find": "(function (out, err) {\n  'use strict';",
+      "replace": "let setImmediate = function () {};\n(function (out, err) {\n  'use strict';",
+      "gate": "web:globals-window",
+      "expect_detail": "got:  \"setImmediate undefined function\""
+    },
+    {
+      "name": "globals-window dies when page scripts run inside a module-style wrapper that hands them require and process",
+      "why": "A wrapper function between the global scope and the page script puts Node names in the script's scope without touching the global object; only a free-name read from the script itself (direct eval) sees them, an indirect eval resolves in the global scope and misses them.",
+      "source": "pkg/runtime/page.odin",
+      "find": "\teval_source := source\n",
+      "replace": "\teval_source := strings.concatenate({\"(function(require,process){\", source, \"\\n})(function(){}, {})\"}, context.temp_allocator)\n",
+      "gate": "web:globals-window",
+      "expect_detail": "got:  \"process undefined object\""
+    },
+    {
+      "name": "base64-errors dies when the InvalidCharacterError code stops being the number 5",
+      "why": "DOMException's code getter answers from its names table; a string there reads '5' as 5 does, so base64-errors prints the code's type beside it.",
       "source": "pkg/runtime/js/internal/domexception.js",
       "find": "    InvalidCharacterError: 5,\n",
       "replace": "    InvalidCharacterError: '5',\n",
-      "gate": "odin:pkg/runtime:lava_runtime.atob_invalid_character_shape",
-      "expect_detail": [
-        "code=string:5"
-      ]
+      "gate": "web:base64-errors",
+      "expect_detail": "got:  \"atob !: DOMException InvalidCharacterError code string 5"
     },
     {
       "name": "run-gates dies when a failing gate no longer sets a non-zero exit code",
@@ -1752,13 +1768,22 @@
       "expect_detail": "eager: a function-body require does not make its target eager"
     },
     {
-      "name": "blob_view_window_ignores_forged_accessors dies when a view part reads byteOffset through the live accessor",
-      "why": "A forged %TypedArray%.prototype.byteOffset then picks which bytes of the backing store a Blob copies, i.e. a neighbouring Buffer in a shared pool.",
+      "name": "blob-pristine-reads dies when a view part reads byteOffset through the live accessor",
+      "why": "A forged %TypedArray%.prototype.byteOffset then picks which bytes of the backing store a Blob copies: a page's own view over a larger buffer hands the Blob bytes outside its window (\"SESE\" from the buffer's start instead of each view's \"ab\"). Chrome reads the view's slots.",
       "source": "pkg/runtime/js/internal/blob.js",
       "find": "    var off = typed ? TypedArrayPrototypeGetByteOffset(part) : DataViewPrototypeGetByteOffset(part);",
       "replace": "    var off = part.byteOffset;",
-      "gate": "odin:pkg/runtime:lava_runtime.blob_view_window_ignores_forged_accessors",
-      "expect_detail": "view window came from forged accessors"
+      "gate": "web:blob-pristine-reads",
+      "expect_detail": "got:  \"view windows: \\\"SESE\\\" size 4\""
+    },
+    {
+      "name": "robust-oversized-allocation dies when a Blob part with a numeric length is taken for bytes",
+      "why": "The (Blob or BufferSource or USVString) union stringifies anything that is not a Blob or a buffer; a converter that let an array-like through as bytes hands copyBytes an object whose length a page chooses (2**53 here).",
+      "source": "pkg/runtime/js/internal/blob.js",
+      "find": "      if (isBlob(value) || ArrayBufferIsView(value) || isArrayBuffer(value)) return value;",
+      "replace": "      if (isBlob(value) || ArrayBufferIsView(value) || isArrayBuffer(value) || typeof value.length === 'number') return value;",
+      "gate": "web:robust-oversized-allocation",
+      "expect_detail": "FAIL robust-oversized-allocation"
     },
     {
       "name": "attr_without_a_value_is_present dies when the shim returns lexbor's NULL for a valueless attribute",
@@ -2897,76 +2922,76 @@
       "expect_detail": "runner allocator leaked"
     },
     {
-      "name": "js_clear_globals_read_an_id_like_chrome dies when the .Web id is not taken modulo 2^32",
+      "name": "timers-clear-id-forms dies when the .Web id is not taken modulo 2^32",
       "why": "WebIDL's long conversion is a true modulo, so Chrome's clearTimeout(id + 2^33) cancels timer id; the sign folds after it only undo a single wrap, so only a double one pins the modulo.",
       "source": "pkg/runtime/globals.odin",
       "find": "\t\tx := math.mod(math.trunc(n), 4294967296)\n",
       "replace": "\t\tx := math.trunc(n)\n",
-      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
-      "expect_detail": "N+2^33:fired"
+      "gate": "web:timers-clear-id-forms",
+      "expect_detail": "got:  \"N+2^33: fired\""
     },
     {
-      "name": "js_clear_globals_read_an_id_like_chrome dies when a BigInt id does not throw",
+      "name": "timers-clear-id-forms dies when a BigInt id does not throw",
       "why": "JSValueToNumber converts a BigInt where WebIDL's ToNumber throws a TypeError, so Chrome's clearTimeout(10n) throws and cancels nothing.",
       "source": "pkg/runtime/globals.odin",
       "find": "\tif value_is_bigint(ctx, p) {\n",
       "replace": "\tif false {\n",
-      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
-      "expect_detail": "BigInt:cancelled"
+      "gate": "web:timers-clear-id-forms",
+      "expect_detail": "got:  \"BigInt: cancelled\""
     },
     {
-      "name": "js_clear_globals_read_an_id_like_chrome dies when an error the argument throws is swallowed",
+      "name": "timers-clear-id-forms dies when an error the argument throws is swallowed",
       "why": "An error the page's own valueOf throws must reach the page, as in Chrome; dropped, clearTimeout returns quietly and the page's error handling never runs.",
       "source": "pkg/runtime/globals.odin",
       "find": "web_rethrow :: proc(thrown: jsc.JSValueRef, exception: ^jsc.JSValueRef) -> bool {\n\tif exception != nil {\n",
       "replace": "web_rethrow :: proc(thrown: jsc.JSValueRef, exception: ^jsc.JSValueRef) -> bool {\n\tif false {\n",
-      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
-      "expect_detail": "throwing valueOf:fired no primitive"
+      "gate": "web:timers-clear-id-forms",
+      "expect_detail": "got:  \"throwing valueOf: fired\""
     },
     {
-      "name": "js_clear_globals_read_an_id_like_chrome dies when a Symbol id converts quietly",
+      "name": "timers-clear-id-forms dies when a Symbol id converts quietly",
       "why": "WebIDL ToNumber throws a TypeError on a Symbol; JSValueToNumber with no exception slot turns it into NaN and the call returns quietly.",
       "source": "pkg/runtime/globals.odin",
       "find": "\tif jsc.JSValueGetType(ctx, p) == .Symbol {\n",
       "replace": "\tif false {\n",
-      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
-      "expect_detail": "Symbol:fired throwing valueOf"
+      "gate": "web:timers-clear-id-forms",
+      "expect_detail": "got:  \"Symbol: fired\""
     },
     {
-      "name": "js_clear_globals_read_an_id_like_chrome dies when an object id skips ToPrimitive",
+      "name": "timers-clear-id-forms dies when an object id skips ToPrimitive",
       "why": "JSValueToNumber converts the BigInt a wrapper's valueOf returns, so clearTimeout(Object(10n)) cancels timer 10 where Chrome throws a TypeError.",
       "source": "pkg/runtime/globals.odin",
       "find": "\tif jsc.JSValueIsObject(ctx, v) {\n\t\tok: bool\n",
       "replace": "\tif false {\n\t\tok: bool\n",
-      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
-      "expect_detail": "BigInt obj:cancelled"
+      "gate": "web:timers-clear-id-forms",
+      "expect_detail": "got:  \"BigInt obj: cancelled\""
     },
     {
-      "name": "js_clear_globals_read_an_id_like_chrome dies when the TypeError loses the binding prefix",
+      "name": "timers-clear-id-forms dies when the TypeError loses the binding prefix",
       "why": "Chrome's binding prefixes every conversion TypeError with \"Failed to execute '<op>' on 'Window': \"; a page matching on the message sees a different text.",
       "source": "pkg/runtime/globals.odin",
       "find": "\t\tmessage := strings.concatenate({\"Failed to execute '\", op, \"' on 'Window': \", detail})\n",
       "replace": "\t\tmessage := strings.concatenate({detail})\n",
-      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
-      "expect_detail": "BigInt:fired (TypeError: Cannot convert a BigInt"
+      "gate": "web:timers-clear-id-forms",
+      "expect_detail": "got:  \"BigInt: fired (TypeError: Cannot convert a BigInt value to a number)\""
     },
     {
-      "name": "js_clear_globals_read_an_id_like_chrome dies when clearInterval names itself clearTimeout",
+      "name": "timers-clear-id-forms dies when clearInterval names itself clearTimeout",
       "why": "The prefix names the method that was called; one shared op name would report clearInterval's failure as clearTimeout's.",
       "source": "pkg/runtime/globals.odin",
       "find": "\treturn clear_timer_web(ctx, argument_count, arguments, exception, \"clearInterval\")\n",
       "replace": "\treturn clear_timer_web(ctx, argument_count, arguments, exception, \"clearTimeout\")\n",
-      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
-      "expect_detail": "clearInterval(Symbol):TypeError: Failed to execute 'clearTimeout'"
+      "gate": "web:timers-clear-id-forms",
+      "expect_detail": "got:  \"clearInterval(Symbol): TypeError: Failed to execute 'clearTimeout'"
     },
     {
-      "name": "js_clear_globals_read_an_id_like_chrome dies when Symbol.toPrimitive is not captured",
+      "name": "timers-clear-id-forms dies when Symbol.toPrimitive is not captured",
       "why": "Without the captured key ToPrimitive skips the exotic method, so a non-callable Symbol.toPrimitive converts quietly instead of throwing, and a callable one is never called.",
       "source": "pkg/runtime/globals.odin",
       "find": "\tjsc.JSValueProtect(ctx, key)\n\tstate.symbol_to_primitive = key\n",
       "replace": "",
-      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
-      "expect_detail": "bad toPrimitive:fired interval"
+      "gate": "web:timers-clear-id-forms",
+      "expect_detail": "got:  \"bad toPrimitive: fired\""
     },
     {
       "name": "js_clear_globals_on_web_cannot_name_an_id_past_2_31 dies when the .Web id is not read as signed",
@@ -3116,6 +3141,66 @@
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "a known gap whose Lava output drifts fails",
       "expect_detail": "a known gap whose Lava output drifts fails"
+    },
+    {
+      "name": "the oracle runners' pool never runs more than its width at once",
+      "why": "WEB_ORACLE_JOBS / DOM_ORACLE_JOBS bound how many lava processes share the machine; a pool that ignores the bound starts every case at once, which on CI's 4 cores turns the real-time timer cases into load tests.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "  await Promise.all(Array.from({ length: Math.min(jobs, items.length) }, worker));",
+      "replace": "  await Promise.all(Array.from({ length: items.length }, worker));",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "mapPool runs at most `jobs` tasks at once, and reaches that width",
+      "expect_detail": "tasks ran at once with jobs = 3"
+    },
+    {
+      "name": "the oracle runners' pool answers in case order, not completion order",
+      "why": "Both reports are read in case order (CI logs, the mutation gate's expect_detail, a diff between two runs); a pool that collects as runs finish reorders the report with the machine's load.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "  const out = new Array(items.length);\n  let next = 0;\n  const worker = async () => {\n    while (next < items.length) {\n      const i = next++;\n      out[i] = await fn(items[i], i);",
+      "replace": "  const out = [];\n  let next = 0;\n  const worker = async () => {\n    while (next < items.length) {\n      const i = next++;\n      out.push(await fn(items[i], i));",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "mapPool answers in item order whatever order the tasks finish in",
+      "expect_detail": "the results are not in item order"
+    },
+    {
+      "name": "the oracle runners refuse a malformed *_JOBS width",
+      "why": "A typo in WEB_ORACLE_JOBS (CI, a bisect script) must stop the run, not run it at a width nobody asked for.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "  if (!/^[1-9]\\d*$/.test(value)) throw",
+      "replace": "  if (false) throw",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "jobsFrom takes a positive integer, falls back when unset, and refuses anything else",
+      "expect_detail": "jobsFrom accepted"
+    },
+    {
+      "name": "the web oracle runner runs WEB_ORACLE_JOBS cases at once",
+      "why": "The width is the runner's only speed lever (make test-web went from serial to pooled); a runner that drops it back to one case at a time is a silent 3x slowdown on every PR.",
+      "source": "scripts/run-web-oracle.mjs",
+      "find": "  const byName = new Map((await mapPool(start, JOBS, runCase)).map((r) => [r.name, r]));",
+      "replace": "  const byName = new Map((await mapPool(start, 1, runCase)).map((r) => [r.name, r]));",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "WEB_ORACLE_JOBS sets the runner's width, and the report stays in case order",
+      "expect_detail": "widths seen"
+    },
+    {
+      "name": "the web oracle runner starts a `// web-oracle: slow` case first",
+      "why": "The slow cases are the pool's critical path: started in name order, timers-long-chain (4.4 s alone) begins late and the suite waits for it; starting it first is what holds make test-web to its slowest case.",
+      "source": "scripts/run-web-oracle.mjs",
+      "find": "const start = [...selected.filter(isSlow), ...selected.filter((n) => !isSlow(n))];",
+      "replace": "const start = selected;",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "a slow case starts first, and the report stays in case order",
+      "expect_detail": "the slow case did not start first"
+    },
+    {
+      "name": "the web oracle runner reports in case order, not start order",
+      "why": "Starting the slow cases first must not reorder the report: CI logs, diffs between runs and the mutation gate read it in case order.",
+      "source": "scripts/run-web-oracle.mjs",
+      "find": "  results = selected.map((n) => byName.get(n));",
+      "replace": "  results = [...byName.values()];",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "a slow case starts first, and the report stays in case order",
+      "expect_detail": "the FAIL lines are not in case order"
     },
     {
       "name": "the web oracle runner exits non-zero on a failing case",
@@ -3857,8 +3942,8 @@
       "name": "the web oracle's pipe test dies when the runner prints before its cases ran",
       "why": "The stalled reader assumes the report is the first output; a progress line starts the stall early, it expires while cases still run, and the pipe test silently returns to a coin toss (#177).",
       "source": "scripts/run-web-oracle.mjs",
-      "find": "const results = [];",
-      "replace": "const results = [];\nconsole.log('progress: running cases');",
+      "find": "let results;",
+      "replace": "let results;\nconsole.log('progress: running cases');",
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "a long failing run reaches a pipe whole: every FAIL line and the summary",
       "expect_detail": "the stalled-reader premise broke"
@@ -3867,8 +3952,8 @@
       "name": "the DOM oracle's pipe test dies when the runner prints before its cases ran",
       "why": "The stalled reader assumes the report is the first output; a progress line starts the stall early, it expires while cases still run, and the pipe test silently returns to a coin toss (#177).",
       "source": "scripts/run-dom-oracle.mjs",
-      "find": "const perCase = new Array(order.length);",
-      "replace": "const perCase = new Array(order.length);\nconsole.log('progress: running cases');",
+      "find": "const results = (await mapPool(names.length ? names : all, JOBS, runCase)).flat();",
+      "replace": "console.log('progress: running cases');\nconst results = (await mapPool(names.length ? names : all, JOBS, runCase)).flat();",
       "gate": "node-test:scripts/run-dom-oracle.test.mjs",
       "test": "a long failing run reaches a pipe whole: every FAIL line and the summary",
       "expect_detail": "the stalled-reader premise broke"
@@ -4550,15 +4635,6 @@
       "source": "pkg/runtime/js/internal/fetch/body.js",
       "find": "if (state.bodyStream && state.bodyStream._reader !== undefined) {",
       "replace": "if (false) {",
-      "gate": "web:fetch-body-consume",
-      "expect_detail": "FAIL fetch-body-consume"
-    },
-    {
-      "name": "fetch-body-consume dies when the body collector does not resume a transport the stream queue paused",
-      "why": "A body left unread outgrows the 64 KiB queue and pauses the socket read; a collector that takes the stream without resuming it waits forever for chunks that never come.",
-      "source": "pkg/runtime/js/internal/webstreams/readablestream.js",
-      "find": "// when it is not paused).\n        hooks.pull();",
-      "replace": "// when it is not paused).",
       "gate": "web:fetch-body-consume",
       "expect_detail": "FAIL fetch-body-consume"
     },

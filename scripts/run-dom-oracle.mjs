@@ -16,7 +16,8 @@
 //
 // Cases run DOM_ORACLE_JOBS at a time (default: the machine's parallelism). Each run
 // is its own `lava html` process reading its own file, so they share nothing; the
-// report is in case order whatever order they finish in.
+// report is in case order whatever order they finish in (scripts/lib/web-oracle.mjs
+// mapPool, which the web runner shares).
 //
 // The cases here are the hand-written ones. The html5lib corpus (tests/dom/html5lib)
 // is judged in-process by pkg/html's html5lib_corpus_matches_chrome (make
@@ -50,7 +51,9 @@ import {
   ROOT,
   caseFloor,
   formatSnapshot,
+  jobsFrom,
   judge,
+  mapPool,
   parseExpected,
   parseKnown,
   suiteProblems,
@@ -110,18 +113,13 @@ for (const unit of known.keys()) {
   }
 }
 
-const JOBS = Number(process.env.DOM_ORACLE_JOBS) || availableParallelism();
-const order = names.length ? names : all;
-const perCase = new Array(order.length);
-let next = 0;
-const worker = async () => {
-  while (next < order.length) {
-    const i = next++;
-    perCase[i] = await runCase(order[i]);
-  }
-};
-await Promise.all(Array.from({ length: Math.min(JOBS, order.length) }, worker));
-const results = perCase.flat();
+let JOBS;
+try {
+  JOBS = jobsFrom(process.env.DOM_ORACLE_JOBS, availableParallelism());
+} catch (e) {
+  die(`DOM_ORACLE_JOBS: ${e.message}`);
+}
+const results = (await mapPool(names.length ? names : all, JOBS, runCase)).flat();
 
 const byArea = new Map();
 for (const r of results) {

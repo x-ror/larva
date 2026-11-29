@@ -2,7 +2,7 @@
 // source, the queue filling a caller's view (element alignment, `min`, a DataView),
 // the BYOB request a pull sees (respond, respondWithNewView, autoAllocateChunkSize),
 // buffer transfer on enqueue and read, desiredSize, close/cancel/error with reads
-// pending, tee, async iteration and pipeTo. streams-byte.js keeps the minimal case.
+// pending, tee, async iteration and pipeTo.
 const log = (...parts) => print(parts.join(' '));
 const tick = () => new Promise((r) => setTimeout(r, 0));
 function show(v) {
@@ -80,6 +80,7 @@ async function main() {
       },
     });
     const r = rs.getReader({ mode: 'byob' });
+    log('byob reader', Object.prototype.toString.call(r));
     const view = new Uint8Array(3);
     const a = await r.read(view);
     log('byob small view', res(a), 'original detached', view.byteLength);

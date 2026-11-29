@@ -4,8 +4,9 @@
 // the stream while and after it is read, and what each reader returns. Lava reads an
 // untouched fetched body without a read() per chunk; a body the page locked or
 // disturbed must still be refused, and a page's own reader must still get every byte.
-// "paused" reads only after the body outgrew the stream's 64 KiB queue, which pauses
-// Lava's socket read until something reads again.
+// "paused" reads only after the body had time to outgrow the stream's 64 KiB queue.
+// Lava's transport delivers a body whole (fetch.odin's Deviates: line), so there it
+// always has; Chrome streams it, and 50 ms is ample for 256 KiB from 127.0.0.1.
 const log = (...parts) => print(parts.join(' '));
 const SIZE = 256 * 1024;
 const large = () => fetch(ORIGIN + '/fx/large');
@@ -107,12 +108,12 @@ async function main() {
   });
   await t('paused', async () => {
     const r = await large();
-    await sleep(300);
+    await sleep(50);
     return text(await r.text());
   });
   await t('paused arrayBuffer', async () => {
     const r = await large();
-    await sleep(300);
+    await sleep(50);
     return intact(new Uint8Array(await r.arrayBuffer()));
   });
   // An abort while the body is being read rejects the read with the abort's reason

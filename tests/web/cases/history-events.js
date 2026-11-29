@@ -141,31 +141,31 @@ const after = (ms, f) => new Promise((r) => setTimeout(() => r(f()), ms));
     history.back();
     note('back queued');
   });
-  await after(100, () => {
+  await after(25, () => {
     flush('back (same fragment)');
     history.back();
   });
-  await after(100, () => {
+  await after(25, () => {
     flush('back (#y to #x)');
     history.go(-2);
   });
-  await after(100, () => {
+  await after(25, () => {
     flush('go(-2)');
     history.forward();
   });
-  await after(100, () => {
+  await after(25, () => {
     flush('forward');
     onhashchange = null;
     onpopstate = {};
     print('handlers cleared ' + onhashchange + ' ' + typeof onpopstate);
     history.go(2);
   });
-  await after(100, () => {
+  await after(25, () => {
     flush('go(2) without handlers');
     location.hash = 'timer-race';
     setTimeout(() => note('timeout queued after the navigation'), 0);
   });
-  await after(100, () => {
+  await after(25, () => {
     flush('task order');
     print('done ' + hashOf(location.href));
   });

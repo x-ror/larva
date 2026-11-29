@@ -58,6 +58,37 @@ export function listCases(dir = CASES_DIR) {
     .sort();
 }
 
+/**
+ * Runs `fn(item, index)` over `items` with at most `jobs` calls in flight and
+ * resolves with the results in item order, whatever order they finish in: the
+ * runners' reports are sorted by case, so a run reads the same at any width. Both
+ * oracle runners use it (run-web-oracle.mjs, run-dom-oracle.mjs); each case is its
+ * own `lava` process, so the pool only bounds how many run at once.
+ */
+export async function mapPool(items, jobs, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(jobs, items.length) }, worker));
+  return out;
+}
+
+/**
+ * A runner's width from its `*_JOBS` variable: `fallback` when unset or empty, else
+ * a positive integer. Anything else throws rather than quietly running at the
+ * default, so a typo in CI cannot pass for the width it meant.
+ */
+export function jobsFrom(value, fallback) {
+  if (value === undefined || value === '') return fallback;
+  if (!/^[1-9]\d*$/.test(value)) throw new Error(`jobs must be a positive integer, got '${value}'`);
+  return Number(value);
+}
+
 /** The area a case reports under: its name up to the first '-'. */
 export function areaOf(name) {
   const i = name.indexOf('-');
@@ -281,17 +312,23 @@ export function lavaPrelude(origin) {
 }
 
 /**
- * A case's recording options, from a `// web-oracle: real-time <ms>` line among its
- * leading comments. Chrome's virtual time freezes the clock while a task runs —
- * measured: a `while (performance.now() < end)` spin inside a timer callback never
- * ends under --virtual-time-budget, and the same spin in the top-level script does —
- * so a case that spins on the clock runs in real time instead, for `<ms>` of wall
- * clock (see chromePage). Lava runs every case the same way; this only changes how
- * Chrome is driven.
+ * A case's options, from `// web-oracle: …` lines among its comments.
+ *
+ * `real-time <ms>` changes how Chrome is driven, never Lava. Chrome's virtual time
+ * freezes the clock while a task runs — measured: a `while (performance.now() < end)`
+ * spin inside a timer callback never ends under --virtual-time-budget, and the same
+ * spin in the top-level script does — so a case that spins on the clock runs in real
+ * time instead, for `<ms>` of wall clock (see chromePage).
+ *
+ * `slow` changes only when the runner starts the case: before every other one, so a
+ * pooled run's wall time is not the slow case's start plus its length. Measured on the
+ * whole suite at 8 jobs, 3 runs each, with timers-long-chain (4.4 s alone) and the two
+ * 1.4 s interval cases started first against none: 5.15 s -> 4.49 s on 16 cores, 5.48 s
+ * -> 4.62 s under `taskset -c 0-3`. A case takes it when it runs over ~0.6 s alone.
  */
 export function caseOptions(source) {
   const m = /^\/\/ web-oracle: real-time (\d+)$/m.exec(source);
-  return { realTimeMs: m ? Number(m[1]) : 0 };
+  return { realTimeMs: m ? Number(m[1]) : 0, slow: /^\/\/ web-oracle: slow$/m.test(source) };
 }
 
 /**

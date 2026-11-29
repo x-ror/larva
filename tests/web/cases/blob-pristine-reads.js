@@ -52,3 +52,28 @@ for (const r of restore) r();
 print('log: ' + JSON.stringify(log));
 print('size: ' + blob.size + ' type: ' + blob.type);
 print('url shape: ' + url.startsWith('blob:' + ORIGIN + '/'));
+
+// A view part's window is the view's own, not what the %TypedArray% and DataView
+// byteOffset/byteLength accessors answer: forged to select the start of the backing
+// store, they would hand the Blob "SECRE" instead of each view's "ab".
+const TA = Object.getPrototypeOf(Uint8Array.prototype);
+const saved = [];
+function forge(owner, key, value) {
+  saved.push([owner, key, Object.getOwnPropertyDescriptor(owner, key)]);
+  Object.defineProperty(owner, key, {
+    configurable: true,
+    get() {
+      return value;
+    },
+  });
+}
+const backing = new Uint8Array([0x53, 0x45, 0x43, 0x52, 0x45, 0x54, 0x61, 0x62]); // SECRETab
+const view = backing.subarray(6, 8);
+const dv = new DataView(backing.buffer, 6, 2);
+forge(TA, 'byteOffset', 0);
+forge(TA, 'byteLength', 6);
+forge(DataView.prototype, 'byteOffset', 0);
+forge(DataView.prototype, 'byteLength', 6);
+const windowed = new Blob([view, dv]);
+for (const [o, k, d] of saved) Object.defineProperty(o, k, d);
+windowed.text().then((s) => print('view windows: ' + JSON.stringify(s) + ' size ' + windowed.size));

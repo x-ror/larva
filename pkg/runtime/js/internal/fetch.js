@@ -405,7 +405,6 @@
         var bodyArg = null;
         if (raw.hasBody) {
           var bodyHandle = makeTransportStream({
-            pull: function () {},
             cancel: function () {
               cleanup();
               if (handles && typeof handles.cancel === 'function') handles.cancel();

@@ -1,6 +1,6 @@
 # Recorded from Chrome; Node is never the expectation here (CLAUDE.md §6).
-# chrome: Google Chrome for Testing 158.0.8127.36
-# date: 2026-11-27
+# chrome: Google Chrome 158.0.8127.88
+# date: 2026-11-29
 # runs: 3 identical
 # command: node scripts/record-chrome.mjs streams-bytes
 # ---
@@ -12,6 +12,7 @@ default read 1 done=false Uint8Array(off 0 len 4 buf 4)[1,2,3,4]
 default read 2 done=false Uint8Array(off 1 len 2 buf 3)[6,7]
 default read 3 done=true undefined
 hwm 10 after 4 bytes 6
+byob reader [object ReadableStreamBYOBReader]
 byob small view done=false Uint8Array(off 0 len 3 buf 3)[1,2,3] original detached 0
 byob rest done=false Uint8Array(off 2 len 2 buf 8)[4,5]
 byob after close done=true Uint8Array(off 0 len 0 buf 4)[]

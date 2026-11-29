@@ -1,0 +1,27 @@
+# Recorded from Chrome; Node is never the expectation here (CLAUDE.md §6).
+# chrome: Google Chrome 158.0.8127.88
+# date: 2026-11-29
+# runs: 3 identical
+# command: node scripts/record-chrome.mjs timers-clear-id-forms
+# ---
+N: cancelled
+"N": cancelled
+"N.0": cancelled
+" N": cancelled
+"0xN": cancelled
+"+N": cancelled
+"0N": cancelled
+N+0.5: cancelled
+N+2^32: cancelled
+N-2^32: cancelled
+N+2^33: cancelled
+[N]: cancelled
+String obj: cancelled
+BigInt: fired (TypeError: Failed to execute 'clearTimeout' on 'Window': Cannot convert a BigInt value to a number)
+BigInt obj: fired (TypeError: Failed to execute 'clearTimeout' on 'Window': Cannot convert a BigInt value to a number)
+Symbol: fired (TypeError: Failed to execute 'clearTimeout' on 'Window': Cannot convert a Symbol value to a number)
+throwing valueOf: fired (RangeError: from valueOf)
+no primitive: fired (TypeError: Failed to execute 'clearTimeout' on 'Window': Cannot convert object to primitive value)
+bad toPrimitive: fired (TypeError: Failed to execute 'clearTimeout' on 'Window':)
+interval+0.25: cancelled
+clearInterval(Symbol): TypeError: Failed to execute 'clearInterval' on 'Window': Cannot convert a Symbol value to a number

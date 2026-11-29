@@ -1,7 +1,8 @@
 // atob/btoa rejections with Chrome's shapes and text: an InvalidCharacterError
-// DOMException (legacy code 5, no own `code`) for a character outside the
+// DOMException (legacy code 5, a number, no own `code`) for a character outside the
 // forgiving-base64 alphabet, a misplaced or excess '=', a lone trailing character, and a
-// code unit past Latin-1; a TypeError for a missing argument or a Symbol.
+// code unit past Latin-1; a TypeError for a missing argument or a Symbol. The code's
+// type is printed because '5' and 5 print alike.
 function show(label, f) {
   try {
     const out = f();
@@ -14,7 +15,11 @@ function show(label, f) {
         ' ' +
         e.name +
         ' code ' +
+        typeof e.code +
+        ' ' +
         e.code +
+        ' DOMException ' +
+        (e instanceof DOMException) +
         ' own code ' +
         Object.prototype.hasOwnProperty.call(e, 'code') +
         ' ' +

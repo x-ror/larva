@@ -356,10 +356,11 @@
   // keeps, each a Uint8Array of its own (a Blob part's chunks are shared, never
   // written). A view's window comes from the engine's slots through the captured
   // getters — read live, a forged trio selected a window across a neighbouring
-  // allocation. Deviates: node's Blob reads all three live (node 26.13.0, spy getters);
-  // pinned Lava-only by blob_view_window_ignores_forged_accessors in
-  // pkg/runtime/blob_class_test.odin. The copy goes through ArrayBufferPrototypeSlice,
-  // which reads the source's `constructor` / Symbol.species, as node's does.
+  // allocation. Chrome reads the slots too: tests/web/cases/blob-pristine-reads "view
+  // windows" forges the accessors. The copy goes through ArrayBufferPrototypeSlice,
+  // which reads the source's `constructor` / Symbol.species as the spec's slice does;
+  // Blink copies the bytes in C++ without that read, so a getter there is observable
+  // in Lava only. No case pins it either way.
   function buildChunks(parts, nativeEndings) {
     var chunks = [];
     for (var i = 0; i < parts.length; i++) {
