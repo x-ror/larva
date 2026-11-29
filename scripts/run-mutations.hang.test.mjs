@@ -168,8 +168,17 @@ describe('through the runner', { concurrency: true }, () => {
         assert.equal(sourceOf(dir), SOURCE);
         // No worker still executing THIS hang fixture (process-group kill).
         // Scope to hangPath so leftovers from earlier runs do not false-positive.
-        const ps = spawnSync('ps', ['-eo', 'args='], { encoding: 'utf8' });
+        const ps = spawnSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' });
         const survivors = (ps.stdout ?? '').split('\n').filter((l) => l.includes(hangPath));
+        // Reap them before failing: under the recorded mutation that removes the group
+        // kill, each run would otherwise leave a worker spinning a core indefinitely.
+        for (const l of survivors) {
+          try {
+            process.kill(Number(l.trim().split(/\s+/)[0]), 'SIGKILL');
+          } catch {
+            // already gone
+          }
+        }
         assert.equal(survivors.length, 0, `orphan hang process(es):\n${survivors.join('\n')}`);
       },
     );
