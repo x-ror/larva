@@ -196,11 +196,8 @@
       "find": "  if (n < spec.min) {",
       "replace": "  if (false && n < spec.min) {",
       "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
-      "expect_detail": [
-        "if (n < spec.min)",
-        "min floor",
-        "false &&"
-      ]
+      "expect_detail": "a suite one case below its floor passed",
+      "test": "a suite one case below its floor fails"
     },
     {
       "name": "bench-gate dies when --gate runs without a runnable lava",
@@ -5439,6 +5436,36 @@
       "gate": "node-test:scripts/run-odin-serial.test.mjs",
       "test": "a canary no *_test.odin of its package declares is refused, not dropped",
       "expect_detail": "a canary no test file declares was accepted"
+    },
+    {
+      "name": "assert-case-counts dies when the record floor branch is disabled",
+      "why": "A corpus stored one recording per line (tests/dom/html5lib/chrome.jsonl) loses cases by losing lines; without the floor a truncated file is a smaller suite that still passes.",
+      "source": "runtime/gates/assert-case-counts.mjs",
+      "find": "  if (n < spec.min_records) {",
+      "replace": "  if (false && n < spec.min_records) {",
+      "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
+      "test": "a record file one record below its floor fails",
+      "expect_detail": "a record file one record below its floor passed"
+    },
+    {
+      "name": "assert-case-counts dies when the header line counts as a record",
+      "why": "The header describes the recording; counted, a file one record short of its floor reaches it.",
+      "source": "runtime/gates/assert-case-counts.mjs",
+      "find": "(spec.header && lines.length > 0 ? 1 : 0)",
+      "replace": "0",
+      "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
+      "test": "a header line is not a record",
+      "expect_detail": "the header line counted as a record"
+    },
+    {
+      "name": "assert-case-counts dies when a malformed record line is counted",
+      "why": "A truncated or hand-mangled line is not a recording; counted, it holds the floor for a case that no longer exists.",
+      "source": "runtime/gates/assert-case-counts.mjs",
+      "find": "    if (v === null || typeof v !== 'object' || Array.isArray(v)) {",
+      "replace": "    if (false) {",
+      "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
+      "test": "a line that is not a JSON object fails the record floor",
+      "expect_detail": "a malformed record line was counted"
     }
   ]
 }
