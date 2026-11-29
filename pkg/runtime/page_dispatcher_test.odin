@@ -5,17 +5,14 @@ package lava_runtime
 
 import "base:runtime"
 import "core:fmt"
-import "core:log"
 import "core:mem"
 import "core:os"
 import "core:strconv"
 import "core:strings"
 import "core:sync"
-import "core:sys/linux"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import testutil "lava:pkg/testutil"
 
 // The dispatcher's contract (page_dispatcher.odin) is Lava-only — no Node or Chrome
 // surface — so these tests are its oracle (CLAUDE.md §6): which worker a page lands
@@ -26,7 +23,7 @@ import testutil "lava:pkg/testutil"
 
 // A page's limits when they are not the subject: a budget far above anything a
 // passing page spends, so reaching it is itself a failure.
-@(private = "file")
+@(private)
 LIMITS :: Page_Limits {
 	cpu_budget = 30,
 }
@@ -34,7 +31,7 @@ LIMITS :: Page_Limits {
 // Tally is shared by every page of a test; Rec is one page's own record. on_done runs
 // on worker threads, so every field the test thread reads is either atomic or written
 // under `mutex`.
-@(private = "file")
+@(private)
 Tally :: struct {
 	mutex:        sync.Mutex,
 	done:         int,
@@ -51,7 +48,7 @@ Tally :: struct {
 // A page marks that it ran to its end by throwing from a timer (`throw 7`): an uncaught
 // async error, which its Result carries as status .Ok with exit code 1. The Window
 // surface has no process.exitCode, and a page that never got there ends with exit 0.
-@(private = "file")
+@(private)
 Rec :: struct {
 	tally:   ^Tally,
 	reports: int,
@@ -63,13 +60,13 @@ Rec :: struct {
 	heap:    i64,
 }
 
-@(private = "file")
+@(private)
 tally_init :: proc(tally: ^Tally) {
 	tally^ = {}
 	tally.submitter = sync.current_thread_id()
 }
 
-@(private = "file")
+@(private)
 record :: proc(d: ^Page_Dispatcher, user_data: rawptr, result: Result) {
 	result := result
 	rec := cast(^Rec)user_data
@@ -108,7 +105,7 @@ record :: proc(d: ^Page_Dispatcher, user_data: rawptr, result: Result) {
 }
 
 // wait_done polls until `want` pages are reported or `seconds` pass.
-@(private = "file")
+@(private)
 wait_done :: proc(tally: ^Tally, want: int, seconds: f64) -> bool {
 	deadline := time.tick_now()
 	for sync.atomic_load(&tally.done) < want {
@@ -121,7 +118,7 @@ wait_done :: proc(tally: ^Tally, want: int, seconds: f64) -> bool {
 	return true
 }
 
-@(private = "file")
+@(private)
 init_or_fail :: proc(t: ^testing.T, d: ^Page_Dispatcher, threads, slots: int, allocator: runtime.Allocator = {}) {
 	if !page_dispatcher_init(d, threads, slots, record, allocator = allocator) {
 		testing.fail_now(t, "page_dispatcher_init failed")
@@ -623,82 +620,6 @@ dispatcher_allocations_pair_through_its_allocator :: proc(t: ^testing.T) {
 	)
 }
 
-// The dispatcher's own descriptors — a wake pipe and an epoll set per worker — and
-// every page's loop descriptors are closed once shutdown returns, and so are the VMs'
-// timerfds and each worker's RunLoop drive (its GLib context's wakeup eventfd and the
-// drive's epoll set: runloop_thread_teardown). A VM's timerfd closes once the thread's
-// RunLoop is iterated after the VM is released (vm_pool_releases_its_timerfds), and a
-// worker's RunLoop also ends with the thread, before join returns — measured here at 0
-// left of the 6 VMs' timerfds. Only meaningful on one runner thread (fd_census).
-@(test)
-dispatcher_closes_its_descriptors :: proc(t: ^testing.T) {
-	when testutil.RUNNER_THREADS != 1 {
-		log.info("skipped: /proc/self/fd is process-wide; needs -define:ODIN_TEST_THREADS=1")
-		return
-	}
-	// Round 0 is a warm-up: JSC's one-time process initialisation opens descriptors of
-	// its own on first use, which no dispatcher could close.
-	before, timers_before, timers_live: int
-	for round in 0 ..< 2 {
-		before = testutil.fd_census()
-		timers_before = testutil.fd_census(timerfds_only = true)
-		tally: Tally
-		tally_init(&tally)
-		d: Page_Dispatcher
-		init_or_fail(t, &d, 3, 2)
-		recs: [30]Rec
-		for &r in recs {
-			r.tally = &tally
-			page_dispatcher_submit(&d, "setTimeout(() => { throw 7; }, 5);", "<fd>", LIMITS, &r)
-		}
-		testing.expect(t, wait_done(&tally, len(recs), 30), "pages never finished")
-		timers_live = testutil.fd_census(timerfds_only = true) - timers_before
-		page_dispatcher_shutdown(&d)
-		for r, i in recs {
-			testing.expectf(t, r.reports == 1 && r.status == .Ok, "round %d page %d: %v", round, i, r)
-		}
-	}
-	after := testutil.fd_census()
-	timers := testutil.fd_census(timerfds_only = true) - timers_before
-	log.infof("fd delta %d, timerfd delta %d (%d while the workers lived)", after - before, timers, timers_live)
-	testing.expectf(t, timers_live > 0, "no VM timerfd while the workers lived: the census cannot see them")
-	testing.expectf(t, timers == 0, "%d VM timerfds outlived the worker threads", timers)
-	testing.expectf(t, after == before, "dispatcher left %d descriptors open", after - before)
-}
-
-// A dispatcher worker gives back its thread's host-native tables when it ends
-// (host_native_thread_teardown); before, every thread that ran a page leaked them.
-// Process-wide counter, so only meaningful on one runner thread.
-@(test)
-dispatcher_workers_give_back_their_host_tables :: proc(t: ^testing.T) {
-	when testutil.RUNNER_THREADS != 1 {
-		log.info("skipped: host_native_tables_live is process-wide; needs -define:ODIN_TEST_THREADS=1")
-		return
-	}
-	before := host_native_tables_live()
-	tally: Tally
-	tally_init(&tally)
-	d: Page_Dispatcher
-	init_or_fail(t, &d, 3, 1)
-	recs: [6]Rec
-	for &r in recs {
-		r.tally = &tally
-		page_dispatcher_submit(&d, "atob('YQ=='); setTimeout(() => { throw 7; });", "<tables>", LIMITS, &r)
-	}
-	testing.expect(t, wait_done(&tally, len(recs), 30), "pages never finished")
-	during := host_native_tables_live()
-	page_dispatcher_shutdown(&d)
-	after := host_native_tables_live()
-	testing.expectf(
-		t,
-		during > before,
-		"pages bound no host tables (%d -> %d): the test proves nothing",
-		before,
-		during,
-	)
-	testing.expectf(t, after == before, "worker threads left %d host-native table set(s) behind", after - before)
-}
-
 // init refuses what it cannot run — no thread, no slot, no on_done — and allocates
 // nothing doing so; the refused dispatcher refuses pages.
 @(test)
@@ -718,68 +639,6 @@ dispatcher_init_refuses_bad_arguments :: proc(t: ^testing.T) {
 	testing.expect(t, !page_dispatcher_submit(&d, "1", "<x>", LIMITS), "a refused dispatcher accepted a page")
 	page_dispatcher_shutdown(&d)
 	testing.expect_value(t, track.total_allocation_count, 0)
-}
-
-// A worker that cannot start (its wake pipe or epoll set refused: RLIMIT_NOFILE is
-// pinned just above what is open) fails init as a whole, and the workers that did
-// start are stopped and joined: nothing allocated stays out, no descriptor stays open.
-// Mutates a process-wide limit, so one runner thread only.
-@(test)
-dispatcher_init_failure_leaves_nothing_behind :: proc(t: ^testing.T) {
-	when testutil.RUNNER_THREADS != 1 {
-		log.info("skipped: mutates RLIMIT_NOFILE process-wide; needs -define:ODIN_TEST_THREADS=1")
-		return
-	}
-	track: mem.Tracking_Allocator
-	mem.tracking_allocator_init(&track, runtime.heap_allocator())
-	defer mem.tracking_allocator_destroy(&track)
-	alloc := mem.tracking_allocator(&track)
-
-	probe, probe_err := linux.epoll_create1({.FDCLOEXEC})
-
-	if probe_err != nil {
-		testing.fail_now(t, "could not open a probe descriptor")
-	}
-
-	linux.close(probe)
-	before := testutil.fd_census()
-	saved: linux.RLimit
-
-	if linux.getrlimit(.NOFILE, &saved) != nil {
-		testing.fail_now(t, "getrlimit failed")
-	}
-
-	// Room for a handful of descriptors above the lowest free number (3 per worker),
-	// far short of the 64 workers asked for, whatever holes lie below.
-	tight := linux.RLimit {
-		cur = uint(probe) + 8,
-		max = saved.max,
-	}
-
-	if linux.setrlimit(.NOFILE, &tight) != nil {
-		testing.fail_now(t, "setrlimit failed")
-	}
-
-	d: Page_Dispatcher
-	ok := page_dispatcher_init(&d, 64, 1, record, allocator = alloc)
-	linux.setrlimit(.NOFILE, &saved)
-	testing.expect(t, !ok, "init succeeded with descriptors for only a few workers")
-
-	if ok {
-		page_dispatcher_shutdown(&d)
-	}
-
-	testing.expect(t, !page_dispatcher_submit(&d, "1", "<x>", LIMITS), "a failed dispatcher accepted a page")
-	testing.expect(
-		t,
-		track.total_allocation_count > 0,
-		"init failed before it allocated anything: the cleanup path did not run",
-	)
-	sync.lock(&track.mutex)
-	outstanding := len(track.allocation_map)
-	sync.unlock(&track.mutex)
-	testing.expectf(t, outstanding == 0, "failed init left %d allocations behind", outstanding)
-	testing.expectf(t, testutil.fd_census() == before, "failed init left %d descriptors open", testutil.fd_census() - before)
 }
 
 // init's heap_sample_every reaches every worker's runner: sampling every page gives each

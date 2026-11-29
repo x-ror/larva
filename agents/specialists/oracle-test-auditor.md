@@ -95,7 +95,7 @@ name the missing tests concretely.
   `pkg/runtime/eventloop/*_test.odin`, `pkg/html/*_test.odin`,
   `pkg/http/**/*_test.odin`, `pkg/tls/*_test.odin`.
 - **Smokes** — bind a real port or child process: `make test-fetch-html-smoke`,
-  `make test-serve`, `make test-bench-pages-smoke`, `make test-stdio`.
+  `make test-serve-smoke`, `make test-bench-pages-smoke`, `make test-stdio`.
 - **`node:test` over the build tooling and gates** — `scripts/**/*.test.mjs` and
   `runtime/**/*.test.mjs`, run by `make test-scripts` (and folded into
   `make check-js`). The gate scripts are themselves code that can be wrong: the

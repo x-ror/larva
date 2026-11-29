@@ -14,7 +14,6 @@ import "core:sync"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import testutil "lava:pkg/testutil"
 
 // `lava serve` end to end (pkg/adapters, #15): a server on its own thread, driven over a
 // loopback socket, fetching from a fixture origin on another. The adapter's contract —
@@ -139,7 +138,7 @@ FIXTURES := [?]struct {
 @(private = "file")
 ORIGIN_SLOW_MS :: 150
 
-@(private = "file")
+@(private)
 Origin :: struct {
 	listener: net.TCP_Socket,
 	port:     int,
@@ -148,7 +147,7 @@ Origin :: struct {
 	served:   int,
 }
 
-@(private = "file")
+@(private)
 origin_start :: proc(t: ^testing.T) -> (o: ^Origin, ok: bool) {
 	listener, err := net.listen_tcp({net.IP4_Loopback, 0})
 
@@ -165,7 +164,7 @@ origin_start :: proc(t: ^testing.T) -> (o: ^Origin, ok: bool) {
 }
 
 // origin_wait_served waits until the origin has sent `n` responses, or 10 s.
-@(private = "file")
+@(private)
 origin_wait_served :: proc(o: ^Origin, n: int) -> bool {
 	start := time.tick_now()
 	for sync.atomic_load(&o.served) < n {
@@ -178,7 +177,7 @@ origin_wait_served :: proc(o: ^Origin, n: int) -> bool {
 	return true
 }
 
-@(private = "file")
+@(private)
 origin_stop :: proc(o: ^Origin) {
 	// Wakes the accept the origin's thread is blocked in.
 	net.shutdown(o.listener, .Both)
@@ -279,13 +278,13 @@ origin_serve :: proc(o: ^Origin) {
 }
 
 // A server under test, running on its own thread.
-@(private = "file")
+@(private)
 Served :: struct {
 	server: Server,
 	thread: ^thread.Thread,
 }
 
-@(private = "file")
+@(private)
 serve_start :: proc(t: ^testing.T, cfg: Server_Config) -> (s: ^Served, ok: bool) {
 	cfg := cfg
 	cfg.listen = "127.0.0.1:0"
@@ -313,7 +312,7 @@ serve_stop :: proc(s: ^Served) {
 
 // Reply is one response as the client read it, up to the server's close. `raw` is on
 // the heap (a reply may be read on another thread); the views alias it.
-@(private = "file")
+@(private)
 Reply :: struct {
 	ok:      bool,
 	status:  int,
@@ -337,19 +336,19 @@ reply_header :: proc(r: Reply, name: string) -> string {
 	return ""
 }
 
-@(private = "file")
+@(private)
 reply_destroy :: proc(r: ^Reply) {
 	delete(r.raw, runtime.heap_allocator())
 	r^ = {}
 }
 
-@(private = "file")
+@(private)
 describe :: proc(r: Reply) -> string {
 	return fmt.tprintf("status %d, error %q, body %q", r.status, reply_header(r, HEADER_ERROR), r.body)
 }
 
 // request sends `GET <target>` (or another method) and reads to EOF.
-@(private = "file")
+@(private)
 request :: proc(port: int, target: string, method := "GET") -> (r: Reply) {
 	start := time.tick_now()
 	sock, err := net.dial_tcp_from_endpoint({net.IP4_Loopback, port})
@@ -1061,14 +1060,14 @@ serve_reports_a_page_killed_by_its_cpu_budget :: proc(t: ^testing.T) {
 	testing.expectf(t, after.status == 200, "the worker did not serve on after the kill: %s", describe(after))
 }
 
-@(private = "file")
+@(private)
 Parallel :: struct {
 	port, origin: int,
 	path:         string,
 	reply:        Reply,
 }
 
-@(private = "file")
+@(private)
 parallel_render :: proc(p: ^Parallel) {
 	url := fmt.aprintf("http://127.0.0.1:%d%s", p.origin, p.path, allocator = runtime.heap_allocator())
 	defer delete(url, runtime.heap_allocator())
@@ -1313,8 +1312,8 @@ serve_allocations_pair_through_its_allocator :: proc(t: ^testing.T) {
 
 // A stop is graceful: the request in flight is answered, the listener is closed at once
 // (a new connection is refused), and server_run returns once the last answer is out.
-// On one runner thread it also gives back every descriptor it opened — listener,
-// connections, its loop, the dispatcher's workers and their VMs' — once destroyed.
+// That it also gives back every descriptor it opened is the one-thread census half,
+// serve_stops_gracefully_and_releases_everything_census (serve_serial_test.odin).
 @(test)
 serve_stops_gracefully_and_releases_everything :: proc(t: ^testing.T) {
 	origin, ok := origin_start(t)
@@ -1324,10 +1323,7 @@ serve_stops_gracefully_and_releases_everything :: proc(t: ^testing.T) {
 	}
 
 	defer origin_stop(origin)
-	// Round 0 warms JSC's one-time process descriptors up, which no server could close.
-	before := 0
 	for round in 0 ..< 2 {
-		before = testutil.fd_census()
 		s, started := serve_start(t, {threads = 2})
 
 		if !started {
@@ -1362,13 +1358,6 @@ serve_stops_gracefully_and_releases_everything :: proc(t: ^testing.T) {
 		reply_destroy(&late)
 		server_destroy(&s.server)
 		free(s, runtime.heap_allocator())
-	}
-
-	when testutil.RUNNER_THREADS != 1 {
-		log.info("descriptor census skipped: /proc/self/fd is process-wide; needs -define:ODIN_TEST_THREADS=1")
-	} else {
-		after := testutil.fd_census()
-		testing.expectf(t, after == before, "the server left %d descriptors open", after - before)
 	}
 }
 

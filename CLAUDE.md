@@ -112,9 +112,9 @@ make build            # ./scripts/build.sh → bin/lava
 make test             # Odin unit tests + the Chrome oracle suites
 make test-web         # tests/web cases vs their Chrome recordings
 make test-dom         # tests/dom (lava html) vs Chrome recordings
-make test-odin-green  # cmd/lava Odin tests, what CI runs
+make test-odin        # every package's Odin tests (cmd/lava, pkg/runtime, pkg/adapters, pkg/jsc)
 make test-fetch-html-smoke  # lava fetch end to end vs tests/dom recordings
-make test-odin-serial # cmd/lava tests on ONE runner thread (shared-thread defects)
+make test-odin-serial # the *_serial_test.odin tests on ONE runner thread (process-wide state)
 make test-mutation CHANGED=1  # recorded mutations this diff can affect (drop CHANGED for all)
 make bench-pages      # pages-per-thread throughput (report-only)
 ```
@@ -404,14 +404,15 @@ recording exists the behavior is unverified, not passing.
 | Chrome oracle, document | `tests/dom/cases/*.html` (`*.page.html` for scripted pages)                                                        | Parsing, serialization, the DOM after load                                                                                                                                                                                                                         |
 | Wire oracle             | `tests/{tls,h2,headers}`, read by `pkg/tls` and `pkg/http` tests                                                   | Bytes on the wire                                                                                                                                                                                                                                                  |
 | Odin unit test          | `pkg/<p>/<subject>_test.odin`, in the package that owns the code                                                   | Only what no oracle can see: allocator pairing, lifetimes, probe latching, pollution resistance, FFI ABI, limits and kills, and isolation between pages and VMs — a second page in a reused VM must see nothing of the first, which a single-page test cannot show |
-| Odin serial test        | the same files, gated on `testutil.RUNNER_THREADS == 1` (`pkg/testutil`)                                           | Reads or changes process-wide state: the fd table, rlimits, fd 0–2, RSS, process-wide counters                                                                                                                                                                     |
+| Odin serial test        | `pkg/<p>/<subject>_serial_test.odin`, gated on `testutil.RUNNER_THREADS == 1`                                      | Reads or changes process-wide state: the fd table, rlimits, fd 0–2, RSS, process-wide counters                                                                                                                                                                     |
 | CLI test                | `cmd/lava/*_test.odin`                                                                                             | Symbols of `cmd/lava` only (argument parsing)                                                                                                                                                                                                                      |
 | Process smoke           | `scripts/run-*-smoke.mjs`                                                                                          | Only what needs a real child: signals, flags, pipes, TLS end to end. Never re-asserts what a row above covers                                                                                                                                                      |
 | Build-tooling test      | `scripts/**/*.test.mjs`, `runtime/gates/*.test.mjs` (`node:test`, `make test-scripts`, run inside `make check-js`) | In-process by default; one subprocess test per CLI for its wiring                                                                                                                                                                                                  |
 
 - A behavior a known-gaps file names, or an oracle case covers, is not asserted again in Odin.
 - A serial test skips, and logs that it skips, on more than one runner thread;
-  `make test-odin-serial` is the run where it counts.
+  `make test-odin-serial` runs exactly the tests in `*_serial_test.odin` (plus two
+  shared-thread canaries) on one, and fails if any of them did not run.
 - An assertion inside a callback or a promise reaction needs a sentinel that fails the
   test when the callback never ran.
 - A test never reads a source file to assert on its text.

@@ -5263,6 +5263,26 @@
       "replace": "state.rejection_reporter == nil && argument_count >= 2 {",
       "gate": "odin:pkg/runtime:lava_runtime.error_events_decide_the_exit_code",
       "expect_detail": "first canceled rejection"
+    },
+    {
+      "name": "the serial-lane runner tests die when a run of fewer tests than planned passes",
+      "why": "ODIN_TEST_NAMES silently runs nothing for a name that matches no test, so a renamed or mistyped serial test would leave the lane green with that test never run.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  if (ran !== expected)\n    return { ok: false, detail: `ran ${ran} of ${expected} planned serial tests` };\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "fewer tests than planned fails: a name that matched nothing never ran",
+      "expect_detail": "a run of fewer tests than planned passed"
+    },
+    {
+      "name": "the serial-lane runner tests die when a skipped serial test passes",
+      "why": "A binary built without -define:ODIN_TEST_THREADS=1 (an env var instead, as once shipped) runs every census test as a logged skip: right count, all green, nothing tested.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  if (skip) return { ok: false, detail: `a serial test skipped on one thread: ${skip.trim()}` };\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "a serial test that logs a skip fails: the binary was not built single-threaded",
+      "expect_detail": "a serial run with a skipped test passed"
     }
   ]
 }

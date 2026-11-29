@@ -426,7 +426,7 @@ carries the final URL, the origin's status and `Server-Timing`, or an `X-Larva-E
 `over_capacity`, `unsupported`, …). The wire names are this MVP's own, written down in
 `pkg/adapters/serve_contract.odin`, since #15 keeps production's private. SIGTERM drains:
 the listener closes, admitted requests are answered. Pinned by `cmd/lava/serve_test.odin`
-and `make test-serve`. `wait=networkidle` (`networkidle0`) and `networkidle2` (#13) wait,
+and `make test-adapters-odin`. `wait=networkidle` (`networkidle0`) and `networkidle2` (#13) wait,
 after `load`, until at most 0 or 2 `fetch`/XHR/`<script src>` requests have been in flight for `idle_ms`
 (default 500), timers running or not; a page that never goes quiet ends in
 `kill_timeout`. An `actions` parameter (a JSON array) runs page actions after that wait and

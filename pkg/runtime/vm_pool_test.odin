@@ -1,15 +1,14 @@
-// Linux-only: the timerfd census reads /proc/self/fd, and the descriptor it counts is
-// the WebKitGTK RunLoop timer's.
+// Linux-only: written against the WebKitGTK RunLoop and its timer; the timerfd census
+// that read /proc/self/fd here is repeated_eval_reuses_pooled_vm_census
+// (runtime_serial_test.odin).
 #+build linux
 package lava_runtime
 
-import "core:log"
 import "core:mem"
 import "core:strings"
 import "core:testing"
 import jsc "lava:pkg/jsc"
 import eventloop "lava:pkg/runtime/eventloop"
-import testutil "lava:pkg/testutil"
 
 @(private = "file")
 eval_source :: proc(ctx: jsc.JSContextRef, src: cstring) -> (ok: bool) {
@@ -34,21 +33,14 @@ repeated_eval_reuses_pooled_vm :: proc(t: ^testing.T) {
 	}
 	run_one(t)
 	_, created_before, _ := vm_pool_stats(thread_vm_pool())
-	fds_before := testutil.fd_census(timerfds_only = true)
 	for _ in 0 ..< 40 {
 		run_one(t)
 	}
 	busy, created_after, _ := vm_pool_stats(thread_vm_pool())
+	// The pool counters hold under any runner; the timerfd census needs one thread and
+	// lives in repeated_eval_reuses_pooled_vm_census (runtime_serial_test.odin).
 	testing.expect_value(t, created_after, created_before)
 	testing.expect_value(t, busy, 0)
-	// The pool counters above hold under any runner; the fd census needs one thread
-	// (see fd_census).
-	when testutil.RUNNER_THREADS == 1 {
-		testing.expect_value(t, testutil.fd_census(timerfds_only = true), fds_before)
-	} else {
-		_ = fds_before
-		log.info("timerfd census skipped: needs -define:ODIN_TEST_THREADS=1 (make test-odin-serial)")
-	}
 }
 
 // The execution limit stops a runaway entry, records that the watchdog did it, and

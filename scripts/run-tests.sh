@@ -40,6 +40,9 @@ if [ "$(uname -s)" = Linux ]; then
 	"$ODIN" test "$ROOT_DIR/pkg/http/cookie" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/http/proxy" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/tls" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	# The serial lane: the *_serial_test.odin tests, which skipped above, on one runner
+	# thread (`make test-odin-serial`; every one of them is Linux only).
+	ODIN="$ODIN" node "$ROOT_DIR/scripts/run-odin-serial.mjs"
 fi
 
 printf '%s\n' 'all tests passed'

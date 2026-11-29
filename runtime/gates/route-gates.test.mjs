@@ -19,9 +19,9 @@ test('loader.js routes web oracle and js checks', () => {
   assert.ok(r.targets.includes('make check-primordials'));
 });
 
-test('buffer path routes odin-green, web oracle, and bench-gate (non-CI)', () => {
+test('buffer path routes test-odin, web oracle, and bench-gate (non-CI)', () => {
   const r = routePaths(['pkg/runtime/buffer.odin']);
-  assert.ok(r.targets.includes('make test-odin-green'));
+  assert.ok(r.targets.includes('make test-odin'));
   assert.ok(r.targets.includes('make test-web'));
   assert.ok(r.targets.includes('make bench-gate'));
   assert.ok(r.nonCi.includes('make bench-gate'));
@@ -33,14 +33,13 @@ test('bench path routes bench-gate, reported as non-CI', () => {
   assert.ok(r.nonCi.includes('make bench-gate'));
 });
 
-test('the always-set runs the green cmd/lava gate and web oracle', () => {
+test('the always-set runs every package\'s Odin tests, the serial lane and the web oracle', () => {
   const t = routePaths(['pkg/runtime/page.odin']).targets;
-  for (const g of ['make test-odin-green', 'make test-odin-green SERIAL=1', 'make test-web'])
-    assert.ok(t.includes(g), g);
-  for (const g of ['make test', 'make test-odin-serial']) assert.ok(!t.includes(g), g);
+  for (const g of ['make test-odin', 'make test-odin-serial', 'make test-web']) assert.ok(t.includes(g), g);
+  for (const g of ['make test']) assert.ok(!t.includes(g), g);
 });
 
-test('fetch internals and xhr route test-web, test-odin-green, and test-page-fetch-h2-smoke', () => {
+test('fetch internals and xhr route test-web, test-odin, and test-page-fetch-h2-smoke', () => {
   for (const p of [
     'pkg/runtime/fetch.odin',
     'pkg/runtime/js/internal/fetch.js',
@@ -50,14 +49,14 @@ test('fetch internals and xhr route test-web, test-odin-green, and test-page-fet
     const t = routePaths([p]).targets;
     for (const g of [
       'make test-web',
-      'make test-odin-green',
+      'make test-odin',
       'make test-fetch-html-smoke',
       'make test-page-fetch-h2-smoke',
     ])
       assert.ok(t.includes(g), p + ' ' + g);
   }
   const xt = routePaths(['pkg/runtime/js/internal/xhr.js']).targets;
-  for (const g of ['make test-web', 'make test-odin-green', 'make test-page-fetch-h2-smoke'])
+  for (const g of ['make test-web', 'make test-odin', 'make test-page-fetch-h2-smoke'])
     assert.ok(xt.includes(g), 'xhr.js ' + g);
   assert.ok(
     routePaths(['scripts/run-page-fetch-h2-smoke.mjs']).targets.includes(
@@ -66,10 +65,10 @@ test('fetch internals and xhr route test-web, test-odin-green, and test-page-fet
   );
 });
 
-test('crypto internals route test-odin-green and test-web', () => {
+test('crypto internals route test-odin and test-web', () => {
   for (const p of ['pkg/runtime/crypto.odin', 'pkg/runtime/js/internal/crypto/random.js']) {
     const t = routePaths([p]).targets;
-    for (const g of ['make test-odin-green', 'make test-web']) assert.ok(t.includes(g), p + ' ' + g);
+    for (const g of ['make test-odin', 'make test-web']) assert.ok(t.includes(g), p + ' ' + g);
   }
 });
 
@@ -93,7 +92,7 @@ test('invalid **.js style is not required — **/* works', () => {
 test('TLS, picohttpparser, and profile route http tests, smokes, and serve/web', () => {
   for (const p of ['pkg/runtime/picohttpparser/picohttpparser.odin', 'pkg/tls/tls.odin']) {
     const t = routePaths([p]).targets;
-    for (const g of ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-serve'])
+    for (const g of ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-odin'])
       assert.ok(t.includes(g), p + ' ' + g);
   }
   assert.ok(routePaths(['pkg/tls/tls.odin']).targets.includes('make test-page-fetch-h2-smoke'));
@@ -120,7 +119,7 @@ test('pkg/http routes its own Odin tests and fetch smokes', () => {
   }
 });
 
-test('pkg/adapters and page_crawl route test-serve and test-bench-pages-smoke', () => {
+test('pkg/adapters and page_crawl route the serve smoke and test-bench-pages-smoke', () => {
   for (const p of [
     'pkg/adapters/serve.odin',
     'pkg/runtime/page_crawl.odin',
@@ -128,8 +127,8 @@ test('pkg/adapters and page_crawl route test-serve and test-bench-pages-smoke', 
     'scripts/run-serve-smoke.mjs',
   ]) {
     const t = routePaths([p]).targets;
-    assert.ok(t.includes('make test-serve'), p);
-    assert.ok(t.includes('make test-odin-green'), p);
+    assert.ok(t.includes('make test-serve-smoke'), p);
+    assert.ok(t.includes('make test-odin'), p);
   }
   for (const p of ['pkg/runtime/page_crawl.odin', 'pkg/runtime/page.odin', 'bench/pages/main.odin']) {
     const pt = routePaths([p]).targets;

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `make test-serve` / `make test-serve-smoke`: `lava serve` as an operator runs it,
+// `make test-serve-smoke`: `lava serve` as an operator runs it,
 // stopped by a signal. The Odin tests (`cmd/lava/serve_test.odin`) cover cookies,
 // wait=networkidle, external scripts, actions, concurrency, and timeouts in-process;
 // this process smoke checks what only a real CLI binary can show: CLI readiness,

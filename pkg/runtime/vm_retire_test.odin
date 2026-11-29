@@ -1,12 +1,10 @@
-// Linux-only: the runner waits through epoll, and the descriptor and RSS census read
-// /proc/self.
+// Linux-only: the runner waits through epoll. Its descriptor and RSS census live in
+// runtime_serial_test.odin.
 #+build linux
 package lava_runtime
 
-import "core:log"
 import "core:testing"
 import jsc "lava:pkg/jsc"
-import testutil "lava:pkg/testutil"
 
 // VM retirement (#3, docs/LARVA.md decision 2): a pooled VM is destroyed at vm_release,
 // instead of going back to the pool, once it has hosted retire_after_pages pages or a
@@ -16,7 +14,7 @@ import testutil "lava:pkg/testutil"
 // nothing of the pages before), and a long churn of retirements leaves the process's
 // descriptors flat.
 
-@(private = "file")
+@(private)
 RETIRE_LIMITS :: Page_Limits {
 	cpu_budget = 30,
 }
@@ -211,166 +209,4 @@ runner_does_not_retire_on_heap_without_a_sample :: proc(t: ^testing.T) {
 	testing.expectf(t, out[1].heap == 0, "sampling off, the heavy page was sampled: %d", out[1].heap)
 	testing.expect_value(t, created, 1)
 	testing.expect_value(t, retired, 0)
-}
-
-// A retired VM's RunLoop timerfd closes at its retirement, not at the pool's (or the
-// thread's) end: vm_release iterates the RunLoop once after JSContextGroupRelease.
-// Process-wide census, so only meaningful on one runner thread (fd_census); on a fresh
-// thread, so the thread's RunLoop is driven (on_fresh_thread).
-@(test)
-vm_retirement_closes_the_retired_vms_timerfd :: proc(t: ^testing.T) {
-	when testutil.RUNNER_THREADS != 1 {
-		log.info("skipped: /proc/self/fd is process-wide; needs -define:ODIN_TEST_THREADS=1")
-		return
-	}
-	on_fresh_thread(t, proc(t: ^testing.T) {
-		pool: VM_Pool
-		vm_pool_init(&pool, 1, context.allocator)
-		defer vm_pool_destroy(&pool)
-		pool.retire_after_pages = 1
-		before := testutil.fd_census(timerfds_only = true)
-		vm, err := vm_acquire(&pool)
-
-		if err != .None {
-			testing.fail_now(t, "vm_acquire failed")
-		}
-
-		ctx := vm_create_context(vm, nil)
-		src := jsc.JSStringCreateWithUTF8CString("var q = []; for (let i = 0; i < 20000; i++) q.push({ i }); 0")
-		jsc.JSEvaluateScript(cast(jsc.JSContextRef)ctx, src, nil, nil, 1, nil)
-		jsc.JSStringRelease(src)
-		jsc.JSGlobalContextRelease(ctx)
-		live := testutil.fd_census(timerfds_only = true)
-		vm_release(vm)
-		after := testutil.fd_census(timerfds_only = true)
-		_, _, retired := vm_pool_stats(&pool)
-		testing.expect_value(t, retired, 1)
-		testing.expect_value(t, len(pool.vms), 0)
-		testing.expectf(
-			t,
-			live > before,
-			"no timerfd while the VM lived (%d -> %d): the census cannot see it",
-			before,
-			live,
-		)
-		testing.expectf(t, after == before, "%d timerfd(s) outlived the retired VM", after - before)
-	})
-}
-
-@(private = "file")
-RETIRE_CHURN_PAGES :: 1000
-
-@(private = "file")
-RETIRE_CHURN_WARMUP :: 100
-
-@(private = "file")
-RETIRE_CHURN_SOURCE :: "globalThis.keep = Array.from({ length: 5000 }, (_, i) => ({ i })); setTimeout(() => {}, 0);"
-
-@(private = "file")
-Retire_Churn :: struct {
-	// Pages are reopened from on_done until `opened` reaches `target`.
-	target, opened, reported, ok: int,
-	first_bad:                    Page_Outcome,
-}
-
-@(private = "file")
-retire_churn_done :: proc(runner: ^Page_Runner, user_data: rawptr, result: Result) {
-	c := cast(^Retire_Churn)user_data
-	o: Page_Outcome
-	record_page_outcome(runner, &o, result)
-	c.reported += 1
-
-	if o.status == .Ok && o.kill == .None && o.exit == 0 {
-		c.ok += 1
-	} else if !c.first_bad.done {
-		c.first_bad = o
-	}
-
-	if c.opened < c.target {
-		c.opened += 1
-		page_runner_open(runner, RETIRE_CHURN_SOURCE, "<churn>", RETIRE_LIMITS, c)
-	}
-}
-
-// retire_churn_to runs pages through both slots until `target` pages have been opened
-// in all, and returns once none is live, so every census is taken in the same state.
-@(private = "file")
-retire_churn_to :: proc(runner: ^Page_Runner, c: ^Retire_Churn, target: int) {
-	c.target = target
-	for _ in 0 ..< 2 {
-		c.opened += 1
-		page_runner_open(runner, RETIRE_CHURN_SOURCE, "<churn>", RETIRE_LIMITS, c)
-	}
-	page_runner_run(runner)
-}
-
-// RETIRE_CHURN_RSS_SLACK bounds the RSS growth between the warm-up and the churn's end.
-// Each retirement gives its VM's heap back; what is left is malloc's high-water mark
-// moving. Measured on this case (two runs, one runner thread, Ryzen 7 7700X, 2026-11-26):
-// +6.8 MB and +8.0 MB; with the retired VMs' groups never released, +720 MB and 90 more
-// descriptors (one run). The bound sits far from both.
-@(private = "file")
-RETIRE_CHURN_RSS_SLACK :: 32 * 1024 * 1024
-
-// 1000 pages through 2 slots with a page cap of 10 — a retirement every 10 pages per VM,
-// ~100 VMs in all — leave the process's descriptor count where it was after the first
-// 100 pages, and its RSS within RETIRE_CHURN_RSS_SLACK of it. One runner thread
-// (fd_census), on a fresh thread so the RunLoop is driven. The runner's own
-// between-rounds dispatch also closes a retired VM's timerfd here, so this case does
-// not pin vm_retire's iteration — vm_retirement_closes_the_retired_vms_timerfd does; it
-// pins that a retirement gives the VM back at all.
-@(test)
-runner_churn_with_retirement_keeps_fds_flat_and_rss_bounded :: proc(t: ^testing.T) {
-	when testutil.RUNNER_THREADS != 1 {
-		log.info("skipped: /proc/self/fd is process-wide; needs -define:ODIN_TEST_THREADS=1")
-		return
-	}
-	on_fresh_thread(t, proc(t: ^testing.T) {
-		runner: Page_Runner
-		c: Retire_Churn
-
-		if !page_runner_init(&runner, 2, retire_churn_done, context.allocator) {
-			testing.expect(t, false, "page_runner_init failed")
-			return
-		}
-
-		runner.pool.retire_after_pages = 10
-		// The warm-up has retired VMs several times, so first-touch growth is behind it.
-		retire_churn_to(&runner, &c, RETIRE_CHURN_WARMUP)
-		fds_warm := testutil.fd_census()
-		rss_warm := int(os_process_rss_bytes())
-		retire_churn_to(&runner, &c, RETIRE_CHURN_PAGES)
-		fds_end := testutil.fd_census()
-		rss_end := int(os_process_rss_bytes())
-		_, created, retired := vm_pool_stats(&runner.pool)
-		kept := len(runner.pool.vms)
-		page_runner_destroy(&runner)
-		log.infof(
-			"churn: %d VMs created, %d retired; fds %d -> %d; rss %d KB -> %d KB",
-			created,
-			retired,
-			fds_warm,
-			fds_end,
-			rss_warm / 1024,
-			rss_end / 1024,
-		)
-		testing.expect_value(t, c.reported, RETIRE_CHURN_PAGES)
-		testing.expectf(
-			t,
-			c.ok == RETIRE_CHURN_PAGES,
-			"%d of %d pages ended .Ok; first other: %s",
-			c.ok,
-			RETIRE_CHURN_PAGES,
-			describe_outcome(c.first_bad),
-		)
-		testing.expectf(t, retired >= 98, "only %d VMs retired over %d pages at a cap of 10", retired, c.reported)
-		testing.expect_value(t, created, retired + kept)
-		testing.expectf(t, fds_end == fds_warm, "descriptors grew from %d to %d over the churn", fds_warm, fds_end)
-		testing.expectf(
-			t,
-			rss_end - rss_warm < RETIRE_CHURN_RSS_SLACK,
-			"RSS grew by %d KB over the churn",
-			(rss_end - rss_warm) / 1024,
-		)
-	})
 }

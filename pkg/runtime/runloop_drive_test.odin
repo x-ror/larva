@@ -1,15 +1,13 @@
 // Linux-only: the RunLoop drive adopts WebKitGTK's GLib context (pkg/jsc/runloop_linux.odin),
-// the page runner exists only here, and the census reads /proc/self/fd.
+// and the page runner exists only here.
 #+build linux
 package lava_runtime
 
-import "core:log"
 import "core:strings"
 import "core:testing"
 import "core:time"
 import jsc "lava:pkg/jsc"
 import eventloop "lava:pkg/runtime/eventloop"
-import testutil "lava:pkg/testutil"
 
 // JSC's WTF::RunLoop, driven (#91): FinalizationRegistry cleanups run, each in its own
 // page's tick. What no oracle can see is pinned here: which thread adopts the drive, that
@@ -308,47 +306,6 @@ runner_charges_a_cleanup_to_its_own_page :: proc(t: ^testing.T) {
 			b.at,
 			a.at,
 		)
-	})
-}
-
-// A released VM's RunLoop timer source closes its timerfd only when the thread's context
-// is next iterated (session probe p4), and vm_pool_destroy iterates once after its
-// releases. Before the drive this descriptor outlived the VM for the life of the thread.
-// Process-wide census, so only meaningful on one runner thread (fd_census).
-@(test)
-vm_pool_releases_its_timerfds :: proc(t: ^testing.T) {
-	when testutil.RUNNER_THREADS != 1 {
-		log.info("skipped: /proc/self/fd is process-wide; needs -define:ODIN_TEST_THREADS=1")
-		return
-	}
-	on_fresh_thread(t, proc(t: ^testing.T) {
-		pool: VM_Pool
-		vm_pool_init(&pool, 4, context.allocator)
-		before := testutil.fd_census(timerfds_only = true)
-		vms: [4]^VM
-		for &vm in vms {
-			vm, _ = vm_acquire(&pool)
-			ctx := vm_create_context(vm, nil)
-			src := jsc.JSStringCreateWithUTF8CString("var q = []; for (let i = 0; i < 20000; i++) q.push({ i }); 0")
-			jsc.JSEvaluateScript(cast(jsc.JSContextRef)ctx, src, nil, nil, 1, nil)
-			jsc.JSStringRelease(src)
-			jsc.JSGlobalContextRelease(ctx)
-		}
-		for vm in vms {
-			vm_release(vm)
-		}
-		live := testutil.fd_census(timerfds_only = true)
-		vm_pool_destroy(&pool)
-		after := testutil.fd_census(timerfds_only = true)
-		log.infof("timerfds: %d before, %d with 4 VMs, %d after their release", before, live, after)
-		testing.expectf(
-			t,
-			live > before,
-			"no timerfd while the VMs lived (%d -> %d): the census cannot see them",
-			before,
-			live,
-		)
-		testing.expectf(t, after == before, "%d timerfd(s) outlived their VMs", after - before)
 	})
 }
 
