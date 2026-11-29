@@ -128,7 +128,7 @@ describe('run-mutations.mjs', { concurrency: availableParallelism() }, () => {
       const { status, out } = await run(dir);
       assert.match(out, /STALE/);
       assert.match(out, /does not appear/);
-      assert.equal(status, 1);
+      assert.equal(status, 1, 'a STALE entry did not fail the run');
       assert.equal(sourceOf(dir), SOURCE);
     });
   });
@@ -584,6 +584,52 @@ process.exitCode = broken ? 1 : 0;
       assert.doesNotMatch(out, /baseline/, 'a no-op mutation reached the baseline');
       assert.equal(status, 1);
     });
+  });
+
+  test('an entry without a class, or with one not in the list, is refused', async () => {
+    // The class says what the mutated code protects; the manifest is cut and read by it,
+    // so a missing or misspelt one must not read as "no class, keep it anyway".
+    const bare = entry();
+    delete bare.class;
+    for (const [e, why] of [
+      [bare, /mutation "fixture dies when VALUE is broken" has no "class"/],
+      [
+        entry({ class: 'parity-ish' }),
+        /has class "parity-ish" — one of security, isolation, lifetime, parity, gate/,
+      ],
+    ]) {
+      await withTree([e], {}, async (dir) => {
+        const { status, out } = await run(dir);
+        assert.match(out, why, `a bad class was not refused:\n${out}`);
+        assert.doesNotMatch(out, /baseline/);
+        assert.equal(status, 1);
+      });
+    }
+  });
+
+  test("an expect_detail that is only the test's name is refused", async () => {
+    // node:test prints the failing test's name on its ✖ line, so such an entry matches
+    // whenever that test goes red, for ANY reason: it records which test, never why.
+    // Odin's [ERROR] line names the test too, so the same holds for an odin: gate.
+    for (const e of [
+      entry({ test: 'value is expected', expect_detail: 'value is expected' }),
+      entry({
+        test: 'value is expected',
+        expect_detail: ['THE-RECORDED-REASON', 'value is expected'],
+      }),
+      entry({ gate: 'odin:pkg:main.the_test', expect_detail: 'the_test' }),
+      entry({ gate: 'odin:pkg:main.the_test', expect_detail: 'main.the_test' }),
+    ]) {
+      await withTree([e], {}, async (dir) => {
+        const { status, out } = await run(dir);
+        assert.match(
+          out,
+          /expect_detail is only its test's name — record the assertion message/,
+          `a test-name expect_detail was not refused: ${JSON.stringify(e.expect_detail)}`,
+        );
+        assert.equal(status, 1);
+      });
+    }
   });
 
   test('expect_detail is required, so an entry cannot silently opt out of it', async () => {
@@ -1094,7 +1140,7 @@ test('second is second', () => {
     // to take, and "nothing changed" would be a guess that exits 0.
     await withTree([entry()], {}, async (dir) => {
       const { status, out } = await runClean(dir, ['--changed']);
-      assert.equal(status, 1, out);
+      assert.equal(status, 1, `--changed with no base did not fail:\n${out}`);
       assert.match(out, /no merge-base/);
       assert.equal(sourceOf(dir), SOURCE);
     });
@@ -1113,7 +1159,7 @@ test('second is second', () => {
       async (dir) => {
         const odin = odinStub(dir, { mutant: null });
         const { status, out } = await runClean(dir, [], { ODIN: odin });
-        assert.equal(status, 0, out);
+        assert.equal(status, 0, `a stale or missing odin: executable did not read as RED:\n${out}`);
         assert.match(out, /killed \(odin build exited 0\)/);
         assert.equal(sourceOf(dir), SOURCE);
       },
@@ -1283,7 +1329,11 @@ test('second is second', () => {
       "test('abc', () => assert.equal(VALUE, 'expected', 'THE-RECORDED-REASON'));\n";
     await withTree([entry({ test: 'a.c' })], { gate }, async (dir) => {
       const { status, out } = await runClean(dir);
-      assert.equal(status, 1, out);
+      assert.equal(
+        status,
+        1,
+        `a test name matched as a pattern, so another test killed the entry:\n${out}`,
+      );
       assert.match(out, /SURVIVED/);
       assert.doesNotMatch(out, /killed/);
       assert.equal(sourceOf(dir), SOURCE);

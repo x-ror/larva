@@ -79,7 +79,7 @@ function eager(overrides) {
 const only = (vs) => [...new Set(vs.map((v) => v.rule))].sort();
 
 test('clean fixture has no violations (late-bound stream <-> stream/web is not a cycle)', () => {
-  assert.deepEqual(rules({}), []);
+  assert.deepEqual(rules({}), [], 'the clean fixture reported a violation');
 });
 
 test('the real tree is clean', () => {
@@ -240,7 +240,7 @@ test('dynamic: a non-literal require argument', () => {
     'pkg/runtime/js/node/buffer.js':
       "(function (require, module) { var n = 'internal/primordials'; require(n); module.exports = {}; });",
   });
-  assert.deepEqual(only(vs), ['dynamic']);
+  assert.deepEqual(only(vs), ['dynamic'], 'a non-literal require was not reported as dynamic');
   assert.match(vs.find((v) => v.rule === 'dynamic').where, /node\/buffer\.js:1$/);
 });
 
@@ -249,13 +249,17 @@ test('unresolved: a require literal with no file', () => {
     'pkg/runtime/js/node/buffer.js':
       "(function (require, module) { require('internal/primordials'); require('internal/mim'); module.exports = {}; });",
   });
-  assert.deepEqual(only(vs), ['unresolved']);
+  assert.deepEqual(only(vs), ['unresolved'], 'a require of no file was not reported as unresolved');
   assert.match(vs[0].msg, /internal\/mim/);
 });
 
 test('unresolved: a natives key naming no module', () => {
   const vs = rules({ 'pkg/runtime/globals.odin': ODIN.replace('"node/buffer"', '"buffer"') });
-  assert.deepEqual(only(vs), ['unresolved']);
+  assert.deepEqual(
+    only(vs),
+    ['unresolved'],
+    'a natives key naming no module was not reported as unresolved',
+  );
   assert.match(vs[0].msg, /natives key "buffer"/);
 });
 
@@ -263,7 +267,11 @@ test('unreachable: an internal module nothing requires', () => {
   const vs = rules({
     'pkg/runtime/js/internal/mime.js': '(function (require, module) { module.exports = {}; });',
   });
-  assert.deepEqual(only(vs), ['unreachable']);
+  assert.deepEqual(
+    only(vs),
+    ['unreachable'],
+    'a module nothing requires was not reported as unreachable',
+  );
   assert.match(vs[0].where, /internal\/mime\.js$/);
 });
 
@@ -273,7 +281,11 @@ test('unembedded: a directory of .js no #load_directory reads', () => {
       "(function (require, module) { require('util/types'); module.exports = {}; });",
     'pkg/runtime/js/node/util/types.js': '(function (require, module) { module.exports = {}; });',
   });
-  assert.deepEqual(only(vs), ['unembedded']);
+  assert.deepEqual(
+    only(vs),
+    ['unembedded'],
+    'a directory no #load_directory reads was not reported as unembedded',
+  );
   assert.match(vs[0].where, /node\/util\/types\.js$/);
 });
 
@@ -284,7 +296,11 @@ test('unembedded: #load_directory of bootstrap/ would put esm.js on the module t
       '\t{"internal", #load_directory("js/internal")},\n\t{"bootstrap", #load_directory("js/bootstrap")},',
     ),
   });
-  assert.deepEqual(only(vs), ['unembedded']);
+  assert.deepEqual(
+    only(vs),
+    ['unembedded'],
+    '#load_directory of bootstrap/ was not reported as unembedded',
+  );
   assert.match(vs[0].msg, /js\/bootstrap/);
 });
 
@@ -293,7 +309,7 @@ test('cycle: two module-eval requires that close a loop', () => {
     'pkg/runtime/js/node/stream.js':
       "(function (require, module) { require('buffer'); require('stream/web'); module.exports = {}; });",
   });
-  assert.deepEqual(only(vs), ['cycle']);
+  assert.deepEqual(only(vs), ['cycle'], 'a module-eval require loop was not reported as a cycle');
   assert.match(
     vs[0].msg,
     /node\/stream -> node\/stream\/web -> node\/stream|node\/stream\/web -> node\/stream -> node\/stream\/web/,

@@ -12,6 +12,7 @@ test('entries appended on both sides are both kept', () => {
   assert.deepEqual(
     r.merged.mutations.map((x) => x.name),
     ['x', 'ours', 'theirs'],
+    'an entry appended on one side was dropped',
   );
 });
 
@@ -22,7 +23,11 @@ test('an entry changed on one side only takes that change', () => {
 
 test('an entry changed differently on both sides is a conflict', () => {
   const r = mergeManifests(m(e('x')), m(e('x', { replace: 'o' })), m(e('x', { replace: 't' })));
-  assert.deepEqual(r.conflicts, ['mutation "x"']);
+  assert.deepEqual(
+    r.conflicts,
+    ['mutation "x"'],
+    'an entry changed differently on both sides was not a conflict',
+  );
 });
 
 test('removed on one side and untouched on the other is removed', () => {

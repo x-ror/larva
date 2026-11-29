@@ -46,7 +46,7 @@ for (const [cmd, id] of blocked) {
   test(`blocks: ${id} — ${cmd.slice(0, 48)}`, () => {
     const r = checkCommand(cmd);
     assert.equal(r.blocked, true, `expected block for: ${cmd}`);
-    assert.equal(r.id, id);
+    assert.equal(r.id, id, `${cmd} was caught by ${r.id}, not ${id}`);
   });
 }
 
@@ -169,7 +169,7 @@ test('blocks write of the html5lib corpus recordings', () => {
 });
 
 test('self-protect: blocks Edit of settings.json', () => {
-  assert.equal(checkWritePath('.claude/settings.json').blocked, true);
+  assert.equal(checkWritePath('.claude/settings.json').blocked, true, 'Edit of .claude/settings.json was allowed');
 });
 
 test('self-protect: blocks Edit of gate-integrity.mjs', () => {

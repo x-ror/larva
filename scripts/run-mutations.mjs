@@ -177,6 +177,24 @@ function formatExpectDetail(expect) {
   if (typeof expect === 'string') return expect;
   return expect.join(' | ');
 }
+// What the mutated code protects, so the manifest can be read (and cut) by it:
+//   security   a hostile page, a poisoned prototype, a forged input or request
+//   isolation  one page, VM or connection seeing another's state
+//   lifetime   allocation, protect/unprotect, teardown, kills and limits
+//   parity     the Chrome-observable surface (an oracle case, a recorded wire format)
+//   gate       a gate's, oracle runner's or tool's own honesty
+// Required, and from this list: a missing or misspelt class must not read as a keep.
+const CLASSES = ['security', 'isolation', 'lifetime', 'parity', 'gate'];
+
+// The names a failing gate prints for its test: `test` for a node-test: entry, and the
+// odin test name with and without its package for an odin: one.
+function testNames(m) {
+  if (m.test) return [m.test];
+  const odin = /^odin:[^:]*:(.+)$/.exec(m.gate);
+  if (!odin) return [];
+  return [odin[1], odin[1].slice(odin[1].indexOf('.') + 1)];
+}
+
 for (const [i, m] of manifest.mutations.entries()) {
   for (const field of REQUIRED) {
     // Two fields may legitimately be empty. `expect_detail: ''` is a deliberate,
@@ -195,6 +213,19 @@ for (const [i, m] of manifest.mutations.entries()) {
     }
   }
   if (m.find === m.replace) die(`mutation "${m.name}" does not change anything`);
+  if (m.class === undefined) die(`mutation "${m.name}" has no "class"`);
+  if (!CLASSES.includes(m.class)) {
+    die(`mutation "${m.name}" has class "${m.class}" — one of ${CLASSES.join(', ')}`);
+  }
+  // A test's own name matches its ✖ line (node:test) or its [ERROR] line (odin) whenever
+  // that test goes red, for any reason: such an entry records which test, never why.
+  const names = testNames(m);
+  const alts = typeof m.expect_detail === 'string' ? [m.expect_detail] : m.expect_detail;
+  if (alts.some((s) => names.includes(s))) {
+    die(
+      `mutation "${m.name}": expect_detail is only its test's name — record the assertion message`,
+    );
+  }
   // Optional `test`: the ONE test in a `node-test:` file this mutation must kill.
   // Without it the gate runs the whole file per entry, and a file that many entries
   // share is paid for once per entry — measured, the runner's own 21 entries were

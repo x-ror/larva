@@ -30,7 +30,7 @@ test('one runtime file among docs makes the whole PR code', () => {
 
 test('a shell script under scripts/ is code, not tooling', () => {
   // build.sh and the oracle/smoke runners decide what the code gates see.
-  assert.equal(classify(['scripts/build.sh']), 'code');
+  assert.equal(classify(['scripts/build.sh']), 'code', 'scripts/build.sh did not classify as code');
   assert.equal(classify(['scripts/run-tests.sh']), 'code');
 });
 
@@ -82,7 +82,7 @@ test('the mutation manifest and tests are code', () => {
 });
 
 test('no paths is code, never a skip', () => {
-  assert.equal(classify([]), 'code');
+  assert.equal(classify([]), 'code', 'an empty change list did not classify as code');
 });
 
 test('without a base the CLI reports full', () => {
