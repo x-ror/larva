@@ -5,6 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +17,7 @@ const at = (name, gate, source) => ({ name, gate, source });
 // except where a row is about the source.
 const ENTRIES = [
   at('runtime', 'odin:pkg/runtime:lava_runtime.a', 'pkg/runtime/a.odin'),
-  at('eventloop', 'odin:pkg/runtime/eventloop:eventloop.b', 'pkg/runtime/eventloop/b.odin'),
+  at('cookie', 'odin:pkg/http/cookie:larva_cookie.b', 'pkg/http/cookie/b.odin'),
   at('http make', 'make:test-http-odin', 'pkg/http/content_coding.odin'),
   at('http odin', 'odin:pkg/http:larva_http.c', 'pkg/http/transfer_linux.odin'),
   at('h2 smoke', 'make:test-page-fetch-h2-smoke', 'pkg/runtime/fetch.odin'),
@@ -42,12 +43,10 @@ const TABLE = [
     ['http make', 'http odin', 'h2 smoke'],
     'a recorded header set',
   ],
-  // Audit F9: a string prefix made pkg/runtime claim its eventloop subpackage.
-  [['pkg/runtime/eventloop/eventloop_test.odin'], ['eventloop'], 'an eventloop test file'],
+  // Audit F9: a string prefix made a package claim the packages nested under it.
+  [['pkg/http/cookie/jar_test.odin'], ['cookie', 'http make'], 'a nested package test file'],
   [['pkg/runtime/page_test.odin'], ['runtime'], 'a pkg/runtime test file'],
   [['pkg/runtime/testdata/deferred-chrome/case.js'], ['runtime'], "a package's testdata/"],
-  // Another package under pkg/http: the make target runs it, the pkg/http gate does not.
-  [['pkg/http/cookie/jar_test.odin'], ['http make'], 'a subpackage test file'],
   [['pkg/http/testdata/h2/ca.pem'], ['http make', 'http odin', 'h2 smoke'], 'the h2 test CA'],
   [['tests/dom/html5lib/tests1.dat'], ['corpus', 'html make'], 'a corpus input'],
   [['pkg/runtime/fetch.odin'], ['h2 smoke'], "an entry's source"],
@@ -98,9 +97,33 @@ test('every make: target the real manifest uses has an inputs row', () => {
 });
 
 test('under() compares whole path segments', () => {
-  assert.ok(under('pkg/runtime/eventloop/x.odin', 'pkg/runtime/'));
+  assert.ok(under('pkg/http/cookie/x.odin', 'pkg/http/'));
   assert.ok(!under('pkg/runtime-x/a.odin', 'pkg/runtime/'));
   assert.ok(!under('pkg/runtime/a.odin', 'pkg/run'));
   assert.ok(under('tests/dom/known-gaps.txt', 'tests/dom/known-gaps.txt'));
   assert.ok(!under('tests/dom/known-gaps.txt.bak', 'tests/dom/known-gaps.txt'));
+});
+
+test('a MAKE_GATE_INPUTS packages row names exactly the packages its recipe tests', () => {
+  // Read from the recipe itself: `make -n` prints the `odin test <pkg>` lines it would
+  // run (native-deps marked old, so nothing is built). A package added to the target
+  // and not to the row would have its test edits miss that target's entries.
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const env = { ...process.env };
+  for (const k of ['MAKEFLAGS', 'MAKELEVEL', 'MFLAGS']) delete env[k];
+  for (const [target, row] of Object.entries(MAKE_GATE_INPUTS)) {
+    if (!row.packages) continue;
+    const r = spawnSync('make', ['-s', '-n', '-o', 'native-deps', target, 'ODIN=odin'], {
+      cwd: root,
+      env,
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, `make -n ${target}: ${r.stderr}`);
+    const built = [...r.stdout.matchAll(/^odin test (\S+)/gm)].map((m) => m[1]);
+    assert.deepEqual(
+      [...row.packages].sort(),
+      built.sort(),
+      `MAKE_GATE_INPUTS['${target}'].packages disagrees with its recipe`,
+    );
+  }
 });

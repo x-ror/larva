@@ -16,10 +16,11 @@
 // (a `make:` target with no row), the entry is kept: selecting too much costs minutes,
 // selecting too little reports a pass nobody earned.
 //
-// Paths compare by segment, never by string prefix. `pkg/runtime/` as a prefix also
-// claims pkg/runtime/eventloop/*, so an eventloop test edit selected every pkg/runtime
-// entry: 184 entries where 36 belonged to the edited package (audit F9, one --list
-// run). A package's test files are the `*_test.odin` directly in its directory.
+// Paths compare by segment, never by string prefix. A package's prefix also claims the
+// packages nested under it (pkg/http/ claims pkg/http/cookie/*): before #189 moved the
+// event loop out of pkg/runtime, an event-loop test edit selected every pkg/runtime
+// entry, 184 where 36 belonged to the edited package (audit F9, one --list run). A
+// package's test files are the `*_test.odin` directly in its directory.
 
 import { dirname } from 'node:path';
 import { VIEWS as DOM_VIEWS } from './dom-oracle.mjs';
@@ -32,6 +33,7 @@ export const MACHINERY = [
   'scripts/lib/mutation-select.mjs',
   'scripts/lib/hang-bound.mjs',
   'scripts/lib/mutation-cap.mjs',
+  'scripts/lib/mutation-quarantine.mjs',
   // which packages an odin: gate builds with leak checking
   'scripts/lib/leak-checked.mjs',
   'scripts/leak-checked.mk',
@@ -123,8 +125,8 @@ export const MAKE_GATE_INPUTS = {
 
 /**
  * Whether `path` is `claim` or lies under it, by whole path segments: a claim ending in
- * '/' is a directory, anything else one file. `pkg/runtime/` claims
- * pkg/runtime/x.odin and pkg/runtime/eventloop/y.odin; `pkg/run` claims neither.
+ * '/' is a directory, anything else one file. `pkg/http/` claims pkg/http/x.odin and
+ * pkg/http/cookie/y.odin; `pkg/ht` claims neither.
  * @param {string} path  repo-relative, '/'-separated
  * @param {string} claim
  */
@@ -165,7 +167,7 @@ export function isDomSidecar(name, path) {
 const norm = (p) => p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
 
 // Does a change to `f` reach a test of Odin package `pkg`? Its own *_test.odin (directly
-// in the directory: pkg/runtime does not own pkg/runtime/eventloop's), its testdata/,
+// in the directory: pkg/http does not own pkg/http/cookie's), its testdata/,
 // and the data ODIN_PACKAGE_DATA says it compiles in.
 function packageClaims(pkg, f) {
   if (f.endsWith('_test.odin') && dirname(f) === pkg) return true;
