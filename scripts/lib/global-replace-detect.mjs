@@ -142,13 +142,77 @@ export function scanSource(source, label = '<source>') {
   return hits.map((h) => ({ ...h, file: label }));
 }
 
-export function scanTree() {
+// `jsDir` is the embedded-JS directory to walk; the CLI passes another tree's only for
+// its own wiring test (scripts/check-global-replace.test.mjs).
+export function scanTree(jsDir = JS_DIR) {
   const hits = [];
-  for (const file of walk(JS_DIR).sort()) {
-    const key = relative(JS_DIR, file).split(sep).join('/');
+  for (const file of walk(jsDir).sort()) {
+    const key = relative(jsDir, file).split(sep).join('/');
     for (const hit of scanSource(readFileSync(file, 'utf8'), key)) hits.push(hit);
   }
   return hits;
+}
+
+/**
+ * The gate's verdict, apart from the CLI so each refusal is pinned in-process
+ * (scripts/check-global-replace.test.mjs): a CLI-only decision survived all three
+ * mutants that disabled it, because the real tree is clean and nothing ran the CLI on
+ * one that is not.
+ *
+ * @param {{selfTestFailures: string[], scan: () => object[], allowed?: Map<string, string>}} input
+ *   `scan` is called only once the self-test passed: a blind detector must not get to
+ *   print a reassuring count.
+ * @returns {{code: 0 | 1, out: string[], err: string[]}}
+ */
+export function gateReport({ selfTestFailures, scan, allowed = ALLOWED }) {
+  const out = [];
+  const err = [];
+  // The detector checks itself before it reports on the tree. A blind detector printing a
+  // reassuring zero is the exact failure this gate was created to stop, so a fixture
+  // mismatch refuses without ever scanning.
+  if (selfTestFailures.length > 0) {
+    err.push('global-replace detector SELF-TEST FAILED — the detector itself is broken:');
+    for (const f of selfTestFailures) err.push(`  ${f}`);
+    err.push(
+      '\nEvery fixture above pins a shape this detector must see, or a shape it must not\n' +
+        'count. Three of them are regressions that shipped a false "closed tree-wide"\n' +
+        'claim. Fix the detector before trusting any number it prints.',
+    );
+    return { code: 1, out, err };
+  }
+
+  const hits = scan();
+  // Stable keys (file:binding), not file:line — see #337 / allowKey above.
+  const unexpected = hits.filter((h) => !allowed.has(allowKey(h)));
+  const stale = [...allowed.keys()].filter((key) => !hits.some((h) => allowKey(h) === key));
+
+  if (unexpected.length > 0) {
+    err.push('Global-flag regex reaching a RegExpExec loop — this hangs under a forged exec:\n');
+    for (const h of unexpected) err.push(`  ${h.file}:${h.line}  ${h.how}  ${h.what}  [${h.via}]`);
+    err.push(
+      '\nDrop the regex entirely rather than capturing it: the re-read of `R.exec` is INSIDE\n' +
+        '`@@replace`, so a captured replace is not a fix. `primordials.replaceCharAll(s,\n' +
+        'needle, repl)` covers a single character; anything wider wants a code-unit scan.\n' +
+        'If a site genuinely cannot be rewritten, add it to ALLOWED in\n' +
+        'scripts/lib/global-replace-detect.mjs with a reason and a tracking issue.',
+    );
+    return { code: 1, out, err };
+  }
+
+  // A stale allowlist entry is a failure, not a skip — the same rule the mutation runner
+  // applies. It means the site moved or was fixed, and the reason attached to it is now
+  // describing nothing.
+  if (stale.length > 0) {
+    err.push('ALLOWED lists a site that no longer exists:\n');
+    for (const key of stale) err.push(`  ${key}`);
+    err.push('\nRemove the entry (and its ROADMAP line) — a stale exemption hides the next one.');
+    return { code: 1, out, err };
+  }
+
+  out.push(
+    `OK: no unallowed global-flag replace (${hits.length} site(s), ${allowed.size} allowed and recorded).`,
+  );
+  return { code: 0, out, err };
 }
 
 export { ALLOWED, JS_DIR };

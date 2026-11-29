@@ -7457,6 +7457,50 @@
       "replace": "new TypeErrorP('Illegal constructor'),",
       "gate": "dom:dom-document.page",
       "expect_detail": "got:  \"illegal TypeError: Illegal constructor | TypeError: Illegal constructor"
+    },
+    {
+      "name": "gateReport's self-test test dies when a failed self-test no longer refuses",
+      "why": "A detector that has gone blind would scan and print a reassuring zero, the exact failure the gate exists to stop.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (selfTestFailures.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport refuses a failed self-test without scanning the tree",
+      "expect_detail": "a failed self-test exited 0"
+    },
+    {
+      "name": "gateReport's unallowed-site test dies when a site ALLOWED does not list passes",
+      "why": "The spin-forever gate would pass every new global-flag regex reaching a RegExpExec loop, a remote-triggerable hang.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (unexpected.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport refuses a global-flag site that ALLOWED does not list",
+      "expect_detail": "an unallowed site exited 0"
+    },
+    {
+      "name": "gateReport's stale-entry test dies when a stale ALLOWED entry passes",
+      "why": "A stale exemption would outlive its site and hide the next site that lands under the same key.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (stale.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport refuses an ALLOWED entry that names no site",
+      "expect_detail": "a stale allowlist entry exited 0"
+    },
+    {
+      "name": "global-replace CLI test dies when the CLI drops the verdict's exit code",
+      "why": "The CLI would print the refusal and still exit 0, so make check-js passes over a hang site.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "process.exit(report.code);",
+      "replace": "process.exit(0);",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a tree with one unallowed site and names it",
+      "expect_detail": "the CLI exited 0"
     }
   ]
 }
