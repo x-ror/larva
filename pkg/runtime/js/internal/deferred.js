@@ -62,7 +62,7 @@
 
   /**
    * Wires internal/error_event's reporters, once: `onError` here and in report_uncaught,
-   * `onRejection` in unhandled_rejection_cb (pkg/runtime/globals.odin).
+   * `onRejection` in unhandled_rejection_cb (pkg/runtime/uncaught.odin).
    * @param {function(*): boolean} onError
    * @param {function(Promise, *): boolean} onRejection
    */

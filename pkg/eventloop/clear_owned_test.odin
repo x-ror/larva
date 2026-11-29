@@ -44,7 +44,8 @@ owned_probe_self_clear :: proc(loop: ^Loop, user_data: rawptr) {
 
 @(test)
 clear_owned_heap_timer_respects_owner :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	p := Owned_Probe{}
@@ -66,7 +67,8 @@ clear_owned_heap_timer_respects_owner :: proc(t: ^testing.T) {
 
 @(test)
 clear_owned_immediate_respects_owner :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	p := Owned_Probe{}
@@ -87,7 +89,8 @@ clear_owned_immediate_respects_owner :: proc(t: ^testing.T) {
 
 @(test)
 clear_owned_running_timer_respects_owner :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	// Foreign owner from inside its own callback: the interval is re-armed and runs
@@ -109,7 +112,8 @@ clear_owned_running_timer_respects_owner :: proc(t: ^testing.T) {
 
 @(test)
 clear_owned_ready_timer_respects_owner :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	p := Owned_Probe{}

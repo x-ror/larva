@@ -4,7 +4,7 @@
 // answers the Cookie header for a request. No I/O, no JS, no event loop.
 //
 // Scope. docs/LARVA.md decision 3 gives the jar to a *session*. The runtime gives each
-// page its own by default (Runtime_State.cookie_jar, one page being the default session)
+// page its own by default (Runtime_State.session, one page being the default session)
 // and `lava fetch` one per run; `lava serve` (pkg/adapters) gives one jar to a whole
 // session and hands the same ^Jar to its document fetches, on the server thread, and to
 // its pages, on dispatcher workers. So every public entry that reads or writes the
@@ -171,6 +171,24 @@ jar_clear :: proc(jar: ^Jar) {
 	}
 
 	clear(&jar.cookies)
+}
+
+// jar_copy makes `dst`, which no other thread may see yet, a jar of `src`'s cookies with
+// `allocator`; jar_destroy it like any other. A caller that must know whether a list of
+// cookies would be stored whole tries it on one (pkg/adapters' seed_refusal).
+jar_copy :: proc(dst, src: ^Jar, allocator := context.allocator) {
+	jar_init(dst, allocator)
+	sync.guard(&src.mutex)
+	dst.next_id = src.next_id
+	for c in src.cookies {
+		c := c
+		c.name = strings.clone(c.name, allocator)
+		c.value = strings.clone(c.value, allocator)
+		c.domain = strings.clone(c.domain, allocator)
+		c.path = strings.clone(c.path, allocator)
+		c.site = c.domain[len(c.domain) - len(c.site):]
+		append(&dst.cookies, c)
+	}
 }
 
 // set_cookie parses one Set-Cookie value (or one document.cookie assignment) received

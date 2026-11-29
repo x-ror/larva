@@ -95,7 +95,7 @@ name the missing tests concretely.
   resistance, FFI ABI, teardown/leak behavior, and multi-page VM isolation.
   `cmd/lava/cli_test.odin`, `pkg/runtime/*_test.odin`, `pkg/adapters/*_test.odin`,
   `pkg/jsc/*_test.odin`,
-  `pkg/runtime/eventloop/*_test.odin`, `pkg/html/*_test.odin`,
+  `pkg/eventloop/*_test.odin`, `pkg/html/*_test.odin`,
   `pkg/http/**/*_test.odin`, `pkg/tls/*_test.odin`.
 - **Smokes** — bind a real port or child process: `make test-fetch-html-smoke`,
   `make test-serve-smoke`, `make test-bench-pages-smoke`, `make test-stdio`.

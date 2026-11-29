@@ -130,7 +130,7 @@ Extending one of these costs nothing at build time:
 | JavaScriptCore (GTK 6.0 on Linux) | `pkg/jsc/bindings_*.odin`                     |
 | BoringSSL                         | `pkg/tls`                                     |
 | libc / POSIX                      | `core:sys/posix`, `foreign import libc`       |
-| `picohttpparser` (vendored C)     | `pkg/runtime/picohttpparser`                  |
+| `picohttpparser` (vendored C)     | `pkg/picohttpparser`                          |
 | `libdl`                           | dynamic symbol lookup for the JSC private ABI |
 
 Before adding a **new** C dependency, state: license, `apt` package and

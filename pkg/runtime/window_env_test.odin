@@ -7,7 +7,6 @@ import "core:strings"
 import "core:testing"
 import http "lava:pkg/http"
 import profile "lava:pkg/profile"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // Pins what no Chrome recording can show about location/history/navigator
 // (internal/location.js, internal/navigator.js): the page URL without a usable
@@ -29,9 +28,7 @@ run_window_script :: proc(t: ^testing.T, name: string, source: string, origin :=
 	defer os.remove(path)
 	// A loop, or no timer would run: without one run_file returns after the top-level
 	// script, and a check from a timer (a traversal's, an event's) would pass unseen.
-	// run_file consumes (destroys) the loop on every path.
-	loop := eventloop.init()
-	result := run_file(path, &loop, origin = origin)
+	result := run_file(path, .Virtual, origin = origin)
 	defer result_destroy(&result)
 	testing.expectf(
 		t,

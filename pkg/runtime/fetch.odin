@@ -47,6 +47,7 @@ Fetch_Request :: struct {
 
 // What a page's fetch rejects with on any network failure: Chrome's text, which carries
 // no detail either (the reason goes to DevTools, not the page).
+@(private = "file")
 FETCH_FAILED_MSG :: "Failed to fetch"
 
 // The JSClass of the cancel handle, created once for the process: JSClassRef is
@@ -168,8 +169,9 @@ fetch_request_cb :: proc "c" (
 		url         = url,
 		headers     = fetch_parse_header_lines(header_lines),
 		body        = body,
-		cookie_jar  = nil, // fetch.js sends and stores the page's cookies itself, per credentials mode
-		proxy       = state.proxy,
+		session        = state.session,
+		own_cookies    = true, // fetch.js sends and stores the page's cookies itself, per credentials mode
+		proxy_override = state.proxy_override,
 		destination = .Empty,
 		mode        = fetch_mode(mode_text),
 		initiator   = initiator,
@@ -359,6 +361,7 @@ fetch_mode :: proc(mode: string) -> http.Mode {
 
 // fetch_status_has_no_body mirrors the rule that 1xx, 204, 205, 304 and any response to
 // HEAD carry no message body: the Response gets a null body.
+@(private = "file")
 fetch_status_has_no_body :: proc(head_only: bool, status: int) -> bool {
 	if head_only {
 		return true
@@ -384,11 +387,13 @@ fetch_reject_now :: proc(ctx: jsc.JSContextRef, on_error: jsc.JSObjectRef) {
 // fetch_track_active / fetch_untrack_active keep the page's in-flight set: what
 // fetch_shutdown_active cancels at teardown, and the network-idle count (page_net.odin),
 // one begin and one end per request.
+@(private = "file")
 fetch_track_active :: proc(state: ^Runtime_State, f: ^Fetch_Request) {
 	append(&state.active_fetches, f)
 	page_net_begin(state)
 }
 
+@(private = "file")
 fetch_untrack_active :: proc(state: ^Runtime_State, f: ^Fetch_Request) {
 	for i in 0 ..< len(state.active_fetches) {
 		if state.active_fetches[i] == f {

@@ -11,12 +11,14 @@ import "core:sync"
 import "core:sys/linux"
 import "core:sys/posix"
 import "core:time"
+import eventloop "lava:pkg/eventloop"
 import html "lava:pkg/html"
 import http "lava:pkg/http"
 import cookie "lava:pkg/http/cookie"
+import proxy "lava:pkg/http/proxy"
+import pico "lava:pkg/picohttpparser"
 import lava "lava:pkg/runtime"
-import eventloop "lava:pkg/runtime/eventloop"
-import pico "lava:pkg/runtime/picohttpparser"
+import net_session "lava:pkg/session"
 
 // `lava serve`: the HTTP crawling adapter's server (#15, roadmap stage 5). An HTTP/1.1
 // server on one event loop — the server thread — in front of a page dispatcher's worker
@@ -26,7 +28,7 @@ import pico "lava:pkg/runtime/picohttpparser"
 //   2. fetches the target with pkg/http on its own loop — navigation runs no JS, so it
 //      stays on this thread, and the page's VM is only taken once there is a document;
 //   3. decodes the body to UTF-8 (html.decode_document, the charset of Content-Type);
-//   4. submits the document to the dispatcher as a crawl job (page_crawl.odin), whose
+//   4. submits the document to the dispatcher as a crawl job (crawl.odin), whose
 //      worker runs, waits on and captures the page under its CPU budget;
 //   5. takes the job back through eventloop.post_async from the worker's on_done, and
 //      writes the response.
@@ -35,13 +37,14 @@ import pico "lava:pkg/runtime/picohttpparser"
 // crosses back as bytes and a copied Result (CLAUDE.md §4: threads touch only their own
 // payload; completions come back through post_async).
 //
-// The one thing both threads touch is the request's cookie jar (a Session's): the
-// navigation stores and sends cookies on this thread, the page's fetch, XMLHttpRequest
-// and document.cookie on the worker, and two requests of one session may run at once.
-// The jar guards itself with a mutex (pkg/http/cookie), the simpler of the two correct
+// The one thing both threads touch is the request's network session (Session.net): the
+// navigation stores and sends cookies and TLS sessions on this thread, the page's fetch,
+// XMLHttpRequest and document.cookie on the worker, and two requests of one session may
+// run at once. The jar and the TLS sessions each guard themselves with a mutex, and the
+// session's proxy never changes (pkg/session); a mutex is the simpler of the two correct
 // shapes: a snapshot copied into each page and merged back on completion would have to
-// decide whose deletion or overwrite wins when two pages of a session overlap. Only the
-// jar's contents are shared; the Session itself — its table entry, refcount and clock —
+// decide whose deletion or overwrite wins when two pages of a session overlap. Only
+// Session.net is shared; the Session itself — its table entry, refcount and clock —
 // is the server thread's alone, and a Conn's reference keeps it alive for as long as
 // its page can run (the connection waits for the page, Conn.job).
 //
@@ -120,19 +123,22 @@ Conn :: struct {
 	job:       ^Render_Job,
 	// Counted in Server.inflight.
 	counted:   bool,
-	// The request's cookie jar's owner, from admission to conn_close: a named session's
-	// or the request's own. Holds one reference.
+	// The request's cookie jar's owner, from admission to its response (conn_respond): a
+	// named session's or the request's own. Holds one reference.
 	session:   ^Session,
+	// What the navigation and the page both go through: that session, and the request's
+	// proxy when it is not the session's.
+	network:   lava.Page_Network,
 }
 
-// Session owns the cookie jar its requests share. `id` is "" for a request's own (one
-// without `session`), which is never in Server.sessions and goes with its last
+// Session is a network session (pkg/session) its requests share. `id` is "" for a
+// request's own (one without `session`), which is never in Server.sessions and goes with its last
 // reference. A named one leaves the table when idle past its TTL or evicted as least
 // recently used, and is freed once nothing references it any more.
 @(private = "file")
 Session :: struct {
 	id:        string,
-	jar:       cookie.Jar,
+	net:       net_session.Session,
 	refs:      int,
 	last_used: time.Tick,
 	in_table:  bool,
@@ -145,7 +151,7 @@ Render_Job :: struct {
 	conn:     ^Conn,
 	loop:     ^eventloop.Loop,
 	document: []byte,
-	crawl:    lava.Crawl_Job,
+	crawl:    Crawl_Job,
 	kill:     lava.Kill_Reason,
 	status:   lava.Status,
 	message:  string,
@@ -228,7 +234,7 @@ server_init :: proc(s: ^Server, cfg: Server_Config) -> (err: string) {
 	}
 
 	s.loop = new(eventloop.Loop)
-	s.loop^ = eventloop.init(s.allocator, real_time = true)
+	eventloop.init(s.loop, s.allocator, real_time = true)
 
 	if s.loop.backend != .Native {
 		server_release(s)
@@ -520,10 +526,22 @@ conn_request :: proc(c: ^Conn, method, target: string) {
 	s.inflight += 1
 	c.counted = true
 	c.admitted = time.tick_now()
-	c.session = session_acquire(s, c.req.session, c.admitted)
+	session_sweep(s, c.admitted)
+
+	// Before the session is made or found: a refused request changes none.
+	if c.req.cookies != "" {
+		if message := seed_refusal(s, c.req); message != "" {
+			conn_fail(c, .Bad_Request, message)
+			return
+		}
+	}
+
+	c.session = session_acquire(s, c.req.session, c.req.proxy, c.admitted)
+	c.network = request_network(&c.session.net, c.req.proxy)
 
 	if c.req.cookies != "" {
-		if message := seed_cookies(&c.session.jar, c.req.url, c.req.cookies); message != "" {
+		// Refused only when a page of the same session changed the jar since seed_refusal.
+		if message := seed_cookies(&c.session.net.jar, c.req.url, c.req.cookies); message != "" {
 			conn_fail(c, .Bad_Request, message)
 			return
 		}
@@ -535,7 +553,12 @@ conn_request :: proc(c: ^Conn, method, target: string) {
 	c.state = .Navigating
 	nav_err := http.fetch(
 		s.loop,
-		{url = c.req.url, timeout_ms = c.req.timeout_ms, cookie_jar = &c.session.jar, proxy = c.req.proxy},
+		{
+			url = c.req.url,
+			timeout_ms = c.req.timeout_ms,
+			session = c.network.session,
+			proxy_override = c.network.proxy_override,
+		},
 		on_navigated,
 		c,
 		allocator = s.allocator,
@@ -598,7 +621,7 @@ on_navigated :: proc(resp: http.Response, user_data: rawptr) {
 	job.conn = c
 	job.loop = s.loop
 	job.document = text
-	job.crawl = {
+	job.crawl.config = {
 		document      = text,
 		url           = c.final_url,
 		actions       = c.req.actions,
@@ -609,8 +632,7 @@ on_navigated :: proc(resp: http.Response, user_data: rawptr) {
 		idle_ms       = c.req.idle_ms,
 		idle_inflight     = c.req.idle_inflight,
 		deadline      = time.tick_add(c.admitted, time.Duration(c.req.timeout_ms) * time.Millisecond),
-		cookie_jar    = &c.session.jar,
-		proxy         = c.req.proxy,
+		network       = c.network,
 		allocator     = s.allocator,
 	}
 	c.job = job
@@ -621,7 +643,7 @@ on_navigated :: proc(resp: http.Response, user_data: rawptr) {
 	// Before the submit: a worker may post the completion before submit even returns.
 	eventloop.async_begin(s.loop)
 
-	if !lava.page_dispatcher_submit_crawl(&s.dispatcher, &job.crawl, limits, job) {
+	if !crawl_submit(&s.dispatcher, &job.crawl, limits, job) {
 		eventloop.async_cancel(s.loop)
 		c.job = nil
 		render_job_free(s, job)
@@ -639,7 +661,7 @@ on_render_done_worker :: proc(d: ^lava.Page_Dispatcher, user_data: rawptr, resul
 	job.kill = result.kill
 	job.status = result.status
 
-	if job.crawl.outcome == .None && result.message != "" {
+	if job.crawl.result.outcome == .None && result.message != "" {
 		job.message = strings.clone(result.message, job.crawl.allocator)
 	}
 
@@ -664,10 +686,10 @@ on_render_done :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 		return
 	}
 
-	crawl := &job.crawl
+	crawl := &job.crawl.result
 	switch crawl.outcome {
 	case .Ok:
-		content_type := crawl.script_result ? "application/json" : "text/html; charset=utf-8"
+		content_type := job.crawl.script_result ? "application/json" : "text/html; charset=utf-8"
 		conn_respond(c, .None, content_type, crawl.body, job.rendered, crawl.actions_result)
 	// A failed action's results go with the error: the last entry says what failed.
 	case .Action_Failed:
@@ -708,9 +730,9 @@ on_render_done :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 render_job_free :: proc(s: ^Server, job: ^Render_Job) {
 	context.allocator = s.allocator
 	delete(job.document)
-	delete(job.crawl.body)
-	delete(job.crawl.message)
-	delete(job.crawl.actions_result)
+	delete(job.crawl.result.body)
+	delete(job.crawl.result.message)
+	delete(job.crawl.result.actions_result)
 	delete(job.message)
 	free(job)
 }
@@ -744,7 +766,7 @@ conn_respond :: proc(c: ^Conn, code: Error_Code, content_type, body: string, ren
 		fmt.sbprintf(&b, "%s: %d\r\n", HEADER_STATUS, c.status)
 	}
 
-	// ASCII by construction (page_crawl_actions.odin escapes it), checked all the same:
+	// ASCII by construction (crawl_actions.odin escapes it), checked all the same:
 	// an eval's value is the page's to choose.
 	if actions != "" && header_safe(actions) {
 		fmt.sbprintf(&b, "%s: %s\r\n", HEADER_ACTIONS, actions)
@@ -754,11 +776,18 @@ conn_respond :: proc(c: ^Conn, code: Error_Code, content_type, body: string, ren
 	// its cookies before or after this snapshot, never in the middle of it.
 	if c.session != nil {
 		jar_json := strings.builder_make(context.temp_allocator)
-		cookie.write_json(&c.session.jar, time.to_unix_nanoseconds(time.now()), &jar_json)
+		cookie.write_json(&c.session.net.jar, time.to_unix_nanoseconds(time.now()), &jar_json)
 
 		if header_safe(strings.to_string(jar_json)) {
 			fmt.sbprintf(&b, "%s: %s\r\n", HEADER_COOKIES, strings.to_string(jar_json))
 		}
+
+		// The last use of the session by this request: its navigation has reported and its
+		// page is closed, or neither began. A peer slow to read the response holds it no
+		// longer, so the references are the in-flight requests' alone (session_acquire).
+		c.network = {}
+		session_release(s, c.session)
+		c.session = nil
 	}
 
 	if c.counted {
@@ -870,13 +899,25 @@ conn_close :: proc(c: ^Conn) {
 	free(c)
 }
 
-// session_acquire returns the session named `id` with a reference taken, made on first
-// use, or a fresh unnamed one for id "". Idle sessions past their TTL are swept first,
-// and a new named one evicts the least recently used when the table is full: both are
-// O(sessions), on a table max_sessions bounds, once per admitted request.
+// request_network is what a request whose `proxy` parameter is `px` (zero for none) goes
+// through: its session, and `px` when that is not the session's own. Repeating the
+// session's proxy is not an override, which would never resume the session's TLS
+// sessions. Borrows both.
+@(private)
+request_network :: proc(session: ^net_session.Session, px: proxy.Proxy) -> (network: lava.Page_Network) {
+	network.session = session
+
+	if px.host != "" && !proxy.equal(px, session.proxy) {
+		network.proxy_override = px
+	}
+
+	return
+}
+
+// session_sweep drops the idle sessions past their TTL. O(sessions), like the eviction in
+// session_acquire; each runs once per admitted request.
 @(private = "file")
-session_acquire :: proc(s: ^Server, id: string, now: time.Tick) -> ^Session {
-	context.allocator = s.allocator
+session_sweep :: proc(s: ^Server, now: time.Tick) {
 	ttl := time.Duration(s.cfg.session_ttl_ms) * time.Millisecond
 	stale := make([dynamic]^Session, 0, 0, context.temp_allocator)
 	for _, session in s.sessions {
@@ -888,7 +929,17 @@ session_acquire :: proc(s: ^Server, id: string, now: time.Tick) -> ^Session {
 	for session in stale {
 		session_drop(s, session)
 	}
+}
 
+// session_acquire returns the session named `id` with a reference taken, made on first
+// use with `px` as its proxy, or a fresh unnamed one for id "". A new named one evicts the
+// least recently used idle one when the table is full. A session a request still holds is
+// never evicted — a second one would be made under its id, with an empty jar — so the
+// table can exceed max_sessions by as many as max_inflight allows: a request holds its
+// session no longer than it counts as in flight (conn_respond).
+@(private = "file")
+session_acquire :: proc(s: ^Server, id: string, px: proxy.Proxy, now: time.Tick) -> ^Session {
+	context.allocator = s.allocator
 	session: ^Session
 
 	if id != "" {
@@ -899,16 +950,18 @@ session_acquire :: proc(s: ^Server, id: string, now: time.Tick) -> ^Session {
 		if id != "" && len(s.sessions) >= s.cfg.max_sessions {
 			oldest: ^Session
 			for _, x in s.sessions {
-				if oldest == nil || time.tick_diff(x.last_used, oldest.last_used) > 0 {
+				if x.refs == 0 && (oldest == nil || time.tick_diff(x.last_used, oldest.last_used) > 0) {
 					oldest = x
 				}
 			}
 
-			session_drop(s, oldest)
+			if oldest != nil {
+				session_drop(s, oldest)
+			}
 		}
 
 		session = new(Session)
-		cookie.jar_init(&session.jar, s.allocator)
+		net_session.init(&session.net, px, s.allocator)
 
 		if id != "" {
 			session.id = strings.clone(id)
@@ -947,9 +1000,26 @@ session_drop :: proc(s: ^Server, session: ^Session) {
 @(private = "file")
 session_free :: proc(s: ^Server, session: ^Session) {
 	context.allocator = s.allocator
-	cookie.jar_destroy(&session.jar)
+	net_session.destroy(&session.net)
 	delete(session.id)
 	free(session)
+}
+
+// seed_refusal is seed_cookies' message for `req` with nothing stored: it seeds a copy of
+// the jar the request would use, because a cookie can be refused for what the jar holds
+// (a Secure one it would shadow) and the list must be stored whole or not at all.
+@(private = "file")
+seed_refusal :: proc(s: ^Server, req: Render_Request) -> string {
+	trial: cookie.Jar
+
+	if session := s.sessions[req.session]; session != nil {
+		cookie.jar_copy(&trial, &session.net.jar, s.allocator)
+	} else {
+		cookie.jar_init(&trial, s.allocator)
+	}
+
+	defer cookie.jar_destroy(&trial)
+	return seed_cookies(&trial, req.url, req.cookies)
 }
 
 // seed_cookies stores a request's `cookies` parameter in `jar` as if `url` had set

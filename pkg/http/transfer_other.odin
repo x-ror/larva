@@ -2,7 +2,7 @@
 package larva_http
 
 import "base:runtime"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
 
 // No transport off Linux yet: fetch reports it instead of pretending to work.
 @(private)

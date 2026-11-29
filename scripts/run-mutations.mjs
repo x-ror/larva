@@ -165,7 +165,7 @@ if (reportPath === '') die('--report wants a path');
 const MUTATION_OPT = process.env.MUTATION_OPT || 'none';
 // LAVA_JS_OVERRIDE=1 makes scripts/build.sh link the dev-only binary that loads
 // pkg/runtime/js from disk, and then skip the relink when a mutation touched only
-// embedded JS (globals.odin, js_override_dir). Most web:/dom: entries mutate JS, so
+// embedded JS (loader.odin, js_override_dir). Most web:/dom: entries mutate JS, so
 // they stop paying a link each. The restore build does not set it, so the bin/lava
 // left behind is a normal one that embeds its JS.
 const mutantEnv = () => ({ ...process.env, LAVA_OPT: MUTATION_OPT, LAVA_JS_OVERRIDE: '1' });

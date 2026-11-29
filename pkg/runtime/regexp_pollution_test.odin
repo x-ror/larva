@@ -20,7 +20,7 @@ package lava_runtime
 // actually check: the script simply has to finish.
 
 import "core:testing"
-import "lava:pkg/runtime/eventloop"
+import "lava:pkg/eventloop"
 
 REGEXP_POLLUTION_SCRIPT :: `
 const real = RegExp.prototype.exec;
@@ -194,9 +194,7 @@ console.log('regexp-pollution ok');
 
 @(test)
 regexp_pollution_immunity :: proc(t: ^testing.T) {
-	loop := eventloop.init()
-	// eval consumes (destroys) the loop on every path; do not destroy it here.
-	result := eval(REGEXP_POLLUTION_SCRIPT, "<regexp-pollution-test>", &loop, false)
+	result := eval(REGEXP_POLLUTION_SCRIPT, "<regexp-pollution-test>", .Virtual, false)
 	defer result_destroy(&result)
 
 	testing.expectf(

@@ -11,7 +11,7 @@ mkdir -p bin
 # build, e.g. `LAVA_OPT=none ./scripts/build.sh`. Levels: none|minimal|size|speed|aggressive.
 OPT="${LAVA_OPT:-speed}"
 # LAVA_JS_OVERRIDE=1 builds the dev-only binary that can load pkg/runtime/js from disk
-# (pkg/runtime/globals.odin, js_override_dir). Only the mutation runner sets it; a
+# (pkg/runtime/loader.odin, js_override_dir). Only the mutation runner sets it; a
 # normal build never contains that code path.
 JS_OVERRIDE="${LAVA_JS_OVERRIDE:-0}"
 DEFINES=""
@@ -30,7 +30,7 @@ compute_native_stamp() {
 			"$ROOT_DIR/scripts/build-lexbor.sh" "$ROOT_DIR/scripts/build-boringssl.sh" \
 			"$ROOT_DIR/scripts/build-nghttp2.sh"
 		for f in \
-			"$ROOT_DIR/pkg/runtime/picohttpparser/libpicohttpparser.a" \
+			"$ROOT_DIR/pkg/picohttpparser/libpicohttpparser.a" \
 			"$ROOT_DIR/.deps/lexbor/.commit" \
 			"$ROOT_DIR/.deps/lexbor/lib/liblarva_html_shim.a" \
 			"$ROOT_DIR/.deps/boringssl/.commit" \
@@ -43,7 +43,7 @@ compute_native_stamp() {
 		find "$ROOT_DIR/cmd" "$ROOT_DIR/pkg" \( -name '*.odin' -o -name '*.c' -o -name '*.cpp' -o -name '*.h' \) -print |
 			LC_ALL=C sort |
 			xargs cksum
-		# The SET of embedded JS files is native input: globals.odin takes its module
+		# The SET of embedded JS files is native input: loader.odin takes its module
 		# table from #load_directory, so adding or removing a file changes what is
 		# compiled in. Names only — a content edit stays JS-only, which the override
 		# build may serve from disk; a new file it cannot, since the override path only
@@ -74,7 +74,7 @@ if [ "${LAVA_FORCE_BUILD:-0}" != "1" ] &&
 			exit 0
 		elif [ "$JS_OVERRIDE" = "1" ]; then
 			# Only embedded runtime JS changed since this override build was linked: let
-			# pkg/runtime/globals.odin load js/** from disk instead of relinking bin/lava
+			# pkg/runtime/loader.odin load js/** from disk instead of relinking bin/lava
 			# for every JS mutation. A normal build never takes this branch — it relinks,
 			# so the JS it ships is always the JS it embeds.
 			printf '1\n' >"$JS_OVERRIDE_FILE"

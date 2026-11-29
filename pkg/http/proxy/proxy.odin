@@ -85,6 +85,11 @@ destroy :: proc(p: ^Proxy, allocator := context.allocator) {
 	p^ = {}
 }
 
+// equal says whether two proxies are one hop: the same authority and credentials.
+equal :: proc(a, b: Proxy) -> bool {
+	return a.host == b.host && a.port == b.port && a.authorization == b.authorization
+}
+
 clone :: proc(p: Proxy, allocator := context.allocator) -> Proxy {
 	if p.host == "" {
 		return {}

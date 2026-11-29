@@ -13,7 +13,7 @@
   // file and frame name. This module keeps what needs `native`: the fetch() driver —
   // body collection, redirects, and the streaming hand-off to the Odin transport —
   // because the loader keys natives by module id and native.request is bound to
-  // `internal/fetch` (globals.odin). It also installs the globals.
+  // `internal/fetch` (loader.odin). It also installs the globals.
   //
   // The driver reaches Request, Response and Headers through their modules' functions
   // and state records, never through a prototype member: a page can redefine every

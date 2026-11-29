@@ -46,7 +46,8 @@ shutdown_far_timer :: proc(loop: ^Loop, ud: rawptr) {}
 //    with pending work (a far-future timer stands in for a listening server's perpetual I/O).
 @(test)
 shutdown_force_exits_run :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Shutdown_Rec{}
@@ -66,7 +67,8 @@ shutdown_force_exits_run :: proc(t: ^testing.T) {
 //    timeout; run() keeps running until that timeout fires and forces. The hook still fires once.
 @(test)
 shutdown_drain_timeout_forces :: proc(t: ^testing.T) {
-	loop := init()
+	loop: Loop
+	init(&loop)
 	defer destroy(&loop)
 
 	rec := Shutdown_Rec{}

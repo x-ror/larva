@@ -3,8 +3,7 @@ package lava_runtime
 import "base:intrinsics"
 import "core:simd"
 
-// SIMD/scalar byte-transform layer for the node:buffer codecs: the pure hex and
-// base64 encode/decode kernels plus their lookup tables, with no JSC or callback
+// SIMD/scalar byte-transform layer for the codec natives: the pure base64 encode/decode kernels plus their lookup tables, with no JSC or callback
 // dependencies. The codec callbacks (buffer.odin) borrow the input bytes, call
 // these to fill an output buffer, and wrap the result as a JS string / typed
 // array. Package-visible (not file-private) so those callbacks can reach them.
@@ -12,30 +11,14 @@ import "core:simd"
 // Codec lookup tables. Encoders index the alphabet strings directly; the decode
 // tables map a byte to its value, 0xFF = not in the alphabet.
 @(private)
-HEX_DIGITS := "0123456789abcdef"
-@(private)
 B64_ALPHABET := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-@(private)
-B64URL_ALPHABET := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-@(private)
-g_hex_val: [256]u8
 @(private)
 g_b64_val: [256]u8
 
 @(init, private)
 buffer_codec_tables_init :: proc "contextless" () {
 	for i in 0 ..< 256 {
-		g_hex_val[i] = 0xFF
 		g_b64_val[i] = 0xFF
-	}
-	for ch, v in "0123456789" {
-		g_hex_val[ch] = u8(v)
-	}
-	for ch, v in "abcdef" {
-		g_hex_val[ch] = u8(v) + 10
-	}
-	for ch, v in "ABCDEF" {
-		g_hex_val[ch] = u8(v) + 10
 	}
 	for ch, v in B64_ALPHABET {
 		g_b64_val[ch] = u8(v)
@@ -44,82 +27,6 @@ buffer_codec_tables_init :: proc "contextless" () {
 
 @(private)
 U8x16 :: #simd[16]u8
-@(private)
-U8x8 :: #simd[8]u8
-
-// hex_write encodes 16 input bytes per step: split nibbles, add '0' plus a
-// branchless +39 ('a'-'0'-10) for values above 9, and interleave hi/lo digits
-// with two static shuffles. Scalar LUT tail for the remainder.
-@(private)
-hex_write :: proc(dst: []byte, src: []byte) {
-	i := 0
-	for ; i + 16 <= len(src); i += 16 {
-		v := intrinsics.unaligned_load((^U8x16)(raw_data(src[i:])))
-		lo := v & cast(U8x16)u8(0x0F)
-		hi := simd.shr(v, cast(U8x16)u8(4))
-		nine := cast(U8x16)u8(9)
-		gap := cast(U8x16)u8(39)
-		zero_ch := cast(U8x16)u8('0')
-		d_hi := hi + zero_ch + (transmute(U8x16)simd.lanes_gt(hi, nine) & gap)
-		d_lo := lo + zero_ch + (transmute(U8x16)simd.lanes_gt(lo, nine) & gap)
-		out0 := simd.shuffle(d_hi, d_lo, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23)
-		out1 := simd.shuffle(d_hi, d_lo, 8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31)
-		intrinsics.unaligned_store((^U8x16)(raw_data(dst[i * 2:])), out0)
-		intrinsics.unaligned_store((^U8x16)(raw_data(dst[i * 2 + 16:])), out1)
-	}
-	for ; i < len(src); i += 1 {
-		b := src[i]
-		dst[i * 2] = HEX_DIGITS[b >> 4]
-		dst[i * 2 + 1] = HEX_DIGITS[b & 0x0F]
-	}
-}
-
-// hex_parse_into decodes leading valid hex pairs into out, returning the pair
-// count (Node stops at the first invalid pair). Generic over the string's
-// storage width; 8-bit input validates and converts 16 chars -> 8 bytes per
-// step (any invalid lane defers the rest to the exact scalar loop).
-@(private)
-hex_parse_into :: proc(out: []byte, chars: []$T) -> int {
-	pairs := len(chars) / 2
-	i := 0
-	when size_of(T) == 1 {
-		for ; i * 2 + 16 <= len(chars); i += 8 {
-			v := intrinsics.unaligned_load((^U8x16)(raw_data(chars[i * 2:])))
-			vd := v - cast(U8x16)u8('0')
-			is_digit := transmute(U8x16)simd.lanes_lt(vd, cast(U8x16)u8(10))
-			va := (v | cast(U8x16)u8(0x20)) - cast(U8x16)u8('a')
-			is_alpha := transmute(U8x16)simd.lanes_lt(va, cast(U8x16)u8(6))
-
-			if simd.reduce_and(is_digit | is_alpha) != 0xFF {
-				break
-			}
-
-			vals := (is_digit & vd) | (is_alpha & (va + cast(U8x16)u8(10)))
-			ev := simd.shuffle(vals, vals, 0, 2, 4, 6, 8, 10, 12, 14)
-			od := simd.shuffle(vals, vals, 1, 3, 5, 7, 9, 11, 13, 15)
-			b := simd.shl(ev, cast(U8x8)u8(4)) | od
-			intrinsics.unaligned_store((^U8x8)(raw_data(out[i:])), b)
-		}
-	}
-	for ; i < pairs; i += 1 {
-		c0 := chars[i * 2]
-		c1 := chars[i * 2 + 1]
-		when size_of(T) > 1 {
-			if c0 >= 256 || c1 >= 256 {
-				return i
-			}
-		}
-		d0 := g_hex_val[c0]
-		d1 := g_hex_val[c1]
-
-		if d0 == 0xFF || d1 == 0xFF {
-			return i
-		}
-
-		out[i] = d0 << 4 | d1
-	}
-	return pairs
-}
 
 // base64_simd_groups encodes four 3-byte groups -> 16 chars per step while a
 // full 16-byte load is in bounds, returning how much of src/dst it consumed;
@@ -196,12 +103,6 @@ base64_write_impl :: proc(dst: []byte, src: []byte, alphabet: string, sub61: u8,
 @(private)
 base64_write :: proc(dst: []byte, src: []byte) {
 	base64_write_impl(dst, src, B64_ALPHABET, 15, 3, true)
-}
-
-// base64url_write: url-safe alphabet, unpadded (Buffer.toString('base64url')).
-@(private)
-base64url_write :: proc(dst: []byte, src: []byte) {
-	base64_write_impl(dst, src, B64URL_ALPHABET, 13, 49, false)
 }
 
 // base64_parse decodes clean, padded standard base64 into out (len(chars)/4*3

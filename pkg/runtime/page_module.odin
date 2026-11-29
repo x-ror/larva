@@ -80,12 +80,12 @@ make_module_bindings :: proc(ctx: jsc.JSContextRef) -> jsc.JSObjectRef {
 // Chrome:
 //   Chrome 158, tests/dom/cases/dom-script-module.page.
 page_run_module_script :: proc(page: ^Page, source, url, name: string) -> (ok: bool, ended: bool) {
-	if page.finished || page.ctx == nil || page.state == nil || page.state.loader == nil {
+	if page.finished || page.ctx == nil || page.state == nil || page.state.roots[.Loader] == nil {
 		return false, true
 	}
 
 	ctx := cast(jsc.JSContextRef)page.ctx
-	run := get_named(ctx, cast(jsc.JSObjectRef)page.state.loader, "runModule")
+	run := get_named(ctx, cast(jsc.JSObjectRef)page.state.roots[.Loader], "runModule")
 
 	if run == nil || !jsc.JSValueIsObject(ctx, run) {
 		return false, false
@@ -326,6 +326,7 @@ Module_Entry :: struct {
 // Module_Fetch is one module's network fetch, allocated with the page's script
 // allocator. Its map entry points at it while it is in flight; a page torn down under
 // it detaches it (owner nil) and module_fetch_done frees it.
+@(private = "file")
 Module_Fetch :: struct {
 	owner:     ^Page_Scripts,
 	page:      ^Page,
@@ -369,6 +370,7 @@ module_job_pending :: proc(s: ^Page_Scripts, job: ^Script_Job) -> bool {
 // module_graph_pending walks the module map from `roots` along each entry's `deps` and
 // reports whether any module it reaches is in flight. A URL the map does not hold (a
 // `file:` one) ends its branch.
+@(private = "file")
 module_graph_pending :: proc(s: ^Page_Scripts, roots: []string) -> bool {
 	if s.module_fetches == 0 {
 		return false
@@ -436,6 +438,7 @@ module_src_fetch :: proc(dom: ^Dom_Page, node: html.Node, src: string) -> (job: 
 // map, unless the map has it already (fetched, in flight or failed) or the page has no
 // http(s) URL to fetch from. A fetch that cannot start is entered as failed, so it is
 // not retried. A module request is a `cors` one (script_request).
+@(private = "file")
 module_request :: proc(dom: ^Dom_Page, url: string) {
 	s := &dom.scripts
 	page := dom.page
@@ -542,13 +545,13 @@ module_fetch_done :: proc(response: http.Response, user_data: rawptr) {
 // Returns:
 //   The resolved URLs, owned (Page_Scripts.allocator, module_urls_free); nil for none.
 module_scan :: proc(page: ^Page, source, base: string) -> []string {
-	if !page_dom_live(page) || page.ctx == nil || page.state.loader == nil {
+	if !page_dom_live(page) || page.ctx == nil || page.state.roots[.Loader] == nil {
 		return nil
 	}
 
 	s := &page.state.dom.scripts
 	ctx := cast(jsc.JSContextRef)page.ctx
-	scan := get_named(ctx, cast(jsc.JSObjectRef)page.state.loader, "moduleRequests")
+	scan := get_named(ctx, cast(jsc.JSObjectRef)page.state.roots[.Loader], "moduleRequests")
 
 	if scan == nil || !jsc.JSValueIsObject(ctx, scan) {
 		return nil
@@ -610,7 +613,7 @@ module_urls_free :: proc(s: ^Page_Scripts, urls: []string) {
 @(private = "file")
 module_fetch_settled :: proc(page: ^Page) {
 	ctx := cast(jsc.JSContextRef)page.ctx
-	settled := get_named(ctx, cast(jsc.JSObjectRef)page.state.loader, "moduleFetched")
+	settled := get_named(ctx, cast(jsc.JSObjectRef)page.state.roots[.Loader], "moduleFetched")
 
 	if settled != nil && jsc.JSValueIsObject(ctx, settled) {
 		exception: jsc.JSValueRef

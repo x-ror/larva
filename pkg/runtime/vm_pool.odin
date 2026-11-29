@@ -68,10 +68,6 @@ VM :: struct {
 	// actually tightens — once the remaining budget drops below the entry limit.
 	armed_limit:     f64,
 	armed_by_budget: bool,
-	// Set by vm_request_stop: the holder asked to end (process.exit in a runner page).
-	// The watchdog is armed at a token limit so the running script stops at its next
-	// trap, and a fire in this state is neither kind of kill.
-	stop_requested:  bool,
 	// Pages this VM has hosted, counting the current holder: vm_acquire adds one and
 	// nothing resets it. The page runner samples a VM's heap on every Nth of its pages
 	// (Page_Runner.heap_sample_every), so the cost is spread per VM, not per runner.
@@ -116,6 +112,7 @@ VM :: struct {
 // made from, kept to check that a later lookup under the same name asks for the same
 // text (it always does for an embedded file; a mismatch is evaluated uncached).
 // `script` is nil when it could not be made.
+@(private = "file")
 VM_Script :: struct {
 	script: jsc.JSScriptRef,
 	source: string,
@@ -189,6 +186,7 @@ VM_Pool_Error :: enum {
 // demand, so the sequential eval path only ever makes one; the headroom is for evals
 // nested on one thread (each holds its own VM while it runs). Pages (#3) size their
 // pools explicitly.
+@(private = "file")
 DEFAULT_VM_POOL_CAPACITY :: 16
 
 // VM retirement (#3, docs/LARVA.md decision 2): vm_release destroys a VM instead of
@@ -294,7 +292,6 @@ vm_acquire :: proc(pool: ^VM_Pool) -> (^VM, VM_Pool_Error) {
 			vm.in_use = true
 			vm.limit_hit = false
 			vm.budget_hit = false
-			vm.stop_requested = false
 			vm.slice_ns = 0
 			vm.heap_limit = 0
 			vm.heap_hit = false
@@ -455,6 +452,7 @@ vm_script :: proc(vm: ^VM, name: string, source: string) -> jsc.JSScriptRef {
 
 // vm_release_scripts releases every script vm_script made for this VM and frees the
 // table. Called with the VM idle, before its group is released.
+@(private = "file")
 vm_release_scripts :: proc(vm: ^VM) {
 	if vm.scripts == nil {
 		return
@@ -602,13 +600,13 @@ vm_kill_reason :: proc(vm: ^VM) -> Kill_Reason {
 	return .None
 }
 
-// vm_holder_ended reports whether a limit or a requested stop has ended the VM's current
+// vm_holder_ended reports whether a limit has ended the VM's current
 // holder — every way the watchdog terminates JS here, a heap kill (#151) included. An
 // exception the holder's own install sees after that is the termination, not a broken
-// runtime (globals.odin, report_internal_exception). False for nil: an unpooled eval has
+// runtime (loader.odin, report_internal_exception). False for nil: an unpooled eval has
 // no limits.
 vm_holder_ended :: proc(vm: ^VM) -> bool {
-	return vm != nil && (vm.budget_hit || vm.limit_hit || vm.heap_hit || vm.stop_requested)
+	return vm != nil && (vm.budget_hit || vm.limit_hit || vm.heap_hit)
 }
 
 // vm_metered reports whether the VM's holder has its CPU time summed into cpu_used_ns:
@@ -625,9 +623,8 @@ vm_metered :: proc(vm: ^VM) -> bool {
 // call.
 @(private = "file")
 vm_arm_watchdog :: proc(vm: ^VM) {
-	// A requested stop keeps its token limit until release, and a heap kill its floor:
-	// without a budget nothing below would arm one again.
-	if vm.stop_requested || vm.heap_hit {
+	// A heap kill keeps its floor until release: without a budget nothing below would arm one again.
+	if vm.heap_hit {
 		return
 	}
 
@@ -685,7 +682,7 @@ vm_watchdog_terminate :: proc "c" (ctx: jsc.JSContextRef, user_data: rawptr) -> 
 
 	// A heap kill keeps its own reason: the floor it armed fires on whatever JS the
 	// holder still reaches, and must not relabel the page as a CPU kill.
-	if vm.stop_requested || vm.heap_hit {
+	if vm.heap_hit {
 		return true
 	}
 
@@ -722,38 +719,6 @@ vm_arm_kill_floor :: proc(vm: ^VM) {
 // budget (vm_arm_watchdog's 1 ms clamp); a killed holder reuses it.
 @(private = "file")
 KILL_FLOOR :: 0.001
-
-// vm_request_stop ends the VM's current holder from inside one of its natives: every
-// later callback is skipped (page_stop_if_killed), and whatever JS still runs stops
-// at its next VM trap (the watchdog, armed at a token limit). Not a kill:
-// vm_kill_reason stays .None. Cleared when the VM is next acquired.
-//
-// The token limit only takes if a limit was already armed when the current entry
-// began: measured, with none armed a limit set mid-entry never fired (a
-// `process.exit(); while (true) {}` page hung). Runner pages always carry a CPU
-// budget (page_runner_open refuses one without), which keeps the watchdog armed for
-// every entry, so no extra arming is needed for this.
-//
-// Node:
-//   process.exit() in a worker runs no more JS at all (TerminateExecution). The
-//   calling script gets the same from JSC's termination exception (process_exit_cb).
-// Deviates:
-//   Promise jobs queued before the call still start when the entry returns — JSC
-//   drains its job queue at every C-API exit, and nothing public skips that — and run
-//   until the token limit's trap: bounded, not prevented. Pinned by
-//   pkg/runtime/page_runner_test.odin, runner_process_exit_bounds_promise_jobs_queued_before_it.
-vm_request_stop :: proc(vm: ^VM) {
-	if vm == nil {
-		return
-	}
-
-	vm.stop_requested = true
-	// The smallest limit that still arms: JSC treats 0 as "no limit".
-	STOP_LIMIT :: 0.0001
-	vm.armed_limit = STOP_LIMIT
-	vm.armed_by_budget = false
-	jsc.JSContextGroupSetExecutionTimeLimit(vm.group, STOP_LIMIT, vm_watchdog_terminate, vm)
-}
 
 // vm_pool_stats reports how many VMs are busy, how many the pool has ever created and
 // how many of those it retired.

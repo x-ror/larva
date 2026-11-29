@@ -8,7 +8,7 @@
 //
 // `dispatch` runs one event-loop callback (timer / I/O / fetch completion) with
 // `this` the global object; native calls every callback through it
-// (globals.odin invoke_user_callback), so a callback's stack shows this one frame of
+// (callbacks.odin invoke_user_callback), so a callback's stack shows this one frame of
 // the runtime whatever scheduled it, and internal/web_errors scrubs it.
 //
 // Errors: a throw from a queueMicrotask callback is reported as an uncaught exception
@@ -25,7 +25,7 @@
 // invocation.
 //
 // The factory returns { dispatch, dispatchCleanups } so install_microtasks can hand
-// them to native (see globals.odin install_microtasks / invoke_user_callback).
+// them to native (see callbacks.odin install_microtasks / invoke_user_callback).
 (function (globalObject, reportUncaught, nativeShape) {
   'use strict';
 

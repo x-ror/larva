@@ -97,7 +97,7 @@ submit_gated :: proc(t: ^testing.T, loop: ^Loop, job: ^Gated_Job, loc := #caller
 @(private = "file")
 client_loop :: proc(pool: ^Worker_Pool) -> ^Loop {
 	loop := new(Loop, runtime.heap_allocator())
-	loop^ = init(runtime.heap_allocator())
+	init(loop, runtime.heap_allocator())
 	loop.never_block = true
 	pool_attach(loop, pool)
 	return loop
@@ -531,7 +531,7 @@ pool_submit_refuses_a_loop_that_is_closing :: proc(t: ^testing.T) {
 	defer pool_release(pool)
 	shared := client_loop(pool)
 	private := new(Loop, runtime.heap_allocator())
-	private^ = init(runtime.heap_allocator())
+	init(private, runtime.heap_allocator())
 	private.never_block = true
 	first: [1]Gated_Job
 	submit_gated(t, private, &first[0])

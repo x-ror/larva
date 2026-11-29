@@ -2,8 +2,8 @@ package lava_runtime
 
 import "base:runtime"
 import "core:c"
+import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
-import eventloop "lava:pkg/runtime/eventloop"
 
 // WebAssembly.compile and WebAssembly.instantiate for a page (#97).
 //
@@ -117,12 +117,9 @@ install_wasm :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) {
 		return
 	}
 
-	jsc.JSValueProtect(ctx, module)
-	jsc.JSValueProtect(ctx, instance)
-	jsc.JSValueProtect(ctx, brand)
-	state.wasm_module = module
-	state.wasm_instance = instance
-	state.wasm_brand = brand
+	state_root_set(ctx, state, .Wasm_Module, module)
+	state_root_set(ctx, state, .Wasm_Instance, instance)
+	state_root_set(ctx, state, .Wasm_Brand, brand)
 	set_named(ctx, ns, "compile", cast(jsc.JSValueRef)compile)
 	set_named(ctx, ns, "instantiate", cast(jsc.JSValueRef)instantiate)
 }
@@ -135,12 +132,6 @@ wasm_release_jobs :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) {
 	}
 	delete(state.wasm_jobs)
 	state.wasm_jobs = nil
-	unprotect_before_eval_exit(ctx, state.wasm_module)
-	unprotect_before_eval_exit(ctx, state.wasm_instance)
-	unprotect_before_eval_exit(ctx, state.wasm_brand)
-	state.wasm_module = nil
-	state.wasm_instance = nil
-	state.wasm_brand = nil
 }
 
 // compile(bytes) -> Promise<Module>.
@@ -156,7 +147,7 @@ wasm_compile_cb :: proc "c" (
 	context = runtime.default_context()
 	state := get_state_from_ctx(ctx)
 
-	if state == nil || state.wasm_module == nil {
+	if state == nil || state.roots[.Wasm_Module] == nil {
 		return jsc.JSValueMakeUndefined(ctx)
 	}
 
@@ -197,7 +188,7 @@ wasm_instantiate_cb :: proc "c" (
 	context = runtime.default_context()
 	state := get_state_from_ctx(ctx)
 
-	if state == nil || state.wasm_module == nil {
+	if state == nil || state.roots[.Wasm_Module] == nil {
 		return jsc.JSValueMakeUndefined(ctx)
 	}
 
@@ -225,7 +216,7 @@ wasm_instantiate_cb :: proc "c" (
 	if jsc.JSValueIsObject(ctx, source) {
 		brand_args := [1]jsc.JSValueRef{source}
 		brand_exc: jsc.JSValueRef
-		brand := cast(jsc.JSObjectRef)state.wasm_brand
+		brand := cast(jsc.JSObjectRef)state.roots[.Wasm_Brand]
 		jsc.JSObjectCallAsFunction(ctx, brand, nil, 1, raw_data(brand_args[:]), &brand_exc)
 
 		if brand_exc != nil && page_stop_if_killed(state) {
@@ -257,7 +248,7 @@ wasm_instantiate_cb :: proc "c" (
 	}
 
 	if !jsc.JSValueIsUndefined(ctx, imports) && !jsc.JSValueIsObject(ctx, imports) {
-		job.value = make_native_error(ctx, "TypeError", INSTANTIATE_ARG1)
+		job.value = make_native_error(ctx, .Type_Error, INSTANTIATE_ARG1)
 		wasm_enqueue(ctx, state, job)
 		return cast(jsc.JSValueRef)promise
 	}
@@ -298,7 +289,7 @@ wasm_instance_new :: proc(
 	exc: jsc.JSValueRef,
 ) {
 	args := [2]jsc.JSValueRef{module, imports != nil ? imports : jsc.JSValueMakeUndefined(ctx)}
-	built := jsc.JSObjectCallAsConstructor(ctx, cast(jsc.JSObjectRef)state.wasm_instance, 2, raw_data(args[:]), &exc)
+	built := jsc.JSObjectCallAsConstructor(ctx, cast(jsc.JSObjectRef)state.roots[.Wasm_Instance], 2, raw_data(args[:]), &exc)
 
 	if exc != nil {
 		return nil, exc
@@ -329,7 +320,7 @@ wasm_compile :: proc(
 ) {
 	args := [1]jsc.JSValueRef{source}
 	exc: jsc.JSValueRef
-	built := jsc.JSObjectCallAsConstructor(ctx, cast(jsc.JSObjectRef)state.wasm_module, 1, raw_data(args[:]), &exc)
+	built := jsc.JSObjectCallAsConstructor(ctx, cast(jsc.JSObjectRef)state.roots[.Wasm_Module], 1, raw_data(args[:]), &exc)
 
 	if exc == nil && built != nil {
 		return cast(jsc.JSValueRef)built, nil, nil
@@ -340,7 +331,7 @@ wasm_compile :: proc(
 	}
 
 	if exc == nil || is_type_error(ctx, state, exc) {
-		return nil, make_native_error(ctx, "TypeError", message), nil
+		return nil, make_native_error(ctx, .Type_Error, message), nil
 	}
 
 	return nil, exc, nil
@@ -477,7 +468,7 @@ wasm_result_object :: proc(ctx: jsc.JSContextRef) -> jsc.JSObjectRef {
 // `prototype` is non-writable and non-configurable).
 @(private = "file")
 is_type_error :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State, v: jsc.JSValueRef) -> bool {
-	ctor := state.error_intrinsics["TypeError"]
+	ctor := state.error_ctors[.Type_Error]
 
 	if ctor == nil || !jsc.JSValueIsObject(ctx, v) {
 		return false

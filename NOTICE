@@ -9,7 +9,7 @@ available for uses the AGPL does not fit; see README.md.
 Third-party material in this repository
 ---------------------------------------
 
-pkg/runtime/picohttpparser/picohttpparser.{c,h}
+pkg/picohttpparser/picohttpparser.{c,h}
   Copyright (c) 2009-2014 Kazuho Oku, Tokuhiro Matsuno, Daisuke Murase,
   Shigeo Mitsunari. Used under the MIT License; the full licence text is kept in
   the header of each file.

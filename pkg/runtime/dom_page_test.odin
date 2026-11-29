@@ -31,7 +31,7 @@ dom_teardown_clears_wrappers_before_the_document_goes :: proc(t: ^testing.T) {
 		page: Page
 
 		if !testing.expect(t, page_create(&page, "<dom-teardown>"), "page_create failed") {
-			result, _ := page_close(&page)
+			result := page_close(&page)
 			result_destroy(&result)
 			return
 		}
@@ -71,7 +71,7 @@ dom_teardown_clears_wrappers_before_the_document_goes :: proc(t: ^testing.T) {
 
 		jsc.JSValueUnprotect(ctx, kept)
 		jsc.collect_garbage_now(ctx)
-		result, _ := page_close(&page)
+		result := page_close(&page)
 		result_destroy(&result)
 	}
 
@@ -163,7 +163,7 @@ dom_wrapper_class_parent_outlives_its_page :: proc(t: ^testing.T) {
 		page: Page
 
 		if !testing.expect(t, page_create(&page, "<dom-parent-class>"), "page_create failed") {
-			result, _ := page_close(&page)
+			result := page_close(&page)
 			result_destroy(&result)
 			break
 		}
@@ -184,7 +184,7 @@ dom_wrapper_class_parent_outlives_its_page :: proc(t: ^testing.T) {
 			n`,
 		)
 		testing.expect(t, ok, "the page could not wrap its nodes")
-		result, _ := page_close(&page)
+		result := page_close(&page)
 		result_destroy(&result)
 
 		for _ in 0 ..< SENTINELS_PER_ROUND {

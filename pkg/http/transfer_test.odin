@@ -10,8 +10,8 @@ import "core:sync"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import cookie "lava:pkg/http/cookie"
-import eventloop "lava:pkg/runtime/eventloop"
+import eventloop "lava:pkg/eventloop"
+import net_session "lava:pkg/session"
 
 // fetch() end to end: a loopback server (serve_fixtures) sends the content-coding fixtures,
 // and the tests drive the transfer through the event loop. Where the decode runs, and
@@ -40,7 +40,8 @@ fetch_decodes_the_response_body :: proc(t: ^testing.T) {
 
 	for c in cases {
 		resp: Response
-		loop := eventloop.init(real_time = true)
+		loop: eventloop.Loop
+		eventloop.init(&loop, real_time = true)
 		url := fmt.tprintf("http://127.0.0.1:%d/%s/%s", server.port, c.encoding, c.name)
 		err := fetch(&loop, {url = url}, keep_response, &resp)
 		testing.expectf(t, err == .None, "%s: fetch: %v", c.name, err)
@@ -111,7 +112,8 @@ fetch_times_out_while_the_body_decodes :: proc(t: ^testing.T) {
 	}
 
 	state: State
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 	busy_gate_arm(t, &loop, &state.gate)
 	watchdog: Busy_Gate_Watchdog
 	busy_gate_watch(&watchdog, &state.gate)
@@ -201,7 +203,8 @@ small_single_coding_bodies_decode_on_the_loop_thread :: proc(t: ^testing.T) {
 
 	batch: Batch_State
 	slots: [BATCH_LEN]Batch_Slot
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 	busy_gate_arm(t, &loop, &batch.gate)
 	watchdog: Busy_Gate_Watchdog
 	busy_gate_watch(&watchdog, &batch.gate)
@@ -236,7 +239,8 @@ small_single_coding_bodies_decode_on_the_loop_thread :: proc(t: ^testing.T) {
 
 	// Unblocked pool decodes a body exceeding the inline cap cleanly.
 	resp: Response
-	free_loop := eventloop.init(real_time = true)
+	free_loop: eventloop.Loop
+	eventloop.init(&free_loop, real_time = true)
 	url := fmt.tprintf("http://127.0.0.1:%d/gzip/limit-gzip", server.port)
 	err := fetch(&free_loop, {url = url, timeout_ms = TIMEOUT_MS}, keep_response, &resp)
 	testing.expectf(t, err == .None, "gzip/limit-gzip: fetch: %v", err)
@@ -314,7 +318,8 @@ destroying_the_loop_cancels_a_fetch_in_flight :: proc(t: ^testing.T) {
 			status = -1,
 		}
 		gate: Busy_Pool_Gate
-		loop := eventloop.init(real_time = true)
+		loop: eventloop.Loop
+		eventloop.init(&loop, real_time = true)
 
 		if c.busy_pool {
 			busy_gate_arm(t, &loop, &gate)
@@ -399,7 +404,8 @@ destroying_the_loop_cancels_a_decode_a_worker_holds :: proc(t: ^testing.T) {
 	resp := Response {
 		status = -1,
 	}
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 	url := fmt.tprintf("http://127.0.0.1:%d/gzip/gzip-incompressible", server.port)
 	err := fetch(&loop, {url = url}, keep_response, &resp, allocator)
 	testing.expectf(t, err == .None, "fetch: %v", err)
@@ -434,7 +440,8 @@ fetch_from_an_on_done_run_by_destroy_is_refused :: proc(t: ^testing.T) {
 		r.again = fetch(r.loop, {url = "http://127.0.0.1:9/", timeout_ms = 1}, keep_response, nil)
 	}
 
-	loop := eventloop.init(real_time = true)
+	loop: eventloop.Loop
+	eventloop.init(&loop, real_time = true)
 	r := Refetch {
 		loop  = &loop,
 		again = .None,
@@ -488,7 +495,8 @@ cancel_finishes_the_transfer_at_once :: proc(t: ^testing.T) {
 	}
 
 	for started in ([]bool{false, true}) {
-		loop := eventloop.init(real_time = true)
+		loop: eventloop.Loop
+		eventloop.init(&loop, real_time = true)
 		c := Cancel {
 			server   = &server,
 			before   = sync.atomic_load(&server.stalled),
@@ -537,28 +545,29 @@ a_redirect_sends_the_cookies_it_set :: proc(t: ^testing.T) {
 
 	defer fixture_server_stop(&server)
 
-	jar: cookie.Jar
-	cookie.jar_init(&jar)
-	defer cookie.jar_destroy(&jar)
+	s: net_session.Session
+	net_session.init(&s)
+	defer net_session.destroy(&s)
 
 	cases := [?]struct {
 		path:    string,
-		jar:     ^cookie.Jar,
+		session: ^net_session.Session,
 		headers: []Header,
 		want:    string,
 	} {
 		{"/cookies/echo", nil, nil, "-"},
-		{"/cookies/set", &jar, nil, "a=1; h=1"},
-		{"/cookies/fold", &jar, nil, "a=1; h=1; f=1"},
+		{"/cookies/set", &s, nil, "a=1; h=1"},
+		{"/cookies/fold", &s, nil, "a=1; h=1; f=1"},
 		{"/cookies/set", nil, nil, "-"},
-		{"/cookies/echo", &jar, {{"Cookie", "mine=1"}}, "mine=1"},
+		{"/cookies/echo", &s, {{"Cookie", "mine=1"}}, "mine=1"},
 	}
 
 	for c in cases {
 		resp: Response
-		loop := eventloop.init(real_time = true)
+		loop: eventloop.Loop
+		eventloop.init(&loop, real_time = true)
 		url := fmt.tprintf("http://127.0.0.1:%d%s", server.port, c.path)
-		err := fetch(&loop, {url = url, cookie_jar = c.jar, headers = c.headers}, keep_response, &resp)
+		err := fetch(&loop, {url = url, session = c.session, headers = c.headers}, keep_response, &resp)
 		testing.expectf(t, err == .None, "%s: fetch: %v", c.path, err)
 		eventloop.run(&loop)
 		eventloop.destroy(&loop)
@@ -574,7 +583,7 @@ a_redirect_sends_the_cookies_it_set :: proc(t: ^testing.T) {
 		response_destroy(&resp)
 	}
 
-	testing.expect_value(t, len(jar.cookies), 4)
+	testing.expect_value(t, len(s.jar.cookies), 4)
 }
 
 @(private = "file")

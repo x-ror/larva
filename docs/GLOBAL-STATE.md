@@ -30,14 +30,14 @@ be added to this list in the same PR.
 
 ## Process-global
 
-- `g_hex_val`, `g_b64_val`, `HEX_DIGITS`, `B64_ALPHABET`, `B64URL_ALPHABET` (`buffer_simd.odin:14-18`) — **shared-safe**. Codec lookup tables, filled once by an `@(init)` proc before `main` and read-only after that.
-- `ERROR_INTRINSIC_NAMES` (`errors.odin:18`) — **shared-safe**. A read-only name list.
+- `g_b64_val`, `B64_ALPHABET` (`buffer_simd.odin`) — **shared-safe**. Codec lookup tables, filled once by an `@(init)` proc before `main` and read-only after that.
+- `ERROR_NAMES` (`errors.odin`) — **shared-safe**. A read-only name list.
 - `CHROME_158_LINUX` (`pkg/profile/profile.odin`) — **shared-safe**. The client profile table (`@(rodata)`): the User-Agent pkg/http sends and what `navigator`/`screen` report. Read-only static data, the same for every page; a per-page or per-session profile choice (#8) will pass a pointer to one of these, not mutate it.
 - `g_fetch_cancel_class` (`fetch.odin`) — **shared-safe**. A `JSClassRef` does not belong to any context group, so one class serves every VM. `g_fetch_cancel_once` makes the lazy creation race-free. The class holds a callback only; per-request data sits in each object's private pointer.
+- `g_lava_global_class`, `g_lava_global_once` (`runtime_state.odin`) — **shared-safe**. The `JSClassRef` of every page's global object, created once and never released: it belongs to no context group and carries a name only; a page's `Runtime_State` is in its global's private slot.
 - `g_dom_classes_once`, `g_dom_root_class`, `g_dom_classes`, `g_dom_classes_error` (`dom.odin`) — **shared-safe, and must stay process-lifetime**. The DOM wrapper classes, created once by `dom_create_classes` and never released. A `JSClassRef` belongs to no context group, and these carry names and the parent link only; a wrapper's node is in its private slot. They cannot be per page: JSC does not retain a class's `parentClass`, a wrapper's finalization walks that chain, and JSC frees a closed page's global (the root's last holder) before it lazily sweeps the page's wrappers — per-page classes were the parallel `cmd/lava` suite's random segfault (`dom_wrapper_class_parent_outlives_its_page`).
-- `g_tls_ctx`, `g_tls_ctx_once` (`tls.odin:158-164`) — **shared-safe today, move later**. Today the `SSL_CTX` holds only the trust store, the TLS 1.2 floor and peer verification. The client `SSL_CTX` never sets a session cache mode and nothing reuses an `SSL_SESSION` (the server context that did, in `tls_server.odin`, went with node:https), so no ticket from one page can resume a handshake for another. That changes with LARVA.md decision 3: TLS session tickets and the ClientHello profile belong to a **session**, so the context (or at least its session cache) moves into the session object.
-- `output_mutex` (`globals.odin:652`) — **shared-safe**. Serializes stdout/stderr writes so lines from different threads do not interleave. It guards no page data.
-- `perf_once`, `perf_origin_tick`, `perf_time_origin_ms` (`globals.odin:892-896`) — **move (Window profile only)**. These are `performance.timeOrigin` and the base of `performance.now()`, captured once per **process**. In a browser each document has its own time origin, so a second page reads a `timeOrigin` from before it existed and a `performance.now()` that already counts the earlier pages' run time. A page can also tell how long the process has been up. For the Node profile the shared origin is intentional and stays: the comment at `perf_init` (`globals.odin:898-900`) keeps `performance.now()` comparable across workers. The Window profile takes a per-document origin instead, and that comment must be updated in the same change.
+- `g_tls_ctx`, `g_tls_ctx_once`, `g_cache_index` (`tls.odin`) — **shared-safe**. The client `SSL_CTX`: the trust store, the TLS 1.2 floor, peer verification and the default profile's ClientHello settings, built once and read-only after that. The TLS sessions a server issues are not in it: each connection keeps its own Larva session's (`Session_Cache`, found through ex-data at `g_cache_index`), so no ticket from one session can resume a handshake for another. A second client profile needs a context of its own; until then `tls_new_client` refuses one.
+- `output_mutex` (`stdio.odin`) — **shared-safe**. Serializes stdout/stderr writes so lines from different threads do not interleave. It guards no page data.
 - `g_gc_timer_once`, `g_gc_timer_disabled` (`pkg/jsc/runloop_linux.odin`) — **shared-safe**. Whether `JSDisableGCTimer` ran, once per process before the first VM whose RunLoop Lava drives: a library fact (the symbol is exported or not) and a process-wide JSC setting every VM gets alike. Without it the drive is off on every thread (a driven full-GC timer crashes this embedding).
 - `g_host_tables_live` (`host_natives.odin:165`) — **shared-safe**. An atomic count of threads whose host-native tables are bound and not yet torn down. A diagnostic: no page reads it and it gates nothing. `host_native_tables_live` exposes it so `dispatcher_workers_give_back_their_host_tables` can see a dispatcher worker give its tables back.
 - `ERROR_NAME`, `ERROR_STATUS` (`pkg/adapters/serve_contract.odin`) — **shared-safe**. `lava serve`'s error-code names and HTTP statuses (`@(rodata)`): read-only tables, the same for every request.
@@ -57,7 +57,7 @@ be added to this list in the same PR.
 - `g_deferred_install_fault` (`pkg/runtime/deferred.odin`) — **per-thread OK**. A test-only fault injection (`deferred_inject_install_fault`): the next installs on the thread behave as if the host-call path were missing, so `deferred_fail_closed` can be pinned. Nothing in production sets it.
 - `g_collect`, `g_collect_checked` (`pkg/jsc/runloop_linux.odin`) — **per-thread OK**. The resolved `JSSynchronousGarbageCollectForDebugging` behind `collect_garbage_now`. A library fact.
 - `g_heap_checked`, `g_heap_ok`, `g_heap_stats` (`pkg/jsc/private_heap.odin:59-61`) — **per-thread OK**. The resolved `JSGetMemoryUsageStatistics` behind `Result.heap_bytes` and the per-page heap limit (`Page_Limits.heap_bytes`), and whether its first answer had the expected shape. Library facts. Latched by a missing symbol or a malformed first answer, never by a nil result.
-- `force_readiness_backend` (`pkg/runtime/eventloop/loop_linux.odin:68`) — **per-thread OK**. A test-only switch that makes this thread's new loops use epoll instead of io_uring. Nothing outside `*_test.odin` sets it, and it chooses a backend without holding page data.
+- `force_readiness_backend` (`pkg/eventloop/loop_linux.odin:68`) — **per-thread OK**. A test-only switch that makes this thread's new loops use epoll instead of io_uring. Nothing outside `*_test.odin` sets it, and it chooses a backend without holding page data.
 
 ## Not package-level, but shared by every page on a thread
 
@@ -79,7 +79,7 @@ are listed here for the page work:
   loop or a later one at the same address. Pinned by
   `pkg/runtime/page_runner_test.odin` (the fd count stays flat over 10k pages, orphans
   included; `cmd/lava/page_runner_reap_test.odin` went with S5) and
-  `pkg/runtime/eventloop/eventloop_worker_pool_test.odin`.
+  `pkg/eventloop/eventloop_worker_pool_test.odin`.
 - **The VM's microtask queue.** It is drained on every exit from the C API. Because
   a VM hosts one page at a time, the queue holds only that page's jobs, as long as
   the page drains or drops them before it releases the VM.

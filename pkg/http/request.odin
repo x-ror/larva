@@ -78,6 +78,8 @@ SITE_NAMES := [Site]string {
 // `lava fetch` and `lava serve` make. Strings are views the transfer owns.
 @(private)
 Request_Context :: struct {
+	// The client the request is made as; nil is the default profile.
+	client:      ^profile.Client_Profile,
 	destination: profile.Destination,
 	mode:        Mode,
 	// The hop's Sec-Fetch-Site: the initiator against this URL and every URL before it
@@ -93,6 +95,7 @@ Request_Context :: struct {
 // Hop_Inputs is what hop_context needs of a transfer besides the hop's URL.
 @(private)
 Hop_Inputs :: struct {
+	client:      ^profile.Client_Profile,
 	destination: profile.Destination,
 	mode:        Mode,
 	method:      string,
@@ -121,7 +124,7 @@ Hop_Inputs :: struct {
 //   no-cors one; pinned by request_headers_match_chrome_158.
 @(private)
 hop_context :: proc(hop: Hop_Inputs, url: Url) -> (rc: Request_Context) {
-	rc.destination, rc.mode = hop.destination, hop.mode
+	rc.client, rc.destination, rc.mode = hop.client, hop.destination, hop.mode
 
 	if !hop.has_init {
 		return
@@ -273,7 +276,7 @@ request_fields :: proc(
 	rc: ^Request_Context,
 	h2: bool,
 ) {
-	p := profile.default_profile()
+	p := rc.client if rc.client != nil else profile.default_profile()
 	set := &p.headers[rc.destination]
 	trustworthy := is_trustworthy(url)
 

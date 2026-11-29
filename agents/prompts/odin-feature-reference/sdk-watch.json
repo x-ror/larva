@@ -27,7 +27,7 @@
       "why": "gzip/deflate bodies. vendor:zlib is the C library; a pure-Odin inflate replaces it only with a `make bench` number at least as good and Chrome's raw-deflate sniff kept."
     },
     {
-      "ours": "pkg/runtime/picohttpparser (vendored C)",
+      "ours": "pkg/picohttpparser (vendored C)",
       "match": ["^core:net/http", "^core:net\\..*(parse_request|parse_response|header)"],
       "why": "HTTP/1.x request/response head parsing for http/net. Vendored for throughput (CLAUDE.md §2); a replacement must match picohttpparser on `make bench-http`."
     },
@@ -42,7 +42,7 @@
       "why": "Incremental HTML parsing with pause/resume at <script>; must follow the WHATWG tree builder."
     },
     {
-      "ours": "pkg/runtime/eventloop (own io_uring/epoll loop)",
+      "ours": "pkg/eventloop (own io_uring/epoll loop)",
       "match": ["^core:nbio"],
       "why": "Design reference only: Lava's loop owns phases and timers with Node semantics. Read new nbio work before changing the loop."
     },

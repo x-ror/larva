@@ -41,6 +41,7 @@ import jsc "lava:pkg/jsc"
 // Dom_Interface is the interface a wrapper's prototype comes from. internal/dom.js
 // defines each under the same name (DOM_INTERFACE_NAMES) and its install answers their
 // prototypes in this order.
+@(private = "file")
 Dom_Interface :: enum u8 {
 	HTML_Document,
 	Document_Type,
@@ -89,6 +90,7 @@ Dom_Interface :: enum u8 {
 }
 
 // The WebIDL name of each Dom_Interface, as internal/dom.js defines it.
+@(private = "file")
 DOM_INTERFACE_NAMES :: [Dom_Interface]string {
 	.HTML_Document              = "HTMLDocument",
 	.Document_Type              = "DocumentType",
@@ -172,7 +174,7 @@ Dom_Page :: struct {
 	scripts:   Page_Scripts,
 	// The furthest readiness dom_advance has moved the document to, once it got as far as
 	// calling into internal/dom; nil before `interactive`. A crawl's network-idle wait
-	// (page_crawl.odin) fires `load` early only past DOMContentLoaded.
+	// (a Page_Driver) fires `load` early only past DOMContentLoaded.
 	reached:   Maybe(Dom_Readiness),
 }
 
@@ -200,7 +202,7 @@ g_dom_classes_error: string
 //   `window === globalThis` and `document` as a page's realm has them; the interfaces are
 //   internal/dom.js's.
 dom_install :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) -> string {
-	if state == nil || state.loader == nil {
+	if state == nil || state.roots[.Loader] == nil {
 		return "the page has no runtime to install a DOM into"
 	}
 
@@ -232,7 +234,7 @@ dom_install :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) -> string {
 	dom.class = g_dom_root_class
 	dom.classes = &g_dom_classes
 
-	install := get_named(ctx, cast(jsc.JSObjectRef)state.loader, "installDom")
+	install := get_named(ctx, cast(jsc.JSObjectRef)state.roots[.Loader], "installDom")
 
 	if install == nil || !jsc.JSValueIsObject(ctx, install) {
 		return "the module loader has no installDom"
@@ -343,6 +345,7 @@ dom_release :: proc(ctx: jsc.JSContextRef, state: ^Runtime_State) {
 }
 
 // dom_document returns the page's Document node; nil without a DOM.
+@(private = "file")
 dom_document :: proc(state: ^Runtime_State) -> html.Node {
 	if state == nil || state.dom == nil {
 		return nil
@@ -353,6 +356,7 @@ dom_document :: proc(state: ^Runtime_State) -> html.Node {
 
 // Dom_Readiness is a document readiness the page loader moves the document to
 // (HTML's "current document readiness"; it starts `loading`).
+@(private = "file")
 Dom_Readiness :: enum {
 	// The parse is done: readystatechange at the document. The deferred scripts run next.
 	Interactive,
@@ -516,6 +520,7 @@ dom_wrap :: proc(ctx: jsc.JSContextRef, dom: ^Dom_Page, node: html.Node) -> jsc.
 // dom_interface_of names the interface `node` is wrapped as. An HTML element maps by
 // its local name (element_interface); an element in another namespace is a plain
 // Element (Chrome's SVGElement and MathMLElement families are stage 4b).
+@(private = "file")
 dom_interface_of :: proc(node: html.Node) -> Dom_Interface {
 	#partial switch html.node_type(node) {
 	case .Document:
@@ -547,6 +552,7 @@ dom_interface_of :: proc(node: html.Node) -> Dom_Interface {
 // Deviates:
 //   An HTML element Larva has no subclass for (canvas, video, …) is a plain HTMLElement,
 //   where Chrome makes it its own interface; its prototype chain is short by one link.
+@(private = "file")
 element_interface :: proc(node: html.Node) -> Dom_Interface {
 	switch html.local_name(node) {
 	case "html":
@@ -747,7 +753,7 @@ dom_enter :: proc(
 		}
 	}
 
-	exception^ = make_native_error(ctx, "TypeError", "Illegal invocation")
+	exception^ = make_native_error(ctx, .Type_Error, "Illegal invocation")
 	return {}, false
 }
 
@@ -827,6 +833,7 @@ dom_walk_next :: proc(n, root: html.Node) -> html.Node {
 	return nil
 }
 
+@(private = "file")
 dom_is_node_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -840,6 +847,7 @@ dom_is_node_cb :: proc "c" (
 	return jsc.JSValueMakeBoolean(ctx, b32(live))
 }
 
+@(private = "file")
 dom_document_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -852,13 +860,14 @@ dom_document_cb :: proc "c" (
 	state := get_state_from_ctx(ctx)
 
 	if state == nil || state.dom == nil {
-		exception^ = make_native_error(ctx, "TypeError", "Illegal invocation")
+		exception^ = make_native_error(ctx, .Type_Error, "Illegal invocation")
 		return dom_undefined(ctx)
 	}
 
 	return dom_wrap(ctx, state.dom, dom_document(state))
 }
 
+@(private = "file")
 dom_node_type_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -881,6 +890,7 @@ dom_node_type_cb :: proc "c" (
 // node is wrapped as (dom_interface_of) — the brand internal/dom_reflect checks a
 // reflected attribute's receiver against, since a wrapper's [[Prototype]] is the page's
 // to change.
+@(private = "file")
 dom_interface_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -899,6 +909,7 @@ dom_interface_cb :: proc "c" (
 	return jsc.JSValueMakeNumber(ctx, f64(dom_interface_of(call.node)))
 }
 
+@(private = "file")
 dom_node_name_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -966,6 +977,7 @@ dom_relative :: proc(
 	return dom_wrap(ctx, call.dom, n)
 }
 
+@(private = "file")
 dom_parent_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -978,6 +990,7 @@ dom_parent_cb :: proc "c" (
 	return dom_relative(ctx, argc, argv, exception, .Parent)
 }
 
+@(private = "file")
 dom_first_child_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -990,6 +1003,7 @@ dom_first_child_cb :: proc "c" (
 	return dom_relative(ctx, argc, argv, exception, .First_Child)
 }
 
+@(private = "file")
 dom_last_child_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1002,6 +1016,7 @@ dom_last_child_cb :: proc "c" (
 	return dom_relative(ctx, argc, argv, exception, .Last_Child)
 }
 
+@(private = "file")
 dom_next_sibling_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1014,6 +1029,7 @@ dom_next_sibling_cb :: proc "c" (
 	return dom_relative(ctx, argc, argv, exception, .Next_Sibling)
 }
 
+@(private = "file")
 dom_previous_sibling_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1026,6 +1042,7 @@ dom_previous_sibling_cb :: proc "c" (
 	return dom_relative(ctx, argc, argv, exception, .Previous_Sibling)
 }
 
+@(private = "file")
 dom_child_nodes_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1052,6 +1069,7 @@ dom_child_nodes_cb :: proc "c" (
 	return cast(jsc.JSValueRef)array
 }
 
+@(private = "file")
 dom_text_content_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1079,6 +1097,7 @@ dom_text_content_cb :: proc "c" (
 	return jsc.JSValueMakeNull(ctx)
 }
 
+@(private = "file")
 dom_set_text_content_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1096,7 +1115,7 @@ dom_set_text_content_cb :: proc "c" (
 	}
 
 	if !html.set_text_content(call.node, dom_arg_string(call, 0)) {
-		exception^ = make_native_error(ctx, "RangeError", "Failed to set 'textContent': out of memory.")
+		exception^ = make_native_error(ctx, .Range_Error, "Failed to set 'textContent': out of memory.")
 		return dom_undefined(ctx)
 	}
 
@@ -1104,6 +1123,7 @@ dom_set_text_content_cb :: proc "c" (
 	return dom_undefined(ctx)
 }
 
+@(private = "file")
 dom_data_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1123,6 +1143,7 @@ dom_data_cb :: proc "c" (
 	return js_string_value(ctx, data)
 }
 
+@(private = "file")
 dom_set_data_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1144,6 +1165,7 @@ dom_set_data_cb :: proc "c" (
 
 // insertBefore(node, child-or-null) and appendChild (child null): the Mutation_Error,
 // 0 for success, which internal/dom turns into its DOMException.
+@(private = "file")
 dom_insert_before_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1197,6 +1219,7 @@ dom_inserted_roots :: proc(node: html.Node) -> []html.Node {
 	return roots[:]
 }
 
+@(private = "file")
 dom_remove_child_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1215,6 +1238,7 @@ dom_remove_child_cb :: proc "c" (
 	return jsc.JSValueMakeNumber(ctx, f64(html.remove_child(call.node, dom_arg_node(call, 0))))
 }
 
+@(private = "file")
 dom_replace_child_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1247,6 +1271,7 @@ dom_replace_child_cb :: proc "c" (
 	return jsc.JSValueMakeNumber(ctx, f64(code))
 }
 
+@(private = "file")
 dom_remove_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1267,6 +1292,7 @@ dom_remove_cb :: proc "c" (
 
 // observeParser(on): whether the parser records the nodes it inserts for
 // MutationObserver (html.observe_inserted). No receiver: it is the page's parser.
+@(private = "file")
 dom_observe_parser_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1286,6 +1312,7 @@ dom_observe_parser_cb :: proc "c" (
 }
 
 // contains(other): whether `other` is the receiver or one of its descendants.
+@(private = "file")
 dom_contains_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1310,6 +1337,7 @@ dom_contains_cb :: proc "c" (
 	return jsc.JSValueMakeBoolean(ctx, false)
 }
 
+@(private = "file")
 dom_clone_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1329,7 +1357,7 @@ dom_clone_cb :: proc "c" (
 	copied := html.clone(call.node, deep)
 
 	if copied == nil {
-		exception^ = make_native_error(ctx, "RangeError", "Failed to execute 'cloneNode' on 'Node': out of memory.")
+		exception^ = make_native_error(ctx, .Range_Error, "Failed to execute 'cloneNode' on 'Node': out of memory.")
 		return dom_undefined(ctx)
 	}
 
@@ -1337,6 +1365,7 @@ dom_clone_cb :: proc "c" (
 	return dom_wrap(ctx, call.dom, copied)
 }
 
+@(private = "file")
 dom_local_name_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1359,6 +1388,7 @@ dom_local_name_cb :: proc "c" (
 // maps it to the URI); 0 (.None) for any other node. XPath's name tests and
 // namespace-uri() need it, and the tree has no other way to tell a parsed `<svg>`
 // from an HTML element.
+@(private = "file")
 dom_namespace_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1380,6 +1410,7 @@ dom_namespace_cb :: proc "c" (
 // attributes(node): an element's attributes in their order, flattened four values a
 // piece — namespace ordinal, qualified name, local name, value — so XPath's attribute
 // axis reads them in one crossing; an empty array for any other node.
+@(private = "file")
 dom_attributes_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1411,6 +1442,7 @@ dom_attributes_cb :: proc "c" (
 }
 
 // getAttribute(name): the value, or null when the element has no such attribute.
+@(private = "file")
 dom_get_attribute_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1436,6 +1468,7 @@ dom_get_attribute_cb :: proc "c" (
 	return js_string_value(ctx, value)
 }
 
+@(private = "file")
 dom_set_attribute_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1456,7 +1489,7 @@ dom_set_attribute_cb :: proc "c" (
 	_, had_src := html.attr_view(call.node, "src")
 
 	if !html.set_attr(call.node, name, dom_arg_string(call, 1)) {
-		exception^ = make_native_error(ctx, "RangeError", "Failed to execute 'setAttribute' on 'Element': out of memory.")
+		exception^ = make_native_error(ctx, .Range_Error, "Failed to execute 'setAttribute' on 'Element': out of memory.")
 		return dom_undefined(ctx)
 	}
 
@@ -1468,6 +1501,7 @@ dom_set_attribute_cb :: proc "c" (
 	return dom_undefined(ctx)
 }
 
+@(private = "file")
 dom_remove_attribute_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1487,6 +1521,7 @@ dom_remove_attribute_cb :: proc "c" (
 	return dom_undefined(ctx)
 }
 
+@(private = "file")
 dom_has_attribute_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1507,6 +1542,7 @@ dom_has_attribute_cb :: proc "c" (
 	return jsc.JSValueMakeBoolean(ctx, b32(present))
 }
 
+@(private = "file")
 dom_inner_html_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1526,13 +1562,14 @@ dom_inner_html_cb :: proc "c" (
 	markup, serialized := html.inner_html(call.node, context.temp_allocator)
 
 	if !serialized {
-		exception^ = make_native_error(ctx, "RangeError", "Failed to read 'innerHTML': out of memory.")
+		exception^ = make_native_error(ctx, .Range_Error, "Failed to read 'innerHTML': out of memory.")
 		return dom_undefined(ctx)
 	}
 
 	return js_string_value(ctx, markup)
 }
 
+@(private = "file")
 dom_set_inner_html_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1552,7 +1589,7 @@ dom_set_inner_html_cb :: proc "c" (
 	if !html.set_inner_html(call.node, dom_arg_string(call, 0)) {
 		exception^ = make_native_error(
 			ctx,
-			"RangeError",
+			.Range_Error,
 			"Failed to set 'innerHTML': the fragment could not be parsed.",
 		)
 		return dom_undefined(ctx)
@@ -1564,6 +1601,7 @@ dom_set_inner_html_cb :: proc "c" (
 	return dom_undefined(ctx)
 }
 
+@(private = "file")
 dom_outer_html_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1583,7 +1621,7 @@ dom_outer_html_cb :: proc "c" (
 	markup, serialized := html.outer_html(call.node, context.temp_allocator)
 
 	if !serialized {
-		exception^ = make_native_error(ctx, "RangeError", "Failed to read 'outerHTML': out of memory.")
+		exception^ = make_native_error(ctx, .Range_Error, "Failed to read 'outerHTML': out of memory.")
 		return dom_undefined(ctx)
 	}
 
@@ -1593,6 +1631,7 @@ dom_outer_html_cb :: proc "c" (
 // query(selectors, all): querySelector (the first match or null) or querySelectorAll (an
 // array of matches); false for a selector list lexbor does not parse, which internal/dom
 // throws as a SyntaxError. The same selector engine `lava html --select` uses.
+@(private = "file")
 dom_query_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1635,6 +1674,7 @@ dom_query_cb :: proc "c" (
 
 // byTagName(name): the descendant elements named `name` in tree order — every element
 // for `*`; an HTML element compares its name with `name` in ASCII lowercase.
+@(private = "file")
 dom_by_tag_name_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1672,6 +1712,7 @@ dom_by_tag_name_cb :: proc "c" (
 
 // byClassName(names): the descendant elements whose class list holds every class in the
 // space-separated `names`; none for a `names` with no class in it.
+@(private = "file")
 dom_by_class_name_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1729,6 +1770,7 @@ dom_by_class_name_cb :: proc "c" (
 
 // byId(id): the first descendant element in tree order whose id is `id`; null for none
 // or for "".
+@(private = "file")
 dom_by_id_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1760,6 +1802,7 @@ dom_by_id_cb :: proc "c" (
 
 // createElement(localName), on the document: the name lowercased, as in an HTML
 // document. internal/dom has validated it.
+@(private = "file")
 dom_create_element_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1780,6 +1823,7 @@ dom_create_element_cb :: proc "c" (
 	return dom_created(call, exception, html.create_element(call.node, name), "createElement")
 }
 
+@(private = "file")
 dom_create_text_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1799,6 +1843,7 @@ dom_create_text_cb :: proc "c" (
 	return dom_created(call, exception, html.create_text(call.node, dom_arg_string(call, 0)), "createTextNode")
 }
 
+@(private = "file")
 dom_create_comment_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1818,6 +1863,7 @@ dom_create_comment_cb :: proc "c" (
 	return dom_created(call, exception, html.create_comment(call.node, dom_arg_string(call, 0)), "createComment")
 }
 
+@(private = "file")
 dom_create_fragment_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1837,6 +1883,7 @@ dom_create_fragment_cb :: proc "c" (
 }
 
 // document.currentScript: the script element page_script.odin is running, or null.
+@(private = "file")
 dom_current_script_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1857,6 +1904,7 @@ dom_current_script_cb :: proc "c" (
 
 // document.write(text): the text internal/dom joined, written at the insertion point
 // and parsed there (page_script.odin scripts_write).
+@(private = "file")
 dom_write_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1881,7 +1929,7 @@ dom_write_cb :: proc "c" (
 @(private = "file")
 dom_created :: proc(call: Dom_Call, exception: ^jsc.JSValueRef, node: html.Node, op: string) -> jsc.JSValueRef {
 	if node == nil {
-		exception^ = make_native_error(call.ctx, "TypeError", "Illegal invocation")
+		exception^ = make_native_error(call.ctx, .Type_Error, "Illegal invocation")
 		return dom_undefined(call.ctx)
 	}
 

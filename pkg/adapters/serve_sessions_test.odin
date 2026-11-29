@@ -3,9 +3,15 @@
 #+build linux
 package larva_adapters
 
+import "core:fmt"
+import "core:net"
 import "core:strings"
+import "core:sync"
 import "core:testing"
+import "core:thread"
 import "core:time"
+import proxy "lava:pkg/http/proxy"
+import net_session "lava:pkg/session"
 
 // Sessions: a cookie jar shared by requests naming one session, its expiry and eviction.
 
@@ -215,4 +221,191 @@ serve_sessions_expire_and_evict :: proc(t: ^testing.T) {
 		defer reply_destroy(&expired)
 		testing.expectf(t, element_text(expired.body, "hdr") == "", "a outlived its TTL: %s", describe(expired))
 	}
+}
+
+// A session a request still holds is not evicted, however full the table: its next
+// request would otherwise get a second session of the same name, with an empty jar.
+@(test)
+serve_does_not_evict_a_session_in_use :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1, max_sessions = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+	// The origin sits on /data for ORIGIN_SLOW_MS, so `busy` holds its session meanwhile.
+	busy := Parallel {
+		port   = port,
+		origin = origin.port,
+		path   = "/data&session=a&cookies=k%3Da",
+	}
+	th := thread.create_and_start_with_poly_data(&busy, parallel_render)
+	start := time.tick_now()
+	for sync.atomic_load(&s.server.inflight) == 0 && time.tick_since(start) < 5 * time.Second {
+		thread.yield()
+	}
+	testing.expect(t, sync.atomic_load(&s.server.inflight) == 1, "the first request was not in flight")
+	b := render(port, origin.port, "/whoami", "&session=b")
+	reply_destroy(&b)
+	thread.join(th)
+	thread.destroy(th)
+	reply_destroy(&busy.reply)
+	again := render(port, origin.port, "/whoami", "&session=a")
+	defer reply_destroy(&again)
+	testing.expectf(t, element_text(again.body, "hdr") == "k=a", "a was evicted while in use: %s", describe(again))
+}
+
+// A response still being written holds no session: nothing of its request uses one once
+// the session's cookies are in the response, so a client that does not read cannot keep
+// the table over max_sessions.
+@(test)
+serve_evicts_a_session_whose_response_is_unread :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1, max_sessions = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+	sock, err := net.dial_tcp_from_endpoint({net.IP4_Loopback, port})
+
+	if !testing.expectf(t, err == nil, "dial: %v", err) {
+		return
+	}
+
+	// Closed before serve_stop, which waits for the response to be written.
+	defer net.close(sock)
+	line := fmt.tprintf(
+		"GET /render?url=http://127.0.0.1:%d/big&session=a&cookies=k%%3Da HTTP/1.1\r\nHost: test\r\n\r\n",
+		origin.port,
+	)
+	net.send_tcp(sock, transmute([]byte)line)
+	// The first bytes say the response is being written; the rest stays unread.
+	first: [12]byte
+	n, _ := net.recv_tcp(sock, first[:])
+	testing.expect_value(t, string(first[:n]), "HTTP/1.1 200")
+
+	b := render(port, origin.port, "/whoami", "&session=b")
+	reply_destroy(&b)
+	again := render(port, origin.port, "/whoami", "&session=a")
+	defer reply_destroy(&again)
+	testing.expectf(
+		t,
+		element_text(again.body, "hdr") == "",
+		"an unread response kept its session in the table: %s",
+		describe(again),
+	)
+}
+
+// A request naming its session and repeating the session's own proxy goes through the
+// session, TLS sessions included. Only another proxy is an override, which does not share
+// those (serve_contract.odin, `proxy`).
+@(test)
+serve_request_repeating_its_sessions_proxy_is_no_override :: proc(t: ^testing.T) {
+	px := proxy.Proxy {
+		host          = "127.0.0.1",
+		port          = 3128,
+		authorization = "Basic dTpw",
+	}
+	session: net_session.Session
+	net_session.init(&session, px)
+	defer net_session.destroy(&session)
+
+	same := request_network(&session, px)
+	testing.expect(t, same.session == &session, "the request does not go through its session")
+	testing.expectf(
+		t,
+		same.proxy_override.host == "",
+		"the session's own proxy became an override: %v",
+		same.proxy_override,
+	)
+	none := request_network(&session, {})
+	testing.expectf(t, none.proxy_override.host == "", "no proxy became an override: %v", none.proxy_override)
+
+	other := px
+	other.port = 3129
+	over := request_network(&session, other)
+	testing.expect(t, over.session == &session, "an override left the session")
+	testing.expectf(t, over.proxy_override.port == 3129, "another proxy is no override: %v", over.proxy_override)
+}
+
+// A request refused for its cookies changes no session: the one it would have made does
+// not exist, with no proxy fixed, and an existing one keeps exactly the cookies it had,
+// those before the refused one in the list included.
+@(test)
+serve_refused_cookies_change_no_session :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+	// Nothing listens there: a session that kept this proxy answers proxy_failed.
+	GONE :: "&proxy=http%3A%2F%2F127.0.0.1%3A1"
+
+	refused := render(
+		port,
+		origin.port,
+		"/whoami",
+		"&session=fresh&cookies=%5B%22a%3D1%22%2C%22__Host-x%3D1%22%5D" + GONE,
+	)
+	defer reply_destroy(&refused)
+	testing.expectf(t, refused.status == 400, "a refused cookie: want 400: %s", describe(refused))
+	fresh := render(port, origin.port, "/whoami", "&session=fresh")
+	defer reply_destroy(&fresh)
+	testing.expectf(
+		t,
+		fresh.status == 200 && reply_header(fresh, HEADER_COOKIES) == "[]",
+		"the refused request left its session behind: %s, cookies %q",
+		describe(fresh),
+		reply_header(fresh, HEADER_COOKIES),
+	)
+
+	// A refusal that depends on what the session holds: an insecure URL may not shadow a
+	// Secure cookie. The proxy stops each request before it looks for example.test.
+	seeded := request(
+		port,
+		"/render?url=https%3A%2F%2Fexample.test%2F&session=kept&cookies=%5B%22s%3D1%3B%20Secure%22%5D" + GONE,
+	)
+	defer reply_destroy(&seeded)
+	before := reply_header(seeded, HEADER_COOKIES)
+	testing.expectf(t, strings.contains(before, `"name":"s"`), "seeded: %s, cookies %q", describe(seeded), before)
+	shadow := request(port, "/render?url=http%3A%2F%2Fexample.test%2F&session=kept&cookies=a%3D1%3B%20s%3D2")
+	defer reply_destroy(&shadow)
+	testing.expectf(t, shadow.status == 400, "a cookie shadowing a Secure one: want 400: %s", describe(shadow))
+	after := request(port, "/render?url=http%3A%2F%2Fexample.test%2F&session=kept")
+	defer reply_destroy(&after)
+	testing.expectf(
+		t,
+		reply_header(after, HEADER_COOKIES) == before,
+		"the refused request changed its session's cookies: %q, want %q",
+		reply_header(after, HEADER_COOKIES),
+		before,
+	)
 }

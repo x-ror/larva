@@ -21,6 +21,7 @@ import jsc "lava:pkg/jsc"
 // randomFill(typedArray) — fill the array in place with CSPRNG bytes and return
 // it. Used by getRandomValues/randomUUID. Writing through the borrowed view mutates
 // the caller's typed array directly.
+@(private = "file")
 crypto_random_fill_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
