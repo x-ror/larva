@@ -8,11 +8,11 @@ disagree with this table, they win — and fix this table.
 - **`checks`:** `make check`, `make fmt` (must leave no diff), `make check-js`, `make test-web`, `make test-dom`, `make check-md` and `make check-actions`.
 - **`test` (Linux):** `make build`, `make test-cli-odin`, `make test-runtime-odin`, `make test-adapters-odin`, `make test-jsc-odin`, `make test-odin-serial`, `make test-eventloop-odin`, `make test-html-odin`, `make test-http-odin`, `make test-bench-pages-smoke`, `make test-serve-smoke`, `make test-fetch-html-smoke`, `make test-page-fetch-h2-smoke` and `make test-stdio`.
 
-The `mutation` job is manual-only (`workflow_dispatch`). `/pr-gate` is invoked by a human, locally. `--review-only` executes no `make` target and reads CI's conclusions instead; it is for reviewing from a machine without the toolchain.
+The mutation gate runs in two shapes: on a PR, one `mutation-changed` job runs `make test-mutation CHANGED=1`; a push to master or a manual run takes the whole manifest in three `mutation` shards (`SHARD=i/3`). Neither blocks until #191 closes (`continue-on-error`; two entries went SURVIVED on CI only): each reports, and lists any entry that was not killed in the run's summary, so read it — a green merge box does not mean the mutation job passed. A manual run with `mutation: changed` runs the PR shape on the dispatched ref. `/pr-gate` is invoked by a human, locally. `--review-only` executes no `make` target and reads CI's conclusions instead; it is for reviewing from a machine without the toolchain.
 
 Routed targets that are **not** in CI need a local run:
 
-- `make test-mutation`;
+- `make test-mutation` (the full manifest: CI runs it only after merge, on master);
 - `make bench-gate`.
 
 Since S5 (#130) Larva has one surface, the Window profile, and its only oracle is Chrome. The node-vs-Lava suites (`test-lava`, `test-compat*`, `test-property`, `test-eventloop-lava`, `test-fetch-smoke`, `bun-buffer-tests`, `api-surface`) were deleted with it. `runtime/gates/route-gates.mjs` matches only the current targets.

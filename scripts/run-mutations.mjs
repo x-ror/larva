@@ -20,9 +20,11 @@
 //   * the gate must be GREEN before mutating, or "it went red" proves nothing
 //   * red must be red for the RECORDED reason (expect_detail), or the mutation is
 //     not pinning what it names
-//   * sources are restored from the process `exit` listener (default SIGINT/SIGTERM
-//     still fire exit; SIGKILL does not) and bin/lava is rebuilt in `finally` when
-//     a mutation dirtied the binary
+//   * sources are restored on every way out: the `exit` listener for a normal, thrown
+//     or process.exit() end, and a SIGINT/SIGTERM/SIGHUP handler that first kills the
+//     gate's process group (Node emits no `exit` on death by signal). bin/lava is
+//     rebuilt in `finally` when a mutation dirtied the binary. SIGKILL runs nothing; a
+//     journal in the git dir lets the NEXT run name the file it left mutated
 // A runner that skipped the green baseline would report success for a gate that was
 // already broken, which is the same class of defect it exists to catch. That is not
 // hypothetical for this file: every rule above replaced a version that looked right
@@ -60,6 +62,8 @@
 //   node scripts/run-mutations.mjs --list
 //   node scripts/run-mutations.mjs --changed       # only entries the diff can affect
 //   node scripts/run-mutations.mjs --shard=2/3     # the 2nd of 3 disjoint slices (CI fan-out)
+//   (CI: CHANGED on pull requests, three shards on master; both report and do not block
+//   until #191 closes — .github/workflows/ci.yml)
 //   node scripts/run-mutations.mjs --report=x.tsv  # also write one TSV row per entry
 //   MUTATION_OPT=none|minimal|speed                # opt level of mutant builds (default none)
 //   MUTATION_TIMEOUT_MS=N                          # default per-gate bound (default 120000)
@@ -75,8 +79,9 @@ import {
   rmSync,
   existsSync,
 } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { join, dirname, resolve, sep } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { constants as osConstants } from 'node:os';
+import { join, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VIEWS as DOM_VIEWS } from './lib/dom-oracle.mjs';
 import { entryTimeoutMs as hangBound, hangFloor } from './lib/hang-bound.mjs';
@@ -120,8 +125,8 @@ if (reportPath === '') die('--report wants a path');
 
 // Optimization level for every build made while mutating (the baseline build, each
 // mutant, and what a `make:` gate builds through its own prerequisite). The gates
-// compare OBSERVABLE output — node vs lava, a test's assertion — and none of that
-// depends on how hard LLVM worked, while 74 of the manifest's 132 entries rebuild
+// compare OBSERVABLE output — a Chrome recording vs lava, a test's assertion — and none
+// of that depends on how hard LLVM worked, while every web:/dom:/make: entry rebuilds
 // bin/lava and used to pay `-o:speed` each time. The baseline is built at the same
 // level, so "green before, red after" still compares like with like.
 //
@@ -174,6 +179,29 @@ function formatExpectDetail(expect) {
   if (typeof expect === 'string') return expect;
   return expect.join(' | ');
 }
+// What the mutated code protects, so the manifest can be read (and cut) by it:
+//   security   a hostile page, a poisoned prototype, a forged input or request
+//   isolation  one page, VM or connection seeing another's state
+//   lifetime   allocation, protect/unprotect, teardown, kills and limits
+//   parity     the Chrome-observable surface (an oracle case, a recorded wire format)
+//   gate       a gate's, oracle runner's or tool's own honesty
+// Required, and from this list: a missing or misspelt class must not read as a keep.
+const CLASSES = ['security', 'isolation', 'lifetime', 'parity', 'gate'];
+
+// The names a failing gate prints for its test: `test` for a node-test: entry, the odin
+// test name with and without its package for an odin: one, and for a web:/dom: case its
+// name and the `FAIL` line its runner prints for any failure (per view for dom:).
+function testNames(m) {
+  if (m.test) return [m.test];
+  const odin = /^odin:[^:]*:(.+)$/.exec(m.gate);
+  if (odin) return [odin[1], odin[1].slice(odin[1].indexOf('.') + 1)];
+  const oracle = /^(web|dom):(.+)$/.exec(m.gate);
+  if (!oracle) return [];
+  const units =
+    oracle[1] === 'dom' ? [oracle[2], ...DOM_VIEWS.map((v) => `${oracle[2]}.${v}`)] : [oracle[2]];
+  return units.flatMap((u) => [u, `FAIL ${u}`]);
+}
+
 for (const [i, m] of manifest.mutations.entries()) {
   for (const field of REQUIRED) {
     // Two fields may legitimately be empty. `expect_detail: ''` is a deliberate,
@@ -192,6 +220,19 @@ for (const [i, m] of manifest.mutations.entries()) {
     }
   }
   if (m.find === m.replace) die(`mutation "${m.name}" does not change anything`);
+  if (m.class === undefined) die(`mutation "${m.name}" has no "class"`);
+  if (!CLASSES.includes(m.class)) {
+    die(`mutation "${m.name}" has class "${m.class}" — one of ${CLASSES.join(', ')}`);
+  }
+  // A test's own name matches its ✖ line (node:test) or its [ERROR] line (odin) whenever
+  // that test goes red, for any reason: such an entry records which test, never why.
+  const names = testNames(m);
+  const alts = typeof m.expect_detail === 'string' ? [m.expect_detail] : m.expect_detail;
+  if (alts.some((s) => names.includes(s))) {
+    die(
+      `mutation "${m.name}": expect_detail is only its test's name — record the assertion message`,
+    );
+  }
   // Optional `test`: the ONE test in a `node-test:` file this mutation must kill.
   // Without it the gate runs the whole file per entry, and a file that many entries
   // share is paid for once per entry — measured, the runner's own 21 entries were
@@ -482,12 +523,13 @@ if (listOnly) {
 
 // Every gate returns {ok, detail}. `ok: false` is RED, which under mutation is
 // what we want and on the baseline is a hard stop.
-function runGate(gate, test) {
+// `timeout` bounds the gate's RUN; an odin: gate's compile keeps the default bound.
+function runGate(gate, test, timeout = GATE_TIMEOUT_MS) {
   const [kind, ...rest] = gate.split(':');
-  if (kind === 'web' || kind === 'dom') return gateOracle(kind, rest.join(':'));
-  if (kind === 'odin') return gateOdin(rest[0], rest[1]);
-  if (kind === 'node-test') return gateNodeTest(rest.join(':'), test);
-  if (kind === 'make') return gateMake(rest.join(':'));
+  if (kind === 'web' || kind === 'dom') return gateOracle(kind, rest.join(':'), timeout);
+  if (kind === 'odin') return gateOdin(rest[0], rest[1], timeout);
+  if (kind === 'node-test') return gateNodeTest(rest.join(':'), test, timeout);
+  if (kind === 'make') return gateMake(rest.join(':'), timeout);
   die(`unknown gate kind "${kind}" in "${gate}"`);
 }
 
@@ -526,74 +568,106 @@ function positiveIntMs(raw, fallback) {
   return n;
 }
 const GATE_TIMEOUT_MS = positiveIntMs(process.env.MUTATION_TIMEOUT_MS, 120_000);
-let activeTimeoutMs = GATE_TIMEOUT_MS;
 
 // Hang pins are cut at a bound scaled from their gate's green baseline; the rule,
 // its constants and why a real run must not change them live in
 // scripts/lib/hang-bound.mjs.
 // MUTATION_HANG_FLOOR_MS lowers the floor for the runner's own tests only, whose
-// fixture gates baseline in milliseconds; the header line states the floor in force.
-const HANG_FLOOR = hangFloor(process.env);
+// fixture gates baseline in milliseconds. ONE object feeds both the bound and the
+// header line, so the floor the header states is the floor applied: with a separate
+// constant for the header, a floor changed at the bound's call site went unseen.
+const HANG_BOUNDS = { defaultMs: GATE_TIMEOUT_MS, floorMs: hangFloor(process.env) };
 const baselineMs = new Map(); // gate -> ms its green baseline took (run phase only)
 
 function entryTimeoutMs(m) {
-  return hangBound(m, baselineMs.get(gateKey(m)), {
-    defaultMs: GATE_TIMEOUT_MS,
-    floorMs: HANG_FLOOR,
-  });
+  return hangBound(m, baselineMs.get(gateKey(m)), HANG_BOUNDS);
 }
 
-function withTimeout(ms, fn) {
-  const prev = activeTimeoutMs;
-  activeTimeoutMs = ms;
+// The child in flight, if any. Its pid leads its own process group, which is what the
+// signal handler kills.
+let running = null;
+
+function killGroup(pid) {
+  if (!pid || process.platform === 'win32') return;
   try {
-    return fn();
-  } finally {
-    activeTimeoutMs = prev;
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // group already gone
   }
 }
 
+const MAX_OUTPUT = 64 * 1024 * 1024;
+
+// Asynchronous, and that is what makes the runner interruptible: while a gate runs,
+// the event loop is free, so a SIGINT/SIGTERM/SIGHUP listener gets its turn. With
+// spawnSync it never did, and a registered listener only swallowed the signal (see the
+// handler below). Resolves with {status, stdout, stderr[, timedOut]} as spawnSync gave
+// them; it never rejects.
+//
+// detached: on POSIX the child is a new process-group leader, so a timeout kills the
+// whole group — node --test workers (isolation=process) stay in the group and would
+// otherwise orphan a for(;;){} spin.
 function capture(bin, argv, opts = {}) {
   const env = { ...(opts.env ?? process.env) };
   delete env.NODE_TEST_CONTEXT;
-  const timeout = opts.timeout ?? activeTimeoutMs;
-  // detached: on POSIX the child is a new process-group leader. spawnSync's own
-  // timeout only SIGKILLs that one PID; node --test workers (isolation=process)
-  // stay in the group and would otherwise orphan a for(;;){} spin. After a
-  // timeout we also kill the whole group via process.kill(-pid).
-  const r = spawnSync(bin, argv, {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    cwd: opts.cwd,
-    env,
-    killSignal: 'SIGKILL',
-    timeout,
-    detached: process.platform !== 'win32',
-  });
-
-  const wasTimeout =
-    (r.error && (r.error.code === 'ETIMEDOUT' || r.signal === 'SIGKILL')) || r.signal === 'SIGKILL';
-  if (wasTimeout && r.pid && process.platform !== 'win32') {
+  const timeout = opts.timeout ?? GATE_TIMEOUT_MS;
+  return new Promise((resolve) => {
+    let child;
     try {
-      process.kill(-r.pid, 'SIGKILL');
-    } catch {
-      // group already gone
+      child = spawn(bin, argv, {
+        cwd: opts.cwd,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: process.platform !== 'win32',
+      });
+    } catch (err) {
+      resolve({ status: -1, stdout: '', stderr: String(err.message) });
+      return;
     }
-  }
-
-  if (r.error) {
-    const note = wasTimeout ? `gate timed out after ${timeout}ms` : String(r.error.message);
-    return { status: -1, stdout: r.stdout ?? '', stderr: note, timedOut: wasTimeout };
-  }
-  if (wasTimeout) {
-    return {
-      status: -1,
-      stdout: r.stdout ?? '',
-      stderr: `gate timed out after ${timeout}ms`,
-      timedOut: true,
+    running = child;
+    const out = { stdout: [], stderr: [] };
+    let size = 0;
+    let timedOut = false;
+    let overflow = false;
+    let settled = false;
+    const finish = (r) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (running === child) running = null;
+      resolve(r);
     };
-  }
-  return { status: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killGroup(child.pid);
+    }, timeout);
+    for (const fd of ['stdout', 'stderr']) {
+      child[fd].on('data', (d) => {
+        size += d.length;
+        if (size > MAX_OUTPUT) {
+          if (!overflow) killGroup(child.pid);
+          overflow = true;
+          return;
+        }
+        out[fd].push(d);
+      });
+    }
+    child.on('error', (err) => finish({ status: -1, stdout: '', stderr: String(err.message) }));
+    child.on('close', (code, signal) => {
+      const stdout = Buffer.concat(out.stdout).toString('utf8');
+      const stderr = Buffer.concat(out.stderr).toString('utf8');
+      // A SIGKILL from outside (the OOM killer, a memory cap) reads as a timeout, as it
+      // did under spawnSync: the hang pins record that text.
+      if (timedOut || signal === 'SIGKILL') {
+        killGroup(child.pid);
+        finish({ status: -1, stdout, stderr: `gate timed out after ${timeout}ms`, timedOut: true });
+      } else if (overflow) {
+        finish({ status: -1, stdout, stderr: `gate output exceeded ${MAX_OUTPUT} bytes` });
+      } else {
+        finish({ status: code ?? -1, stdout, stderr });
+      }
+    });
+  });
 }
 
 // A timed-out gate is RED with a detail that says so, never a silent hang and never
@@ -620,9 +694,9 @@ function timedOut(r) {
 // the script is a stat and exits: 0.03 s, one run, 16 cores.
 const NATIVE_DEPS = join(ROOT, 'scripts', 'build-native-deps.sh');
 
-function gateOdin(pkg, testName) {
+async function gateOdin(pkg, testName, timeout) {
   if (existsSync(NATIVE_DEPS)) {
-    const n = capture(NATIVE_DEPS, [], { cwd: ROOT, timeout: GATE_TIMEOUT_MS });
+    const n = await capture(NATIVE_DEPS, [], { cwd: ROOT, timeout: GATE_TIMEOUT_MS });
     const nTo = timedOut(n);
     if (nTo) return nTo;
     if (n.status !== 0) {
@@ -633,7 +707,7 @@ function gateOdin(pkg, testName) {
   // Remove the previous entry's executable first. If a build ever fails without a
   // non-zero status, the old binary must not be there to run and answer for it.
   rmSync(out, { force: true });
-  const b = capture(
+  const b = await capture(
     ODIN,
     [
       'build',
@@ -654,7 +728,7 @@ function gateOdin(pkg, testName) {
     return { ok: false, detail: err ? err.trim() : `odin build exited ${b.status}` };
   }
   const t0 = Date.now();
-  const r = capture(out, []);
+  const r = await capture(out, [], { timeout });
   const runMs = Date.now() - t0;
   const to = timedOut(r);
   if (to) return to;
@@ -677,9 +751,9 @@ function gateOdin(pkg, testName) {
 // `make` gates own their own build, so the runner must not also rebuild for them —
 // `rebuild: false` is correct even for an embedded-JS mutation here, because the
 // target's own `build` prerequisite picks the patched source up.
-function gateMake(target) {
+async function gateMake(target, timeout) {
   // mutantEnv: the target's own `build` prerequisite is a mutant build too.
-  const r = capture('make', [target], { cwd: ROOT, env: mutantEnv() });
+  const r = await capture('make', [target], { cwd: ROOT, env: mutantEnv(), timeout });
   const to = timedOut(r);
   if (to) return to;
   if (r.status === 0) return { ok: true, detail: `make ${target} passed` };
@@ -704,6 +778,21 @@ function failDetail(r, fallback) {
   return parts.length ? parts.join(' | ') : fallback;
 }
 
+// A red oracle case adds what its runner printed about the mismatch: the exit-code line,
+// the first differing line (`got:`) and the first line of the mutant's stderr. Read as
+// failDetail alone it kept `FAIL <case>` and the summary table's tail, so an entry could
+// record no more than WHICH case went red, and a mutant that crashed the case read the
+// same as one that changed a line of its output.
+function oracleDetail(r, fallback) {
+  const lines = (r.stdout + r.stderr).split('\n');
+  const said = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s+(?:got: |exit code -?\d)/.test(lines[i])) said.push(lines[i].trim());
+    else if (/^\s+stderr:$/.test(lines[i]) && lines[i + 1]) said.push(lines[i + 1].trim());
+  }
+  return [failDetail(r, fallback), ...new Set(said)].join(' | ');
+}
+
 // One oracle case, through the suite's own runner — the command `make test-web` /
 // `make test-dom` runs, with the case on argv. LAVA_BIN is set to the tree's
 // bin/lava, as those recipes set it: that is the path build() writes, so an
@@ -716,15 +805,16 @@ function failDetail(r, fallback) {
 // `<suite> oracle: P pass, K known, F fail`; a run whose P + K is 0 judged nothing,
 // and a green baseline on it would make every mutation SURVIVED for a case nobody
 // ran — the same hole gateNodeTest closes for a test name that matches nothing.
-function gateOracle(suite, name) {
-  const r = capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`), name], {
+async function gateOracle(suite, name, timeout) {
+  const r = await capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`), name], {
     cwd: ROOT,
     env: { ...mutantEnv(), LAVA_BIN: join(ROOT, 'bin', 'lava') },
+    timeout,
   });
   const to = timedOut(r);
   if (to) return to;
   if (r.status !== 0) {
-    return { ok: false, detail: failDetail(r, `${suite} oracle exited ${r.status}`) };
+    return { ok: false, detail: oracleDetail(r, `${suite} oracle exited ${r.status}`) };
   }
   const sm = new RegExp(`^${suite} oracle: (\\d+) pass, (\\d+) known, \\d+ fail$`, 'm').exec(
     r.stdout,
@@ -737,12 +827,12 @@ function gateOracle(suite, name) {
 
 const escapeRe = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function gateNodeTest(relPath, test) {
+async function gateNodeTest(relPath, test, timeout) {
   const argv = ['--test'];
   // Anchored and escaped: the name is a literal, not a pattern an entry can widen.
   if (test) argv.push(`--test-name-pattern=^${escapeRe(test)}$`);
   argv.push(join(ROOT, relPath));
-  const r = capture(NODE_BIN, argv);
+  const r = await capture(NODE_BIN, argv, { timeout });
   const to = timedOut(r);
   if (to) return to;
   const text = r.stdout + r.stderr;
@@ -778,8 +868,8 @@ function gateNodeTest(relPath, test) {
 // `git status --porcelain -- ../outside` exits 128 with EMPTY stdout — so a path
 // that escaped the repo read as clean and the runner then rewrote a file outside
 // it. Paired with the containment check in applyMutation.
-function gitClean(relPaths) {
-  const r = capture('git', ['status', '--porcelain', '--', ...relPaths], { cwd: ROOT });
+async function gitClean(relPaths) {
+  const r = await capture('git', ['status', '--porcelain', '--', ...relPaths], { cwd: ROOT });
   if (r.status !== 0) {
     die(`git status failed for [${relPaths.join(', ')}] (exit ${r.status}): ${r.stderr.trim()}`);
   }
@@ -787,6 +877,92 @@ function gitClean(relPaths) {
 }
 
 const originals = new Map(); // absolute path -> original text
+
+// A C/C++ source: a mutation of one can leave a native archive built from the mutant.
+const NATIVE_SOURCE = /\.(?:c|h|cc|cpp)$/;
+let mutatedNative = false; // a native source was patched during this run
+let mutantBinary = false; // a mutant bin/lava may have been built during this run
+
+// --- the journal: what a SIGKILLed run left behind ----------------------------
+//
+// Nothing runs on SIGKILL, so the mutant stays in the tree. The next run used to see it
+// as an ordinary uncommitted edit and print "commit or stash them first" — advice that
+// commits the mutant. The journal, written before a source is patched and removed once
+// it is restored, lets that run say which file and which entry instead. It lives in the
+// git dir, so it is never a working-tree change and never shows in `git status`.
+function journalPath() {
+  const out = git(['rev-parse', '--git-path', 'lava-mutation-journal.json'], { tolerate: true });
+  return out ? resolve(ROOT, out.trim()) : null;
+}
+let JOURNAL;
+
+// Only the run that wrote the journal removes it: a run that dies on finding someone
+// else's leftover must leave the journal for the next one.
+let journalOwned = false;
+
+function writeJournal(m) {
+  if (!JOURNAL) return;
+  journalOwned = true;
+  const sources = [
+    ...new Set([...originals.keys()].map((f) => relative(ROOT, f)).concat(m.source)),
+  ];
+  // A write that fails is the tree's fault, not the entry's: thrown, it read as STALE.
+  try {
+    writeFileSync(JOURNAL, JSON.stringify({ pid: process.pid, entry: m.name, sources }) + '\n');
+  } catch (err) {
+    die(
+      `cannot write the mutation journal ${JOURNAL}: ${err.message} — without it a killed run cannot be recovered`,
+    );
+  }
+}
+
+function clearJournal() {
+  if (JOURNAL) rmSync(JOURNAL, { force: true });
+}
+
+// Is `pid` another mutation run that is still alive? On Linux the command line says; a
+// pid that exists but runs something else is a recycled one.
+function runnerAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('run-mutations');
+  } catch {
+    return true;
+  }
+}
+
+async function checkLeftover() {
+  JOURNAL = journalPath();
+  if (!JOURNAL || !existsSync(JOURNAL)) return;
+  let j = null;
+  try {
+    j = JSON.parse(readFileSync(JOURNAL, 'utf8'));
+  } catch {
+    j = null;
+  }
+  if (j && runnerAlive(j.pid)) {
+    die(`another mutation run (pid ${j.pid}) is mutating this tree — wait for it or stop it`);
+  }
+  const sources = Array.isArray(j?.sources) ? j.sources.filter((s) => typeof s === 'string') : [];
+  // Restored since (by hand, or by a checkout): the journal is all that is left.
+  if (sources.length === 0 || (await gitClean(sources)) === '') {
+    clearJournal();
+    return;
+  }
+  const list = sources.join(' ');
+  die(
+    `a previous mutation run (pid ${j.pid}) was killed while ${list} carried the mutation ` +
+      `"${j.entry}" (journal: ${JOURNAL}).\n` +
+      `if ${list} still holds that mutant, restore it:  git checkout -- ${list}\n` +
+      `if ${list} now holds your own edit, keep it and delete ${JOURNAL}\n` +
+      `then run again.`,
+  );
+}
 
 // Restore each file independently. A single writeFileSync throw used to abort the
 // loop, leave the remaining entries mutated on disk, and surface as an uncaught
@@ -801,31 +977,60 @@ function restoreAll() {
       failed.push(`${file}: ${err.message}`);
     }
   }
+  if (originals.size === 0 && journalOwned) {
+    clearJournal();
+    journalOwned = false;
+  }
   return failed;
 }
 
-// `process.on('exit')` and NOTHING ELSE. This program's body is entirely
-// SYNCHRONOUS (spawnSync throughout), so a registered signal listener never gets a
-// turn to run — while its mere presence REMOVES node's default terminate
-// disposition. A previous version registered SIGINT/SIGTERM/SIGHUP handlers for
-// safety and made things strictly worse: measured, Ctrl-C and `kill -TERM` were
-// both swallowed, the run continued to completion and exited 0 with "mutation gate
-// ok", so `kill -9` became the only way to stop it — and SIGKILL is the one path
-// where no restore runs at all. Registering nothing means TERM and INT kill the
-// process as they always did.
-//
+function reportUnrestored(failed) {
+  if (failed.length === 0) return;
+  console.error(
+    `mutation gate: failed to restore ${failed.length} source(s):\n  ${failed.join('\n  ')}`,
+  );
+  if (process.exitCode === 0 || process.exitCode === undefined) process.exitCode = 1;
+}
+
 // An 'exit' listener is synchronous and runs on every normal, thrown and
-// process.exit() path, which is what restoring files needs. It does NOT run on
-// SIGKILL; the warning below is the residue detector for that case.
-process.on('exit', () => {
-  const failed = restoreAll();
-  if (failed.length > 0) {
-    console.error(
-      `mutation gate: failed to restore ${failed.length} source(s):\n  ${failed.join('\n  ')}`,
-    );
-    if (process.exitCode === 0 || process.exitCode === undefined) process.exitCode = 1;
+// process.exit() path, which is what restoring files needs. It does NOT run on death
+// by signal: the handler below covers SIGINT/SIGTERM/SIGHUP, and the journal covers
+// SIGKILL.
+process.on('exit', () => reportUnrestored(restoreAll()));
+
+// SIGINT/SIGTERM/SIGHUP: kill the gate's process group, restore, rebuild the native
+// archives if a C source was patched (as the normal path does), then re-raise so the
+// parent sees death by that signal.
+//
+// This only works because capture() is asynchronous. The runner used to be synchronous
+// throughout (spawnSync), and a listener registered then never got a turn while its
+// presence removed Node's default disposition: measured, Ctrl-C and `kill -TERM` were
+// both swallowed and the run went on to exit 0 with "mutation gate ok". So it had no
+// listener, and a signal killed the runner while the detached gate — its own process
+// group, which a terminal's SIGINT does not reach — kept running against the mutant,
+// and the mutant stayed on disk. Everything here is synchronous on purpose: nothing
+// after it may run.
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+function onSignal(sig) {
+  for (const s of SIGNALS) process.removeAllListeners(s);
+  console.error(`\nmutation gate: interrupted by ${sig} — stopping the gate, restoring sources`);
+  if (running) killGroup(running.pid);
+  reportUnrestored(restoreAll());
+  if (mutatedNative && existsSync(NATIVE_DEPS)) {
+    const n = spawnSync(NATIVE_DEPS, [], { cwd: ROOT, stdio: 'ignore', timeout: GATE_TIMEOUT_MS });
+    if (n.status !== 0) {
+      console.error(
+        'mutation gate: a native archive may be built from mutated source — run make native-deps',
+      );
+    }
   }
-});
+  if (mutantBinary) {
+    console.error('mutation gate: bin/lava may be built from mutated source — run make build');
+  }
+  process.kill(process.pid, sig);
+  // Not reached when the re-raise kills us; the conventional status if it did not.
+  process.exit(128 + (osConstants.signals[sig] ?? 1));
+}
 
 function applyMutation(m) {
   // Containment is enforced up front for every selected source; see the pre-flight
@@ -843,6 +1048,10 @@ function applyMutation(m) {
     throw new Error(`"find" appears ${hits}x in ${m.source} — ambiguous, make it unique`);
   }
   if (!originals.has(file)) originals.set(file, text);
+  // Journal first: a SIGKILL between the two writes leaves a journal naming a clean
+  // file, which the next run reads as restored.
+  writeJournal(m);
+  if (NATIVE_SOURCE.test(m.source)) mutatedNative = true;
   // A literal splice, NOT String.replace: with a string pattern, `$&`, `$\``,
   // `$'` and `$n` in the REPLACEMENT are substitution patterns, so a replacement
   // containing them would silently write text the manifest does not record —
@@ -853,8 +1062,11 @@ function applyMutation(m) {
 
 // `restore: true` is the one build that must NOT take MUTATION_OPT — it is what is
 // left on disk as bin/lava when the run ends.
-function build({ restore = false } = {}) {
-  const r = capture('make', ['build'], { cwd: ROOT, env: restore ? process.env : mutantEnv() });
+async function build({ restore = false } = {}) {
+  const r = await capture('make', ['build'], {
+    cwd: ROOT,
+    env: restore ? process.env : mutantEnv(),
+  });
   if (r.status !== 0) throw new Error(`make build failed:\n${(r.stdout + r.stderr).slice(-2000)}`);
 }
 
@@ -863,8 +1075,8 @@ function build({ restore = false } = {}) {
 // make:test-web form got from the red `make` — red, with the build's own diagnosis
 // read as gateMake reads it — so the recorded reason still decides KILLED or WRONG
 // REASON. Returns null when the build succeeded.
-function buildMutant() {
-  const r = capture('make', ['build'], { cwd: ROOT, env: mutantEnv() });
+async function buildMutant() {
+  const r = await capture('make', ['build'], { cwd: ROOT, env: mutantEnv() });
   if (r.status === 0) return null;
   return { ok: false, detail: failDetail(r, `make build exited ${r.status}`) };
 }
@@ -897,7 +1109,8 @@ for (const rel of touched) {
   }
 }
 
-const dirty = gitClean(touched);
+await checkLeftover();
+const dirty = await gitClean(touched);
 if (dirty) {
   die(
     `these sources have uncommitted changes, so they cannot be safely restored:\n${dirty}\n` +
@@ -906,7 +1119,7 @@ if (dirty) {
 }
 
 console.log(
-  `mutation gate: ${selected.length} mutation(s), mutant builds at -o:${MUTATION_OPT}, hang floor ${HANG_FLOOR}ms\n`,
+  `mutation gate: ${selected.length} mutation(s), mutant builds at -o:${MUTATION_OPT}, hang floor ${HANG_BOUNDS.floorMs}ms\n`,
 );
 
 // Where the minutes go, by gate kind — printed at the end. A run that got slow
@@ -956,10 +1169,12 @@ const buildsBinary = (m) => m.rebuild === true || /^(?:web|dom):/.test(m.gate);
 const needsBuild = selected.some(buildsBinary);
 const dirtiesBinary = selected.some((m) => buildsBinary(m) || m.gate.startsWith('make:'));
 
+for (const s of SIGNALS) process.on(s, onSignal);
+
 try {
   if (needsBuild) {
     process.stdout.write('  baseline build ... ');
-    build();
+    await build();
     console.log('ok');
   }
 
@@ -969,7 +1184,7 @@ try {
   for (const [gate, m] of gates) {
     process.stdout.write(`  baseline ${gate} ... `);
     const b0 = Date.now();
-    const r = runGate(m.gate, m.test);
+    const r = await runGate(m.gate, m.test);
     // What a healthy run of this gate costs — the yardstick for its hang pins.
     baselineMs.set(gate, r.runMs ?? Date.now() - b0);
     if (!r.ok) {
@@ -985,6 +1200,7 @@ try {
     process.stdout.write(`  [${checked}/${selected.length}] ${m.name}\n           ... `);
     try {
       applyMutation(m);
+      if (buildsBinary(m) || m.gate.startsWith('make:')) mutantBinary = true;
     } catch (err) {
       // A manifest entry that no longer describes the code is a FAILURE, not a
       // skip: silently passing over it would quietly drop the coverage this gate
@@ -997,8 +1213,8 @@ try {
     }
     const t0 = Date.now();
     try {
-      const built = buildsBinary(m) ? buildMutant() : null;
-      const r = built ?? withTimeout(entryTimeoutMs(m), () => runGate(m.gate, m.test));
+      const built = buildsBinary(m) ? await buildMutant() : null;
+      const r = built ?? (await runGate(m.gate, m.test, entryTimeoutMs(m)));
       const ms = Date.now() - t0;
       process.stdout.write(`${secs(ms)} `);
       if (r.ok) {
@@ -1035,9 +1251,9 @@ try {
   // odin:-only run never reaches the restore build below. A bare `odin test pkg/html`
   // afterwards would link the mutant's shim. Rebuilt here from the restored source, on
   // the failure path too.
-  if (selected.some((m) => /\.(?:c|h|cc|cpp)$/.test(m.source)) && existsSync(NATIVE_DEPS)) {
+  if (selected.some((m) => NATIVE_SOURCE.test(m.source)) && existsSync(NATIVE_DEPS)) {
     process.stdout.write('\n  restore native archives ... ');
-    const n = capture(NATIVE_DEPS, [], { cwd: ROOT, timeout: GATE_TIMEOUT_MS });
+    const n = await capture(NATIVE_DEPS, [], { cwd: ROOT, timeout: GATE_TIMEOUT_MS });
     if (n.status === 0) {
       console.log('ok');
     } else {
@@ -1056,7 +1272,7 @@ try {
   if (dirtiesBinary) {
     process.stdout.write('\n  restore build ... ');
     try {
-      build({ restore: true });
+      await build({ restore: true });
       console.log('ok');
     } catch (err) {
       // Report rather than mask whatever is already propagating. A successful

@@ -16,7 +16,7 @@ test('a per-class trade fails even when the total is unchanged', () => {
     { 'a.js': at({ accessor: 0, global: 1 }) },
     { 'a.js': at({ accessor: 1, global: 0 }) },
   );
-  assert.equal(failures.length, 1);
+  assert.equal(failures.length, 1, 'a per-class trade passed because the total is unchanged');
   assert.deepEqual(
     { key: failures[0].key, kind: failures[0].kind },
     { key: 'a.js', kind: 'global' },

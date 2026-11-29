@@ -86,6 +86,7 @@ export const entry = (over = {}) => ({
   replace: "export const VALUE = 'BROKEN';",
   gate: 'node-test:fx/gate.test.mjs',
   expect_detail: 'THE-RECORDED-REASON',
+  class: 'gate',
   ...over,
 });
 

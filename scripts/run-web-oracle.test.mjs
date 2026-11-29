@@ -59,7 +59,7 @@ test('a mismatch fails and names the first differing line', () => {
     known: undefined,
     snapshot: null,
   });
-  assert.equal(r.verdict, 'fail');
+  assert.equal(r.verdict, 'fail', 'a case whose output differs from Chrome did not fail');
   assert.match(r.detail, /line 2/);
   assert.match(r.detail, /want: "b"/);
 });
@@ -72,7 +72,7 @@ test('a missing recording fails rather than skipping', () => {
     known: undefined,
     snapshot: null,
   });
-  assert.equal(r.verdict, 'fail');
+  assert.equal(r.verdict, 'fail', 'a case with no recording did not fail');
   assert.match(r.detail, /no Chrome recording/);
 });
 
@@ -84,7 +84,7 @@ test('matching output with a non-zero exit fails: the throw would be a page erro
     known: undefined,
     snapshot: null,
   });
-  assert.equal(r.verdict, 'fail');
+  assert.equal(r.verdict, 'fail', 'a case that printed the recording and then threw did not fail');
   assert.match(r.detail, /exit code 1/);
 });
 
@@ -120,7 +120,7 @@ test('a known gap whose Lava output drifts fails', () => {
     known: KNOWN,
     snapshot: formatSnapshot(ok('lava says\n')),
   });
-  assert.equal(r.verdict, 'fail');
+  assert.equal(r.verdict, 'fail', 'a known gap whose output drifted did not fail');
   assert.match(r.detail, /drifted/);
 });
 
@@ -356,16 +356,25 @@ test('the Chrome shim prints String(value) and a newline per call, as UTF-8 thro
   ctx.print('h\u00e9llo \u2615 \ud83d\ude00');
   ctx.print(42);
   ctx.print('lone \ud800');
-  assert.equal(readSink(dom(), 'out'), 'h\u00e9llo \u2615 \ud83d\ude00\n42\nlone \ufffd\n');
+  assert.equal(
+    readSink(dom(), 'out'),
+    'h\u00e9llo \u2615 \ud83d\ude00\n42\nlone \ufffd\n',
+    'the sink did not decode its base64 as UTF-8',
+  );
   assert.equal(readSink(dom(), 'err'), '');
   assert.equal(ctx.ORIGIN, 'http://127.0.0.1:1');
 });
 
 test('the Chrome shim records a page error and an unhandled rejection in #err', () => {
   const { handlers, dom } = runShim();
+  assert.equal(typeof handlers.error, 'function', 'the shim registered no page-error listener');
   handlers.error({ message: 'Uncaught boom' });
   handlers.unhandledrejection({ reason: 'nope' });
-  assert.equal(readSink(dom(), 'err'), 'error: Uncaught boom\nunhandled rejection: nope\n');
+  assert.equal(
+    readSink(dom(), 'err'),
+    'error: Uncaught boom\nunhandled rejection: nope\n',
+    'the page-error listeners did not feed #err',
+  );
   assert.equal(readSink('<pre id="out"></pre>', 'err'), null);
 });
 
@@ -597,7 +606,11 @@ test('an orphaned pin fails the run even when every case passes', () => {
 
 test('a suite below the case-count floor fails before running anything', () => {
   const r = runSuite(REAL_FLOOR - 1, null, undefined, null);
-  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.equal(
+    r.status,
+    1,
+    `a suite below the case-count floor did not fail:\n${r.stdout + r.stderr}`,
+  );
   assert.match(r.stdout + r.stderr, /case-count/);
   assert.doesNotMatch(r.stdout, /pass, 0 known/);
 });
