@@ -58,6 +58,19 @@ test("the DOM oracle's runner and tree walker are code, its recorder tooling", (
   assert.equal(classify(['scripts/gen-html5lib-cases.mjs']), 'tooling');
 });
 
+test('the process smokes and their shared helper are code', () => {
+  // CI runs the smokes only for code: a tooling scope would let a change to one, or to
+  // the helper all of them import, through without running a single smoke.
+  for (const p of [
+    'scripts/lib/smoke.mjs',
+    'scripts/run-fetch-html-smoke.mjs',
+    'scripts/run-page-fetch-h2-smoke.mjs',
+    'scripts/run-serve-smoke.mjs',
+  ]) {
+    assert.equal(classify([p]), 'code', `${p} classified as tooling: no smoke would run`);
+  }
+});
+
 test('the Makefile and the workflows are code', () => {
   assert.equal(classify(['Makefile']), 'code');
   assert.equal(classify(['.github/workflows/ci.yml']), 'code');

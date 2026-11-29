@@ -6100,6 +6100,26 @@
       "gate": "node-test:runtime/gates/integrity.test.mjs",
       "test": "blocks write of the hang bound and the test that pins its constants",
       "expect_detail": "Edit/Write of scripts/run-mutations.hang.test.mjs was allowed"
+    },
+    {
+      "name": "ci-scope tests die when the smoke helper is classified as tooling",
+      "why": "CI runs the smokes only for code; as tooling, a PR touching only scripts/lib/smoke.mjs ran no smoke at all.",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/lib\\/smoke\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the process smokes and their shared helper are code",
+      "expect_detail": "scripts/lib/smoke.mjs classified as tooling: no smoke would run"
+    },
+    {
+      "name": "ci-scope tests die when a smoke script is classified as tooling",
+      "why": "A PR touching only a smoke script would run no smoke in CI, the one place its change is exercised.",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/run-[\\w-]+-smoke\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the process smokes and their shared helper are code",
+      "expect_detail": "scripts/run-fetch-html-smoke.mjs classified as tooling: no smoke would run"
     }
   ]
 }

@@ -43,6 +43,9 @@ const NOT_TOOLING = [
   /^scripts\/run-dom-oracle\.mjs$/,
   /^scripts\/lib\/dom-oracle\.mjs$/,
   /^scripts\/lib\/html5lib-corpus\.mjs$/,
+  // The process smokes and the helper they share: CI runs them only for code.
+  /^scripts\/run-[\w-]+-smoke\.mjs$/,
+  /^scripts\/lib\/smoke\.mjs$/,
 ];
 const TOOLING = [/^runtime\/gates\//, /^agents\//, /^\.claude\//, /^scripts\/.*\.mjs$/];
 
