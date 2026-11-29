@@ -147,6 +147,7 @@ serve_refuses_what_it_does_not_serve :: proc(t: ^testing.T) {
 		{"GET", fmt.tprintf("/render?url=%s&token=sesame&result=script", url), "bad_request", 400},
 		// Not percent-encoded correctly: refused as that, not read as an unknown wait.
 		{"GET", fmt.tprintf("/render?url=%s&token=sesame&wait=%%ZZ", url), "bad_request", 400},
+		{"GET", fmt.tprintf("/render?url=%s&token=sesame&%%ZZ=1", url), "bad_request", 400},
 		{"GET", fmt.tprintf("/render?url=%s", url), "unauthorized", 401},
 		{"GET", fmt.tprintf("/render?url=%s&token=open", url), "unauthorized", 401},
 		{"GET", "/other", "not_found", 404},

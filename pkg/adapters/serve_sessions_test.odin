@@ -97,6 +97,17 @@ serve_sessions_share_cookies_across_requests :: proc(t: ^testing.T) {
 			describe(bad),
 		)
 	}
+
+	// An id of exactly MAX_SESSION_ID_BYTES is a session like any other.
+	longest := render(port, origin.port, "/whoami", long_session[:len(long_session) - 1])
+	defer reply_destroy(&longest)
+	testing.expectf(
+		t,
+		longest.status == 200,
+		"a session id of exactly %d bytes: want 200: %s",
+		MAX_SESSION_ID_BYTES,
+		describe(longest),
+	)
 }
 
 // A served page's `<script src>` is fetched with the session's jar too, not the page's own:

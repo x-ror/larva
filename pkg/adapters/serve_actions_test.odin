@@ -186,15 +186,10 @@ serve_reports_failed_actions :: proc(t: ^testing.T) {
 
 	defer serve_stop(s)
 	port := s.server.port
-	// MAX_ACTIONS + 1 waits of 0 ms, each of them valid.
-	too_many := strings.concatenate(
-		{
-			"[",
-			strings.repeat(`{"type":"wait","ms":0},`, MAX_ACTIONS, context.temp_allocator),
-			`{"type":"wait","ms":0}]`,
-		},
-		context.temp_allocator,
-	)
+	// MAX_ACTIONS waits of 0 ms, the most a list may hold, and one more: each wait valid.
+	max_waits := strings.repeat(`{"type":"wait","ms":0},`, MAX_ACTIONS, context.temp_allocator)
+	at_max := strings.concatenate({"[", max_waits[:len(max_waits) - 1], "]"}, context.temp_allocator)
+	too_many := strings.concatenate({"[", max_waits, `{"type":"wait","ms":0}]`}, context.temp_allocator)
 	cases := [?]struct {
 		actions, code: string,
 		status:        int,
@@ -237,6 +232,7 @@ serve_reports_failed_actions :: proc(t: ^testing.T) {
 		// fractional or past the server's maximum timeout (300000 ms by default).
 		{`[]`, "actions_invalid", 400, ""},
 		{too_many, "actions_invalid", 400, ""},
+		{at_max, "", 200, `{"type":"wait","ok":true}]`},
 		{`[{"type":"click","selector":""}]`, "actions_invalid", 400, ""},
 		{`[{"type":"fill","selector":"#name","text":1}]`, "actions_invalid", 400, ""},
 		{`[{"type":"wait","ms":1.5}]`, "actions_invalid", 400, ""},

@@ -36,12 +36,14 @@ malloc_in_use :: proc() -> int {
 }
 
 // PARSE_CHURN_SLACK bounds the in-use growth over PARSE_CHURN_ROUNDS documents after a
-// warm-up of 20. A document of PARSE_CHURN_ELEMENTS table rows that is never destroyed
-// keeps ~1.6 MB of lexbor's arenas: one local run (glibc, x86_64) grew in-use by 329581 KB
-// over 200 rounds with lxb_html_document_destroy removed, and by 0 KB, three runs of
-// each, with it. The slack sits far from both, and 50 rounds keep the mutant's run small.
+// warm-up of 20, in bytes. Measured on glibc x86_64, under taskset -c 0-3, 50 rounds of a
+// PARSE_CHURN_ELEMENTS-row document: the intact destroy grew in-use by 0 bytes in each of
+// 30 runs; one that leaks the shim's hook (larva_html_hook_free removed) by 7200 bytes in
+// each of 10 (144 a document); one that leaks the document (lxb_html_document_destroy
+// removed) by ~82 MB. 2 KiB sits above the first with room for an allocator's noise and
+// well below the smallest leak. 50 rounds keep the document mutant's run small.
 @(private = "file")
-PARSE_CHURN_SLACK :: 4 * 1024 * 1024
+PARSE_CHURN_SLACK :: 2 * 1024
 @(private = "file")
 PARSE_CHURN_ROUNDS :: 50
 @(private = "file")
@@ -98,9 +100,9 @@ parse_destroy_churn_keeps_malloc_flat :: proc(t: ^testing.T) {
 	testing.expectf(
 		t,
 		after - before < PARSE_CHURN_SLACK,
-		"malloc in-use grew by %d KB over %d parse/destroy rounds (slack %d KB)",
-		(after - before) / 1024,
+		"malloc in-use grew by %d bytes over %d parse/destroy rounds (slack %d bytes)",
+		after - before,
 		PARSE_CHURN_ROUNDS,
-		PARSE_CHURN_SLACK / 1024,
+		PARSE_CHURN_SLACK,
 	)
 }

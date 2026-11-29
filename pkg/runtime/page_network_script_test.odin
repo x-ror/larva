@@ -51,7 +51,10 @@ Script_Origin :: struct {
 	hangs_answered: int,
 }
 
-// How long /hang waits for its client to go away before it answers.
+// How long /hang waits for its client to go away before it answers: far past the few
+// milliseconds a cancelled request takes to close its socket on loopback, so only a
+// request nobody ended reaches it, and short enough that such a mutant fails in seconds
+// rather than at pkg/http's 30 s transfer timeout.
 @(private)
 HANG_WAIT :: 5 * time.Second
 
@@ -71,13 +74,18 @@ script_origin_start :: proc(t: ^testing.T) -> (o: ^Script_Origin, ok: bool) {
 	return o, true
 }
 
+// script_origin_stop joins the origin's thread and frees it. It returns how many /hang
+// requests the origin answered, read after the join: by then every one it took has been
+// either answered or seen to go away.
 @(private)
-script_origin_stop :: proc(o: ^Script_Origin) {
+script_origin_stop :: proc(o: ^Script_Origin) -> (hangs_answered: int) {
 	net.shutdown(o.listener, .Both)
 	thread.join(o.thread)
+	hangs_answered = sync.atomic_load(&o.hangs_answered)
 	thread.destroy(o.thread)
 	net.close(o.listener)
 	free(o, runtime.heap_allocator())
+	return
 }
 
 // script_origin_serve answers one request per connection, serially. /d.js answers 403

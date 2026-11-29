@@ -5,7 +5,6 @@ package lava_runtime
 
 import "core:fmt"
 import "core:strings"
-import "core:sync"
 import "core:testing"
 import eventloop "lava:pkg/runtime/eventloop"
 
@@ -22,8 +21,6 @@ fetch_abort_cancels_the_transfer :: proc(t: ^testing.T) {
 	if !ok {
 		return
 	}
-
-	defer script_origin_stop(o)
 
 	// The abort comes from a timer, so the request is in flight (connected or
 	// connecting) by then. The last timer is the sentinel: a rejection handler that
@@ -59,13 +56,14 @@ setTimeout(() => {
 		result.exit_code,
 		result.message,
 	)
-	// Read without joining the origin: a request the abort left running kept the page
-	// alive until the origin answered it, and the origin counts before it answers.
-	answered := sync.atomic_load(&o.hangs_answered)
+	// After the join, not before: a request the abort ended without closing its socket
+	// lets the page finish at once, while the origin is still waiting on the connection;
+	// only once it has given up waiting does the count say so.
+	answered := script_origin_stop(o)
 	testing.expectf(
 		t,
 		answered == 0,
-		"the origin answered %d aborted request(s): the abort left the transfer running",
+		"the origin answered %d aborted request(s): the abort left its connection open",
 		answered,
 	)
 }
