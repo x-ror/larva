@@ -303,7 +303,7 @@ page_run_until_returns_at_the_deadline :: proc(t: ^testing.T) {
 		// reaches the deadline check without the deadline timer this case pins (#114:
 		// the shaped Web API install crossed that threshold). A synchronous collection
 		// sweeps everything, leaving the sweeper nothing to schedule.
-		jsc.collect_garbage_now(page.ctx)
+		jsc.collect_garbage_now(cast(jsc.JSContextRef)page.ctx)
 
 		for jsc.runloop_dispatch() {
 		}

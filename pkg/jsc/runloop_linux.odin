@@ -504,10 +504,10 @@ runloop_self_test :: proc(group: JSContextGroupRef) -> bool {
 	}
 
 	exc: JSValueRef
-	JSEvaluateScript(ctx, src, nil, nil, 1, &exc)
+	JSEvaluateScript(cast(JSContextRef)ctx, src, nil, nil, 1, &exc)
 	JSStringRelease(src)
 
-	if exc != nil || !collect_garbage_now(ctx) {
+	if exc != nil || !collect_garbage_now(cast(JSContextRef)ctx) {
 		return false
 	}
 
@@ -520,9 +520,9 @@ runloop_self_test :: proc(group: JSContextGroupRef) -> bool {
 	defer JSStringRelease(read)
 	for _ in 0 ..< 2 {
 		g_main_context_iteration(g_runloop.gctx, 0)
-		v := JSEvaluateScript(ctx, read, nil, nil, 1, nil)
+		v := JSEvaluateScript(cast(JSContextRef)ctx, read, nil, nil, 1, nil)
 
-		if v != nil && JSValueToNumber(ctx, v, nil) == 1 {
+		if v != nil && JSValueToNumber(cast(JSContextRef)ctx, v, nil) == 1 {
 			return true
 		}
 	}

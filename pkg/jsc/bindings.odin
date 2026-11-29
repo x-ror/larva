@@ -2,8 +2,10 @@ package jsc
 
 import "core:c"
 
-JSContextRef :: rawptr
-JSGlobalContextRef :: JSContextRef
+// A global context is a context too: cast to JSContextRef where one is asked for, never the
+// other way but for a ref that came from JSContextGetGlobalContext or a Create.
+JSContextRef :: distinct rawptr
+JSGlobalContextRef :: distinct rawptr
 
 JSStringRef :: distinct rawptr
 JSValueRef :: distinct rawptr

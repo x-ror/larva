@@ -121,17 +121,18 @@ cpu_budget_is_cleared_on_release :: proc(t: ^testing.T) {
 	exc: jsc.JSValueRef
 	jsc.JSEvaluateScript(cast(jsc.JSContextRef)ctx, s, nil, nil, 1, &exc)
 	jsc.JSStringRelease(s)
+	// The watchdog's own verdict: vm_cpu_exit would replace a wrong one with the budget.
+	testing.expect(t, vm.kill == .Cpu_Budget, "budget kill misattributed to the entry limit")
 	vm_cpu_exit(vm)
 	testing.expect(t, exc != nil, "runaway entry was not terminated by the budget")
-	testing.expect(t, vm.budget_hit, "termination not attributed to the budget")
-	testing.expect(t, !vm.limit_hit, "budget kill misattributed to the entry limit")
+	testing.expect(t, vm.kill == .Cpu_Budget, "termination not attributed to the budget")
 	testing.expect_value(t, vm_kill_reason(vm), Kill_Reason.Cpu_Budget)
 	jsc.JSGlobalContextRelease(ctx)
 	vm_release(vm)
 
 	vm2, _ := vm_acquire(&pool)
 	testing.expect(t, vm2 == vm, "pool did not reuse its only VM")
-	testing.expect(t, !vm2.budget_hit, "budget_hit survived release")
+	testing.expect(t, vm2.kill == .None, "the kill survived release")
 	testing.expect_value(t, vm_kill_reason(vm2), Kill_Reason.None)
 	testing.expect(t, vm2.cpu_budget_ns == 0, "budget survived release")
 	testing.expect_value(t, vm2.cpu_used_ns, 0)

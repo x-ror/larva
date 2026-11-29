@@ -488,8 +488,8 @@
       "why": "The watchdog is clamped to the remaining budget; if its kill is attributed to the entry limit the caller is told the wrong limit ended the page.",
       "class": "lifetime",
       "source": "pkg/runtime/vm_pool.odin",
-      "find": "\tif vm.armed_by_budget {\n\t\tvm.budget_hit = true",
-      "replace": "\tif !vm.armed_by_budget {\n\t\tvm.budget_hit = true",
+      "find": "\tif vm.armed_by_budget {\n\t\tvm.kill = .Cpu_Budget",
+      "replace": "\tif !vm.armed_by_budget {\n\t\tvm.kill = .Cpu_Budget",
       "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
       "expect_detail": "budget kill misattributed to the entry limit"
     },
@@ -564,16 +564,6 @@
       "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_kills_many_timers_in_one_tick",
       "expect_detail": "past a 0.2s budget",
       "timeout_ms": 60000
-    },
-    {
-      "name": "cpu_budget_is_cleared_on_release dies when vm_acquire keeps budget_hit",
-      "why": "A reused VM that keeps its last holder's budget_hit reports the next page killed before it runs: one page's state leaking into the next in a reused VM.",
-      "class": "isolation",
-      "source": "pkg/runtime/vm_pool.odin",
-      "find": "\t\t\tvm.budget_hit = false\n",
-      "replace": "",
-      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
-      "expect_detail": "budget_hit survived release"
     },
     {
       "name": "vm_entry_limit_terminates_runaway_script dies when vm_release keeps the armed watchdog",
@@ -2903,8 +2893,8 @@
       "why": "Page JS clearing ids 1..n disposes runtime-internal handles sharing the loop's id counter: a pkg/http transfer finishes .Cancelled, a TLS handshake loses its timeout (#92).",
       "class": "isolation",
       "source": "pkg/runtime/timers.odin",
-      "find": "\t\teventloop.clear_timeout_owned(loop, id, js_callback_dispose)\n",
-      "replace": "\t\teventloop.clear_timeout(loop, id)\n",
+      "find": "\t\teventloop.clear_timeout_owned(loop, eventloop.Timer_ID(id), js_callback_dispose)\n",
+      "replace": "\t\teventloop.clear_timeout(loop, eventloop.Timer_ID(id))\n",
       "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_cannot_cancel_native_handles",
       "expect_detail": "native timeout"
     },
@@ -8087,6 +8077,16 @@
       "replace": "\tcase SSL_ERROR_ZERO_RETURN:\n\t\treturn .Failed\n",
       "gate": "odin:pkg/http:larva_http.tls_body_to_close_ends_with_a_close_notify",
       "expect_detail": "close_notify: None TLS"
+    },
+    {
+      "name": "cpu_budget_is_cleared_on_release dies when vm_acquire keeps the kill",
+      "why": "A reused VM that keeps its last holder's kill reports the next page killed before it runs: one page's state leaking into the next in a reused VM.",
+      "class": "isolation",
+      "source": "pkg/runtime/vm_pool.odin",
+      "find": "\t\t\tvm.kill = .None\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
+      "expect_detail": "the kill survived release"
     }
   ]
 }

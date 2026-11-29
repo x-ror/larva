@@ -68,11 +68,11 @@ thread_cpu_cb :: proc "c" (
 // — the CPU it burned — is checked too.
 spin_thread_cpu :: proc(t: ^testing.T, ctx: jsc.JSGlobalContextRef) -> (completed: bool) {
 	cpu_name := jsc.JSStringCreateWithUTF8CString("cpu")
-	cpu_fn := jsc.JSObjectMakeFunctionWithCallback(ctx, cpu_name, thread_cpu_cb)
+	cpu_fn := jsc.JSObjectMakeFunctionWithCallback(cast(jsc.JSContextRef)ctx, cpu_name, thread_cpu_cb)
 	install_exc: jsc.JSValueRef
 	jsc.JSObjectSetProperty(
-		ctx,
-		jsc.JSContextGetGlobalObject(ctx),
+		cast(jsc.JSContextRef)ctx,
+		jsc.JSContextGetGlobalObject(cast(jsc.JSContextRef)ctx),
 		cpu_name,
 		cast(jsc.JSValueRef)cpu_fn,
 		{},
@@ -86,14 +86,14 @@ spin_thread_cpu :: proc(t: ^testing.T, ctx: jsc.JSGlobalContextRef) -> (complete
 
 	src := jsc.JSStringCreateWithUTF8CString("var s = cpu(); while (cpu() - s < 0.1) {} cpu() - s")
 	exc: jsc.JSValueRef
-	spent_value := jsc.JSEvaluateScript(ctx, src, nil, nil, 1, &exc)
+	spent_value := jsc.JSEvaluateScript(cast(jsc.JSContextRef)ctx, src, nil, nil, 1, &exc)
 	jsc.JSStringRelease(src)
 
 	if exc != nil {
 		return false
 	}
 
-	spent := jsc.JSValueToNumber(ctx, spent_value, nil)
+	spent := jsc.JSValueToNumber(cast(jsc.JSContextRef)ctx, spent_value, nil)
 
 	if !(spent >= 0.1) {
 		msg := fmt.tprintf("setup: the spin burned %v s of thread CPU, not 0.1 s; the clock is broken", spent)
