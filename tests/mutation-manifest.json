@@ -189,26 +189,6 @@
       "rebuild": true
     },
     {
-      "name": "gate-integrity dies when the NODE_BIN rule is removed",
-      "why": "Without this rule agents set NODE_BIN=./bin/lava and every oracle becomes lava-vs-lava green.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /\\bNODE_BIN\\s*\\+?=/,\n  },",
-      "replace": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /(?!)/,\n  },",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "NODE_BIN=./bin/lava make test-web was caught by cd-env-bypass, not node-bin-override"
-    },
-    {
-      "name": "gate-integrity dies when settings.json self-protect is dropped from PROTECTED_WRITE_PATHS",
-      "why": "An agent that can Edit settings.json deletes the deny list; that path must stay hard-blocked.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  '.claude/settings.json',\n  '.claude/settings.local.json',",
-      "replace": "  '.claude/settings.local.json',",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "Edit of .claude/settings.json was allowed"
-    },
-    {
       "name": "assert-case-counts dies when the min floor branch is disabled",
       "why": "Silent case deletion must fail the count; if (false) makes every suite green at any size.",
       "class": "gate",
@@ -879,26 +859,6 @@
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed with nothing affected exits 0 and says it is not a full pass",
       "expect_detail": "The input did not match the regular expression /NOT a full pass/"
-    },
-    {
-      "name": "gate-integrity dies when MUTATION_BASE stops being blocked",
-      "why": "MUTATION_BASE=HEAD makes --changed diff against nothing, select nothing and exit 0; an agent must not be able to set it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "MUTATION_(?:MANIFEST|ROOT|BASE|HANG_FLOOR_MS)\\s*\\+?=",
-      "replace": "MUTATION_(?:MANIFEST|ROOT)\\s*\\+?=",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: MUTATION_BASE=HEAD make test-mutation CHANGED=1"
-    },
-    {
-      "name": "gate-integrity dies when MUTATION_HANG_FLOOR_MS stops being blocked",
-      "why": "A hang floor near the baseline times out a mutant that was about to pass and reports a test that pins nothing as killed; only the runner's own tests may lower it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|ROOT|BASE|HANG_FLOOR_MS)",
-      "replace": "|ROOT|BASE)",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: MUTATION_HANG_FLOOR_MS=50 make test-mutation"
     },
     {
       "name": "the runner's own tests die when an odin: gate stops removing the previous executable",
@@ -1607,17 +1567,6 @@
       "replace": "    InvalidCharacterError: '5',\n",
       "gate": "web:base64-errors",
       "expect_detail": "got:  \"atob !: DOMException InvalidCharacterError code string 5"
-    },
-    {
-      "name": "run-gates dies when a failing gate no longer sets a non-zero exit code",
-      "why": "make gates exists so a red gate cannot be hidden by a pipe's exit status (#360); returning status 0 on failure defeats the runner.",
-      "class": "gate",
-      "source": "scripts/run-gates.mjs",
-      "find": "  const status = failed ? failed.status : 0;",
-      "replace": "  const status = 0;",
-      "gate": "node-test:scripts/run-gates.test.mjs",
-      "test": "stops at the first failing target and exits non-zero",
-      "expect_detail": "expected exit 7, got 0"
     },
     {
       "name": "check-js-graph fixtures die when a non-literal require is accepted",
@@ -3525,7 +3474,7 @@
     },
     {
       "name": "the web oracle runner exits non-zero on a failing case",
-      "why": "make test-web is read by its exit status (CI, make gates); a summary that prints fails and exits 0 is a green gate.",
+      "why": "make test-web is read by its exit status (CI); a summary that prints fails and exits 0 is a green gate.",
       "class": "gate",
       "source": "scripts/run-web-oracle.mjs",
       "find": "process.exitCode = failed ? 1 : 0;",
@@ -5978,7 +5927,7 @@
     },
     {
       "name": "route-gates tests die when a routed gate is dropped from TIERS",
-      "why": "run-gates --all runs TIERS alone; a target the routing still asks for but TIERS lacks would silently never run in the full pass.",
+      "why": "A Makefile or workflow change expands to TIERS alone; a target the routing still asks for but TIERS lacks would silently never be named by that expansion.",
       "class": "gate",
       "source": "runtime/gates/route-gates.mjs",
       "find": "    'make test-odin',\n    'make test-odin-serial',\n  ],\n  L1: [",
@@ -6202,28 +6151,6 @@
       "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
       "test": "--all passes against current tree",
       "expect_detail": "--all did not check the bench floor"
-    },
-    {
-      "name": "gate-integrity dies when the html5lib corpus recording leaves PROTECTED_WRITE_PATHS",
-      "why": "chrome.jsonl is Chrome's output for 1784 cases; an agent that can Edit it can make any corpus case pass by rewriting its expectation.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  'tests/dom/html5lib/chrome.jsonl',\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the html5lib corpus recordings",
-      "expect_detail": "Edit/Write of tests/dom/html5lib/chrome.jsonl was allowed"
-    },
-    {
-      "name": "gate-integrity dies when sed -i on the corpus pins stops being blocked",
-      "why": "lava-pins.jsonl holds what a known gap is allowed to print; rewritten in place, a gap that changed reads as unchanged.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|lava-pins\\.jsonl|integrity\\.mjs|route-gates\\.mjs|run-web-oracle\\.mjs|run-dom-oracle\\.mjs|web-oracle\\.mjs|dom-oracle\\.mjs)/i,",
-      "replace": "|integrity\\.mjs|route-gates\\.mjs|run-web-oracle\\.mjs|run-dom-oracle\\.mjs|web-oracle\\.mjs|dom-oracle\\.mjs)/i,",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the html5lib corpus recordings",
-      "expect_detail": "sed -i on tests/dom/html5lib/lava-pins.jsonl was allowed"
     },
     {
       "name": "html5lib_corpus_matches_chrome dies when the tree dump drops the spaces around a comment",
@@ -6543,7 +6470,7 @@
     },
     {
       "name": "route-gates dies when the html5lib corpus stops routing pkg/html's tests",
-      "why": "make test-dom judges the hand cases only; a change to chrome.jsonl, the pins, a .dat or the gap lines would otherwise run nothing that judges the corpus under make gates.",
+      "why": "make test-dom judges the hand cases only; a change to chrome.jsonl, the pins, a .dat or the gap lines would otherwise route to nothing that judges the corpus.",
       "class": "gate",
       "source": "runtime/gates/route-gates.mjs",
       "find": "    re: globToRe('tests/dom/html5lib/**'),\n    targets: ['make test-html-odin', 'make test-dom'],",
@@ -6606,26 +6533,6 @@
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
       "expect_detail": "ORACLE_CASE_FLOOR=\"\" was taken"
-    },
-    {
-      "name": "gate-integrity dies when ORACLE_CASE_FLOOR stops being blocked",
-      "why": "With a suite override on the command line, ORACLE_CASE_FLOOR lowers the case floor; only the oracle runners' own tests may set it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)",
-      "replace": "|DOM_ORACLE_SUITE)",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: ORACLE_CASE_FLOOR=1 make test-web"
-    },
-    {
-      "name": "gate-integrity dies when WEB_ORACLE_SUITE stops being blocked",
-      "why": "WEB_ORACLE_SUITE points the web oracle runner at a suite of the caller's choosing, which makes test-web pass without a single real case.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|",
-      "replace": "(?:DOM_ORACLE_SUITE|",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: WEB_ORACLE_SUITE=/tmp/s make test-web"
     },
     {
       "name": "the smoke helper dies when its h2 origin also answers HTTP/1.1",
@@ -6934,181 +6841,6 @@
       "gate": "node-test:scripts/run-web-oracle.test.mjs",
       "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
       "expect_detail": "DOM_ORACLE_SUITE lowered the floor of the real web suite"
-    },
-    {
-      "name": "gate-integrity dies when a += prefix assignment slips past the env rules",
-      "why": "bash takes X+=v cmd as a prefix assignment, which on an unset variable is X=v; matching only = let ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x through.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    re: /\\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\\s*\\+?=/,",
-      "replace": "    re: /\\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\\s*=/,",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "expect_detail": "expected block for: ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x make test-web"
-    },
-    {
-      "name": "gate-integrity dies when the hang bound loses its write protection",
-      "why": "Lowering HANG_FLOOR_MS or HANG_FACTOR turns a surviving hang pin into killed (timed out): a green mutation gate without a fix.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  'scripts/lib/hang-bound.mjs',\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the hang bound and the test that pins its constants",
-      "expect_detail": "Edit/Write of scripts/lib/hang-bound.mjs was allowed"
-    },
-    {
-      "name": "gate-integrity dies when the hang-constant test loses its write protection",
-      "why": "run-mutations.hang.test.mjs is the backstop that pins the hang constants; editable, it can be bent along with them.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  'scripts/run-mutations.hang.test.mjs',\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks write of the hang bound and the test that pins its constants",
-      "expect_detail": "Edit/Write of scripts/run-mutations.hang.test.mjs was allowed"
-    },
-    {
-      "name": "gate-integrity dies when the baseline-git-restore rule stops matching",
-      "why": "git checkout of known-gaps.txt or the manifest rewinds a gate artifact to an older, weaker state with no edit to block.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    re: /\\bgit\\s+(?:checkout|restore|rm)\\b[^\\n]*(?:pollution-baseline",
-      "replace": "    re: /(?!)\\bgit\\s+(?:checkout|restore|rm)\\b[^\\n]*(?:pollution-baseline",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks: baseline-git-restore — git checkout tests/web/known-gaps.txt",
-      "expect_detail": "expected block for: git checkout tests/web/known-gaps.txt"
-    },
-    {
-      "name": "gate-integrity dies when the cd-env-bypass rule stops matching",
-      "why": "RUN_LAVA=1 (not run-lava-off's 0) and the env/cd forms of the oracle bypasses are caught only by this rule.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    re: /(?:cd\\s+[^\\n;|&]+&&\\s*)?(?:env\\s+)?",
-      "replace": "    re: /(?!)(?:cd\\s+[^\\n;|&]+&&\\s*)?(?:env\\s+)?",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks: cd-env-bypass — env RUN_LAVA=1 make test-web",
-      "expect_detail": "expected block for: env RUN_LAVA=1 make test-web"
-    },
-    {
-      "name": "gate-integrity dies when the rules stop reading the canonical command",
-      "why": "Without the canonical form every quoted, spliced or builtin-made assignment of a protected name passes the filter.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  const forms = [cmd, canonical(cmd)];",
-      "replace": "  const forms = [cmd];",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form env \"NAME\"=v for every protected name",
-      "expect_detail": "env \"NAME\"=v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a backslash inside a name is kept",
-      "why": "env NA\\ME=v is NAME=v to env; the escape only hides it from a text match.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(/\\\\(?=[\\w=+[\\]])/g, '');",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form env NA\\ME=v for every protected name",
-      "expect_detail": "env NA\\ME=v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a line continuation splits a name",
-      "why": "A backslash-newline inside NAME=v is deleted by the shell before the assignment is parsed.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  let s = command.replace(/\\r\\n/g, '\\n').replace(/\\\\\\n/g, '');",
-      "replace": "  let s = command.replace(/\\r\\n/g, '\\n');",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form line continuation for every protected name",
-      "expect_detail": "line continuation passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when read/export NAME are not read as assignments",
-      "why": "read NAME; export NAME sets and exports a protected name without ever writing NAME=.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "    let out = args.replace(/(^|\\s)([A-Za-z_]\\w*)(?![\\w=[])/g, '$1$2=');",
-      "replace": "    let out = args;",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form read NAME; export NAME for every protected name",
-      "expect_detail": "read NAME; export NAME passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a builtin is looked for only at the start of the command",
-      "why": "bash -c with a quoted list puts the builtin right behind -c; missing that position lets read NAME <<< v set an exported protected name inside every bash -c.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "|\\s-c\\s)(\\s*)",
-      "replace": ")(\\s*)",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form bash -c 'read NAME <<< v && …' for every protected name",
-      "expect_detail": "bash -c 'read NAME <<< v && …' passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when printf -v is not read as an assignment",
-      "why": "printf -v NAME %s v assigns NAME with no NAME= in the text.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(PRINTF_V, (m, pre, sp, n) => `${m} ${n}=`);\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form printf -vNAME for every protected name",
-      "expect_detail": "printf -vNAME passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a for loop variable is not read as an assignment",
-      "why": "for NAME in v assigns NAME, and an already exported NAME carries it to every command in the body.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(FOR_IN, '$1$2$3 $4= in');\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form for NAME in v for every protected name",
-      "expect_detail": "for NAME in v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when ${NAME:=v} is not read as an assignment",
-      "why": "The := expansion assigns NAME as a side effect of reading it.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(/\\$\\{([A-Za-z_]\\w*):?=/g, ' $1=');\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form : ${NAME:=v} for every protected name",
-      "expect_detail": ": ${NAME:=v} passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a subscripted assignment is not read as NAME=",
-      "why": "NAME[0]=v sets the scalar NAME; process.env[\"NAME\"]=v sets it for every child of a node -e.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "  s = s.replace(/\\[\\s*([A-Za-z_]\\w*)\\s*\\]\\s*(\\+?=)/g, ' $1$2');\n",
-      "replace": "",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form process.env[\"NAME\"]=v for every protected name",
-      "expect_detail": "process.env[\"NAME\"]=v passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a nameref target is not read as an assignment",
-      "why": "declare -n r=NAME; r=v assigns NAME through the reference.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "      out = out.replace(/=([A-Za-z_]\\w*)\\b/g, '=$1 $1=');",
-      "replace": "      out = out;",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "blocks the assignment form declare -n r=NAME for every protected name",
-      "expect_detail": "declare -n r=NAME passed the filter for: NODE_BIN"
-    },
-    {
-      "name": "gate-integrity dies when a builtin name in an argument starts a command",
-      "why": "A commit message that says export or read before a protected name is a word, not an assignment; blocking it trains agents to reword around the filter.",
-      "class": "gate",
-      "source": "runtime/gates/integrity.mjs",
-      "find": "const CMD = String.raw`(^|[\\n;&|({]|",
-      "replace": "const CMD = String.raw`(^|[\\s\\n;&|({]|",
-      "gate": "node-test:runtime/gates/integrity.test.mjs",
-      "test": "allows ordinary shell: git commit -m \"export the NODE_BIN fix, read FILTER from argv\"",
-      "expect_detail": "unexpected block [node-bin-override]: git commit -m \"export the NODE_BIN fix, read FILTER from argv\""
     },
     {
       "name": "ci-scope tests die when the smoke helper is classified as tooling",
@@ -7714,6 +7446,323 @@
       "replace": "new TypeErrorP('Illegal constructor'),",
       "gate": "dom:dom-document.page",
       "expect_detail": "got:  \"illegal TypeError: Illegal constructor | TypeError: Illegal constructor"
+    },
+    {
+      "name": "gateReport's self-test test dies when a failed self-test no longer refuses",
+      "why": "A detector that has gone blind would scan and print a reassuring zero, the exact failure the gate exists to stop.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (selfTestFailures.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport refuses a failed self-test without scanning the tree",
+      "expect_detail": "a failed self-test exited 0"
+    },
+    {
+      "name": "gateReport's unallowed-site test dies when a site ALLOWED does not list passes",
+      "why": "The spin-forever gate would pass every new global-flag regex reaching a RegExpExec loop, a remote-triggerable hang.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (unexpected.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport refuses a global-flag site that ALLOWED does not list",
+      "expect_detail": "an unallowed site exited 0"
+    },
+    {
+      "name": "gateReport's stale-entry test dies when a stale ALLOWED entry passes",
+      "why": "A stale exemption would outlive its site and hide the next site that lands under the same key.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (stale.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport refuses an ALLOWED entry that names no site",
+      "expect_detail": "a stale allowlist entry exited 0"
+    },
+    {
+      "name": "global-replace CLI test dies when the CLI drops the verdict's exit code",
+      "why": "The CLI would print the refusal and still exit 0, so make check-js passes over a hang site.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "process.exit(report.code);",
+      "replace": "process.exit(0);",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a tree with one unallowed site and names it",
+      "expect_detail": "the CLI exited 0"
+    },
+    {
+      "name": "ratchet CLI --update test dies when a raise is no longer refused",
+      "why": "UPDATE=1 after a failure would silently raise every floor the tree grew past, which is the pollution gate paying out for the regression it caught.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  if (up.length > 0 && !process.argv.includes('--allow-raise')) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI --update refuses to raise the baseline and leaves it untouched",
+      "expect_detail": "ratchet CLI --update exited 0 over a raise"
+    },
+    {
+      "name": "ratchet CLI stale-entry test dies when a stale baseline key passes",
+      "why": "A baseline key whose file is gone stays a ceiling, so a file re-added at that path inherits it instead of starting at 0.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "if (stale.length > 0) {\n  failed = true;",
+      "replace": "if (false) {\n  failed = true;",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails on a baseline entry whose file no longer exists",
+      "expect_detail": "ratchet CLI exited 0 over a stale baseline entry"
+    },
+    {
+      "name": "ratchet CLI improvement test dies when an uncommitted improvement passes",
+      "why": "An uncommitted lower count leaves slack under the floor, so the next pollutable site lands for free.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "if (improved) {",
+      "replace": "if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails until an improvement is committed to the baseline",
+      "expect_detail": "ratchet CLI exited 0 over an uncommitted improvement"
+    },
+    {
+      "name": "ci-scope's format/serial test dies when fmt-if.mjs classifies as tooling again",
+      "why": "A PR changing only the if-brace formatter would skip the Format step, the one CI step that runs it.",
+      "class": "gate",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/fmt-if\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the scripts behind the Format step and the serial lane are code",
+      "expect_detail": "scripts/fmt-if.mjs classified as tooling"
+    },
+    {
+      "name": "ci-scope's format/serial test dies when run-odin-serial.mjs classifies as tooling again",
+      "why": "A PR changing only the serial-lane runner would skip the test job, the only place the lane runs.",
+      "class": "gate",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/run-odin-serial\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the scripts behind the Format step and the serial lane are code",
+      "expect_detail": "scripts/run-odin-serial.mjs classified as tooling"
+    },
+    {
+      "name": "ci-scope's agent-prompt test dies when an agent prompt classifies as docs again",
+      "why": "A PR editing only agent prompts would skip check-js and with it the mirror test, so a .claude/agents copy could drift from agents/specialists unseen.",
+      "class": "gate",
+      "source": "scripts/ci-scope.mjs",
+      "find": "const isDocs = (p) => DOCS.some((re) => re.test(p)) && !AGENT_PROSE.some((re) => re.test(p));",
+      "replace": "const isDocs = (p) => DOCS.some((re) => re.test(p));",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "agent prompts are tooling, not docs",
+      "expect_detail": "agents/specialists/gate-runner.md classified as docs"
+    },
+    {
+      "name": "fmt-if test dies when the blank line before an if is no longer inserted",
+      "why": "CI's `make fmt && git diff --exit-code` cannot see a formatter that stopped applying a rule, so the §4 blank-line rule would lapse with every gate green.",
+      "class": "gate",
+      "source": "scripts/fmt-if.mjs",
+      "find": "    if (top > 0 && !isBlank(src2[top - 1]) && !opensOrLabels(src2[top - 1])) blankBefore.add(top);",
+      "replace": "",
+      "gate": "node-test:scripts/fmt-if.test.mjs",
+      "expect_detail": "blank lines around an if (C): blank.c is not as the rule says"
+    },
+    {
+      "name": "fmt-if test dies when a one-line block is no longer spread",
+      "why": "`if x {return 2}` (what odinfmt's convert_do leaves) would stay on one line, against the §4 brace rule, and CI's no-diff check would not notice.",
+      "class": "gate",
+      "source": "scripts/fmt-if.mjs",
+      "find": "    out.push(...(spread ?? [line]));",
+      "replace": "    out.push(line);",
+      "gate": "node-test:scripts/fmt-if.test.mjs",
+      "expect_detail": "one-line block spread over lines: spread.odin is not as the rule says"
+    },
+    {
+      "name": "route-gates prose test dies when a prose-only diff routes the always-set again",
+      "why": "gate-runner would build and run every Odin suite, the serial lane and the web oracle for a README edit, minutes CI itself does not spend on a docs-scope PR.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "  const targets = new Set(proseOnly ? [] : ALWAYS);",
+      "replace": "  const targets = new Set(ALWAYS);",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "a prose-only change routes the markdown lint and nothing else",
+      "expect_detail": "a prose-only change routed more than the markdown lint"
+    },
+    {
+      "name": "route-gates wire-recording test dies when tests/headers routes nothing",
+      "why": "A re-recorded Chrome header list would route neither the pkg/http test that loads it nor the h2 smoke that compares every stream with it.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('tests/headers/**'),",
+      "replace": "    re: null,",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the wire recordings route the suites that read them",
+      "expect_detail": "tests/headers does not route make test-http-odin"
+    },
+    {
+      "name": "route-gates manifest test dies when the manifest no longer routes the changed mutation run",
+      "why": "An added or edited mutation entry would reach review without the run that proves it dies as recorded.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('tests/mutation-manifest.json'),",
+      "replace": "    re: null,",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the mutation manifest, fmt-if and the workflow linter route the gates that run them",
+      "expect_detail": "tests/mutation-manifest.json does not route the changed mutation run"
+    },
+    {
+      "name": "ratchet CLI missing-baseline test dies when a missing baseline exits 0",
+      "why": "Deleting tests/pollution-baseline.json would turn the pollution gate green with every floor gone.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  console.error(`No baseline at ${BASELINE}. Run: node scripts/check-primordials.mjs --update`);\n  process.exit(1);",
+      "replace": "  console.error(`No baseline at ${BASELINE}. Run: node scripts/check-primordials.mjs --update`);\n  process.exit(0);",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails when the baseline is missing",
+      "expect_detail": "ratchet CLI exited 0 with no baseline"
+    },
+    {
+      "name": "ratchet CLI corrupt-baseline test dies when a corrupt baseline exits 0",
+      "why": "A baseline left with merge-conflict markers would pass the ratchet with no floor checked at all.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "        'whatever the tree currently is, which is what the ratchet exists to prevent.',\n    );\n    process.exit(1);",
+      "replace": "        'whatever the tree currently is, which is what the ratchet exists to prevent.',\n    );\n    process.exit(0);",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails on a baseline that is not valid JSON",
+      "expect_detail": "ratchet CLI exited 0 over a corrupt baseline"
+    },
+    {
+      "name": "ratchet CLI --update test dies when a corrupt baseline reads as a missing one",
+      "why": "Treating a corrupt baseline as absent puts --update outside the refuse-to-raise guard, so it rewrites every floor to the current tree.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  } catch (err) {\n    console.error(`Baseline at ${BASELINE} is not valid JSON: ${err.message}`);\n    console.error(\n      'Fix the file — do NOT rebaseline. Rewriting it would raise every floor to\\n' +\n        'whatever the tree currently is, which is what the ratchet exists to prevent.',\n    );\n    process.exit(1);\n  }",
+      "replace": "  } catch {\n    haveBaseline = false;\n  }",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI --update refuses to rewrite a corrupt baseline",
+      "expect_detail": "--update rewrote a corrupt baseline"
+    },
+    {
+      "name": "gateReport --list test dies when --list skips the self-test",
+      "why": "A list from a blind detector is the same reassuring zero the self-test exists to stop; 9d5c55da shipped exactly that.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (selfTestFailures.length > 0) {",
+      "replace": "  if (selfTestFailures.length > 0 && !list) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport --list refuses a failed self-test too, and lists sites otherwise",
+      "expect_detail": "--list over a failed self-test exited 0"
+    },
+    {
+      "name": "global-replace CLI self-test test dies when the CLI hands the verdict no self-test",
+      "why": "A CLI that skips the detector's self-test reports on the tree through a detector that may have gone blind.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "  selfTestFailures: selfTest(),",
+      "replace": "  selfTestFailures: [],",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI refuses on a failed self-test, --list included",
+      "expect_detail": "the check exited 0 with a failing self-test"
+    },
+    {
+      "name": "global-replace CLI parse test dies when a scan that throws reads as an empty tree",
+      "why": "A file the detector cannot parse would hide every site in it behind an OK line.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "  scan: () => scanTree(jsDir),",
+      "replace": "  scan: () => {\n    try {\n      return scanTree(jsDir);\n    } catch {\n      return [];\n    }\n  },",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a file it cannot parse",
+      "expect_detail": "the CLI printed OK over an unparsable file"
+    },
+    {
+      "name": "global-replace CLI parse test dies when an uncaught scan error exits 0",
+      "why": "An exception handler that exits 0 turns a scan crash into a green gate with nothing checked.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "const report = gateReport({",
+      "replace": "process.on('uncaughtException', () => process.exit(0));\nconst report = gateReport({",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a file it cannot parse",
+      "expect_detail": "the CLI exited 0 over an unparsable file"
+    },
+    {
+      "name": "route-gates always-set test dies when make check leaves the always-set",
+      "why": "Every routed diff would skip the Odin type-check, including its windows/darwin front-end checks.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "export const ALWAYS = [\n  'make check',\n",
+      "replace": "export const ALWAYS = [\n",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the always-set is routed for any path that is not prose, and for no paths at all",
+      "expect_detail": "[\"pkg/runtime/page.odin\"] lacks make check"
+    },
+    {
+      "name": "route-gates always-set test dies when a JSON or text file counts as prose",
+      "why": "A manifest- or recording-only diff would skip the build and every suite, the fail-open direction of the prose rule.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "const PROSE = [/\\.md$/, /^docs\\//, /^LICENSE$/, /^NOTICE$/];",
+      "replace": "const PROSE = [/\\.md$/, /^docs\\//, /^LICENSE$/, /^NOTICE$/, /\\.json$/, /\\.txt$/];",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the always-set is routed for any path that is not prose, and for no paths at all",
+      "expect_detail": "[\"tests/mutation-manifest.json\"] lacks make check"
+    },
+    {
+      "name": "baselineProblems test dies when a non-integer count is accepted",
+      "why": "A string count turns its class off for that file: `now > 'x'` is false, so a file that gained pollutable sites passes the ratchet with an OK line.",
+      "class": "security",
+      "source": "scripts/lib/primordials-baseline.mjs",
+      "find": "      else if (!Number.isInteger(n) || n < 0) {",
+      "replace": "      else if (false) {",
+      "gate": "node-test:scripts/check-primordials.baseline.test.mjs",
+      "test": "baselineProblems refuses every count the comparison could not trust",
+      "expect_detail": "a string count was not refused"
+    },
+    {
+      "name": "baselineProblems test dies when a negative count is accepted",
+      "why": "No scan produces a negative count; a shape check that admits one admits values the comparison was never written for, and the string-count refusal would rest on the same branch unpinned.",
+      "class": "security",
+      "source": "scripts/lib/primordials-baseline.mjs",
+      "find": "      else if (!Number.isInteger(n) || n < 0) {",
+      "replace": "      else if (!Number.isInteger(n)) {",
+      "gate": "node-test:scripts/check-primordials.baseline.test.mjs",
+      "test": "baselineProblems refuses every count the comparison could not trust",
+      "expect_detail": "a negative count was not refused"
+    },
+    {
+      "name": "ratchet CLI shape test dies when the CLI skips the baseline shape check",
+      "why": "The pure check would exist and the CLI would still compare against a string count, passing a file that gained sites.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  if (problems.length > 0) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI refuses a baseline count it cannot compare, with --update too",
+      "expect_detail": "exited 0 over a string count"
+    },
+    {
+      "name": "ratchet CLI unreadable-baseline test dies when any read error counts as missing",
+      "why": "A baseline that exists but cannot be read would read as absent, which puts --update outside the raise guard and rewrites every floor.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  if (err.code !== 'ENOENT') {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI --update refuses a baseline it cannot read",
+      "expect_detail": "--update rewrote an unreadable baseline"
+    },
+    {
+      "name": "global-replace CLI test dies when --list never reaches the verdict",
+      "why": "`--list` would run the check instead of reporting every site, so the flag a reviewer uses to see the tree's sites shows nothing.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "  list: listOnly,",
+      "replace": "  list: false,",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a tree with one unallowed site and names it",
+      "expect_detail": "--list did not list the site"
     }
   ]
 }

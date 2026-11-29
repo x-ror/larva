@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compare, raises, totals } from './lib/primordials-baseline.mjs';
+import { baselineProblems, compare, raises, totals } from './lib/primordials-baseline.mjs';
 
 const at = (o = {}) => ({ method: 0, invoke: 0, accessor: 0, global: 0, ...o });
 
@@ -60,8 +60,9 @@ test('a baseline entry with no file is reported stale', () => {
 });
 
 test('raises() names every class that would move up, and nothing else', () => {
-  // The mutation: inverting the refuse-to-raise condition, which let `--update`
-  // silently raise every floor.
+  // What the refuse-to-raise condition reads. The condition itself, and that `--update`
+  // leaves the baseline alone when it fires, live in the CLI and are pinned there by
+  // "ratchet CLI --update refuses to raise the baseline" (check-primordials.test.mjs).
   const up = raises(
     { 'a.js': at({ method: 5, global: 1 }) },
     { 'a.js': at({ method: 4, global: 9 }) },
@@ -93,4 +94,26 @@ test('totals sums per class and overall', () => {
   });
   assert.deepEqual(perKind, { method: 1, invoke: 0, accessor: 3, global: 2 });
   assert.equal(total, 6);
+});
+
+// A count the comparison cannot read turns its class off: `now > 'x'` and `now < 'x'` are
+// both false, so a file with `"method": "x"` gained sites and still passed. The shape is
+// checked once after parsing; every entry below must be refused, naming file and class.
+test('baselineProblems refuses every count the comparison could not trust', () => {
+  for (const [label, entry, want] of [
+    ['a string count', at({ method: 'x' }), 'a.js: method is "x"'],
+    ['a negative count', at({ invoke: -1 }), 'a.js: invoke is -1'],
+    ['a fractional count', at({ accessor: 1.5 }), 'a.js: accessor is 1.5'],
+    ['a null count', at({ global: null }), 'a.js: global is null'],
+    ['an unknown class', { ...at(), mehtod: 1 }, 'a.js: mehtod is not a class'],
+    ['an entry that is not an object', 3, 'a.js: entry is 3'],
+  ]) {
+    const got = baselineProblems({ 'a.js': entry });
+    assert.equal(got.length, 1, `${label} was not refused: ${JSON.stringify(got)}`);
+    assert.ok(got[0].startsWith(want), `${label}: ${got[0]}`);
+  }
+  assert.ok(baselineProblems([]).length > 0, 'an array baseline was accepted');
+  // What the real file holds, and a class missing from an entry: that reads as 0, which
+  // fails closed, and is how a newly added class arrives before --update records it.
+  assert.deepEqual(baselineProblems({ 'a.js': at({ method: 4 }), 'b.js': { method: 1 } }), []);
 });

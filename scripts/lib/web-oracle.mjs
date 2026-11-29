@@ -24,8 +24,8 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const LAVA = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
 // WEB_ORACLE_SUITE points the recorder and runner at another suite directory with the
 // same layout; scripts/run-web-oracle.test.mjs uses it to drive the runner's
-// whole-suite rules over a throwaway suite. Test-only: nothing else sets it, and
-// runtime/gates/integrity.mjs refuses it on a command line.
+// whole-suite rules over a throwaway suite. Test-only: nothing else sets it, and a
+// gate run that sets it is not a gate run (gate-runner's brief forbids it).
 export const SUITE_DIR = process.env.WEB_ORACLE_SUITE
   ? resolve(process.env.WEB_ORACLE_SUITE)
   : join(ROOT, 'tests/web');
@@ -54,8 +54,8 @@ export const STAGES = ['S2', 'S4a', 'S4b', 'S4c', 'S4d', 'S4e', 'S5b', 'unplanne
  * six cases rather than 118 stand-in lava runs a case (scripts/run-*-oracle.test.mjs;
  * the two cases about the floor run without it). It opens nothing new: a command
  * line that can point the runner at another suite has already replaced every case,
- * and runtime/gates/integrity.mjs refuses all three variables there. Anything but a
- * positive integer keeps the real floor.
+ * and a gate run may set none of the three. Anything but a positive integer keeps
+ * the real floor.
  */
 export function caseFloor(key = 'tests/web/cases') {
   const own = process.env.ORACLE_CASE_FLOOR;

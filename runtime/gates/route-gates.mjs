@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Agent system — path→gate routing — path → gate routing.
+// Agent system — path → gate routing.
 //
 // Generates the effective route table from changed paths. Source of truth is
-// this script + Makefile/ci awareness; gates.md is documentation that should
-// match (diff with --check-doc).
+// this script + Makefile/ci awareness; agents/prompts/pr-gate-reference/gates.md
+// documents it and is kept in step by hand.
 //
 // Usage:
 //   node runtime/gates/route-gates.mjs [--tier L0|L1|L2] [path ...]
@@ -16,6 +16,8 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+const MUTATION_CHANGED = 'make test-mutation CHANGED=1';
 
 /** @type {Record<string, string[]>} */
 export const TIERS = {
@@ -47,9 +49,10 @@ export const TIERS = {
 };
 
 /**
- * Always-run mechanical set for any non-empty diff. Runs Odin type-check, binary build,
- * the Odin tests of cmd/lava, pkg/runtime, pkg/adapters and pkg/jsc (threaded), the serial
- * lane (the *_serial_test.odin tests on one runner thread), and the Chrome Web oracle.
+ * Always-run mechanical set for any diff that is not prose only (an empty one included).
+ * Runs Odin type-check, binary build, the Odin tests of cmd/lava, pkg/runtime,
+ * pkg/adapters and pkg/jsc (threaded), the serial lane (the *_serial_test.odin tests on
+ * one runner thread), and the Chrome Web oracle.
  */
 export const ALWAYS = [
   'make check',
@@ -58,6 +61,12 @@ export const ALWAYS = [
   'make test-odin-serial',
   'make test-web',
 ];
+
+// Prose: the paths scripts/ci-scope.mjs reads as docs. A diff of nothing else cannot
+// move a build or a suite, so it skips ALWAYS (an agent prompt still routes the node
+// suite through its own row below, for the mirror test).
+const PROSE = [/\.md$/, /^docs\//, /^LICENSE$/, /^NOTICE$/];
+const isProse = (p) => PROSE.some((re) => re.test(p));
 
 /**
  * Route rules: each entry is { re: RegExp, targets: string[], predicate?: string }
@@ -203,8 +212,22 @@ const ROUTES = [
     targets: ['make test-scripts'],
   },
   {
-    re: globToRe('{runtime,agents}/**'),
+    re: globToRe('{runtime,agents,.claude}/**'),
     targets: ['make test-scripts'],
+  },
+  {
+    // Each the whole of one gate: `make fmt` runs fmt-if.mjs, check-actions is actionlint.
+    re: globToRe('scripts/fmt-if.mjs'),
+    targets: ['make fmt'],
+  },
+  {
+    re: globToRe('scripts/check-actions.mjs'),
+    targets: ['make check-actions'],
+  },
+  {
+    // The manifest itself: an entry added or changed is what CHANGED=1 re-applies.
+    re: globToRe('tests/mutation-manifest.json'),
+    targets: [MUTATION_CHANGED],
   },
   {
     re: globToRe('bench/**'),
@@ -277,6 +300,17 @@ const ROUTES = [
     targets: ['make test-html-odin', 'make test-dom'],
   },
   {
+    // The wire oracle: pkg/http's tests #load the request headers and the h2 preface,
+    // pkg/tls's the ClientHello (test-http-odin runs both), and the h2 smoke compares
+    // every stream with tests/headers.
+    re: globToRe('tests/headers/**'),
+    targets: ['make test-http-odin', 'make test-page-fetch-h2-smoke'],
+  },
+  {
+    re: globToRe('tests/{tls,h2}/**'),
+    targets: ['make test-http-odin'],
+  },
+  {
     // Linux only, as the transport is; make check type-checks pkg/http but runs nothing.
     re: globToRe('pkg/http/**'),
     targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-page-fetch-h2-smoke'],
@@ -323,8 +357,6 @@ const ROUTES = [
   },
 ];
 
-const MUTATION_CHANGED = 'make test-mutation CHANGED=1';
-
 function mutationSources() {
   const p = join(ROOT, 'tests/mutation-manifest.json');
   if (!existsSync(p)) return new Set();
@@ -338,9 +370,10 @@ function mutationSources() {
  */
 export function routePaths(paths) {
   const mut = mutationSources();
-  const targets = new Set(ALWAYS);
-  const matched = [];
   const norm = paths.map((p) => p.replace(/\\/g, '/').replace(/^\.\//, ''));
+  const proseOnly = norm.length > 0 && norm.every(isProse);
+  const targets = new Set(proseOnly ? [] : ALWAYS);
+  const matched = [];
 
   for (const p of norm) {
     if (mut.has(p)) {

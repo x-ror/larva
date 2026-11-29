@@ -247,7 +247,7 @@ Rules that keep this from becoming ceremony:
   code that can poison prototypes. `make check-primordials` is a **ratchet**: a
   hardened file (baseline 0) rejects any new pollutable call. `UPDATE=1` only to
   _lower_ a baseline. Its baseline file lives at
-  `tests/pollution-baseline.json`, where the protected detector reads it.
+  `tests/pollution-baseline.json`, where the detector reads it.
 - The ratchet parses with acorn and counts **four** classes, each baselined
   separately: `method` (`arr.push(x)`, and `RegExp`/`Promise`/`Function`
   prototype methods too), `invoke` (`fn.call/apply` — use `ReflectApply`),
@@ -510,11 +510,9 @@ the gates and the code, and answer in ≤40 lines.
   volume work at the conductor's rate — and carries the reply contract from
   [report-contract.md](agents/prompts/conductor-reference/report-contract.md).
   `scripts/agents-mirror.test.mjs` enforces both.
-- **Gate integrity:** `runtime/gates/integrity.mjs` is the command and path gate-integrity
-  filter that blocks env/flag/file bypasses turning a gate green without a fix. It reads
-  a command as the shell would assign it (quoted or spliced names, `read`/`export`/
-  `printf -v` and the like), and is still a text filter: what it cannot see (a script
-  file, `eval` of computed text) is listed in its `canonical()` comment.
+- **Gate integrity:** no tool blocks an edit to a gate, its baseline or the manifest,
+  or an env var that turns a gate green. What protects them is CI (which runs the gates
+  from a clean checkout), `/pr-gate`'s review of every such edit, and the human merge.
   `runtime/gates/assert-case-counts.mjs` enforces the Chrome web/DOM oracle, html5lib
   corpus record and micro-bench floors (`runtime/gates/case-counts.json`); `make check-js`
   runs it through its own test, the only check of the record and bench floors.

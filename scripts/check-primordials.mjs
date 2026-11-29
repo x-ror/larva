@@ -15,7 +15,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { KINDS, BASELINE, ROOT } from './lib/primordials-detect.mjs';
 import { scanTree } from './lib/primordials-scan.mjs';
 import { selfTest } from './lib/primordials-fixtures.mjs';
-import { compare, raises, totals } from './lib/primordials-baseline.mjs';
+import { baselineProblems, compare, raises, totals } from './lib/primordials-baseline.mjs';
 
 // --- report ----------------------------------------------------------------
 
@@ -46,13 +46,22 @@ const grandTotal = () => totals(counts).total;
 // which put `--update` outside the refuse-to-raise guard entirely — so a file with
 // git conflict markers in it (a large generated JSON that changes on every
 // hardening, so conflicts are likely) turned the tool's own advice, "run
-// --update", into an unguarded rebaseline of every floor.
+// --update", into an unguarded rebaseline of every floor. The same holds for a file
+// that exists and cannot be read (permissions, a directory in its place): only ENOENT
+// is missing. And a file that parses is not yet a baseline: a count that is not a
+// non-negative integer turns its class off (baselineProblems says how), so it is refused
+// in both modes too.
 let baseline = {};
 let haveBaseline = true;
 let raw = null;
 try {
   raw = readFileSync(BASELINE, 'utf8');
-} catch {
+} catch (err) {
+  if (err.code !== 'ENOENT') {
+    console.error(`Baseline at ${BASELINE} cannot be read: ${err.message}`);
+    console.error('Fix the file — do NOT rebaseline: --update would rewrite every floor.');
+    process.exit(1);
+  }
   haveBaseline = false;
 }
 if (raw !== null) {
@@ -63,6 +72,17 @@ if (raw !== null) {
     console.error(
       'Fix the file — do NOT rebaseline. Rewriting it would raise every floor to\n' +
         'whatever the tree currently is, which is what the ratchet exists to prevent.',
+    );
+    process.exit(1);
+  }
+  const problems = baselineProblems(baseline);
+  if (problems.length > 0) {
+    console.error(`Baseline at ${BASELINE} holds entries the ratchet cannot compare:`);
+    for (const p of problems) console.error(`  ${p}`);
+    console.error(
+      'Fix the file — do NOT rebaseline. A count that is not a non-negative integer\n' +
+        'turns its class off for that file, so a rebaseline would record whatever the\n' +
+        'tree gained meanwhile.',
     );
     process.exit(1);
   }

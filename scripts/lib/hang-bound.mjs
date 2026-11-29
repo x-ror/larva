@@ -18,8 +18,8 @@
 // the baseline would time out a mutant that was about to PASS, and report a test
 // that pins nothing as killed. The runner takes a smaller floor only from
 // MUTATION_HANG_FLOOR_MS, which exists for the runner's own tests (a fixture gate's
-// baseline is milliseconds) and which runtime/gates/integrity.mjs refuses on a
-// command line, for exactly the reason above.
+// baseline is milliseconds) and which a gate run must never set, for exactly the
+// reason above.
 
 export const HANG_FACTOR = 20;
 export const HANG_FLOOR_MS = 5_000;

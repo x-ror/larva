@@ -12,6 +12,39 @@
 
 import { KINDS } from './primordials-detect.mjs';
 
+// baselineProblems lists what makes a parsed baseline unusable, one line per entry:
+// `<file>: <class> is <value> …`. The comparisons below read a count with `>` and `<`, so
+// a count that is not a number turns its class OFF for that file — `now > 'x'` and
+// `now < 'x'` are both false, and a file that gained sites passed with an OK line. So
+// every count must be a non-negative integer, and the CLI refuses in both modes on any
+// line here: --update over such a file is no more a fix than over a corrupt one.
+//
+// A class MISSING from an entry is fine: it reads as 0, which fails closed, and it is
+// how a newly added class arrives before `--update --allow-raise` records it. A key that
+// is not a class is refused: the real file has none, and a misspelt class (`mehtod`)
+// would otherwise read as a count that is checked while checking nothing. Removing a
+// class from KINDS therefore means deleting its key from the baseline in the same change.
+export function baselineProblems(baseline) {
+  if (typeof baseline !== 'object' || baseline === null || Array.isArray(baseline)) {
+    return [`the baseline is ${JSON.stringify(baseline)}, not an object of per-file entries`];
+  }
+  const problems = [];
+  for (const [key, entry] of Object.entries(baseline)) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      problems.push(`${key}: entry is ${JSON.stringify(entry)}, not an object of class counts`);
+      continue;
+    }
+    for (const [kind, n] of Object.entries(entry)) {
+      if (!KINDS.includes(kind))
+        problems.push(`${key}: ${kind} is not a class (${KINDS.join(', ')})`);
+      else if (!Number.isInteger(n) || n < 0) {
+        problems.push(`${key}: ${kind} is ${JSON.stringify(n)}, not a non-negative integer`);
+      }
+    }
+  }
+  return problems;
+}
+
 // compare answers three questions at once, per file per CLASS:
 //   failures     — a class went UP; the ratchet's whole job
 //   improvements — a class went DOWN; the caller must commit the tighter floor
