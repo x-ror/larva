@@ -7,6 +7,16 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 
+// HANG_BOUND is the in-test fail timeout (testing.set_fail_timeout) of every test here
+// whose failure mode is "never returns": a loop parked in a blocking poll that nothing
+// wakes, or a driver that spins. Without it a regression shows up as a nameless CI job
+// timeout minutes later instead of a red test. Measured: the slowest of these tests
+// takes 21 ms (async_handoff_runs_posted_callback, max of 5 runs of the package, one
+// runner thread, taskset -c 0-3); 2 s is about 100x that, room for a loaded 4-core CI
+// runner, and still cuts a hang short. On timeout the runner cancels the test's thread
+// and reports "Test timed out after … (timeout setpoint: 2s)".
+HANG_BOUND :: 2 * time.Second
+
 Recorder :: struct {
 	events:        [dynamic]int,
 	interval_id:   Timer_ID,
@@ -707,42 +717,13 @@ refd_timer_keeps_loop_alive :: proc(t: ^testing.T) {
 	testing.expect(t, has_pending_work(&loop))
 }
 
-// --- Cross-thread wakeup ---
-// wakeup() must unblock a loop parked in platform_poll from another thread. This
-// is the primitive every background-worker feature (async DNS, thread-pool
-// offload) relies on; it regressed silently before #74 because nothing exercised
-// it (a worker would write the wakeup fd but the poll never woke).
-
-wakeup_worker :: proc(data: rawptr) {
-	loop := cast(^Loop)data
-	// Give the main thread time to reach the blocking poll, then wake it.
-	time.sleep(50 * time.Millisecond)
-	wakeup(loop)
-}
-
-@(test)
-wakeup_unblocks_blocking_poll :: proc(t: ^testing.T) {
-	loop := init()
-	defer destroy(&loop)
-
-	// Keep the worker handle (self_cleanup=false) and join it before destroy. Defers
-	// run LIFO, so this join runs before `destroy(&loop)`: otherwise destroy could
-	// close (and the OS reuse) the wakeup pipe fd while the worker's wakeup() write
-	// is still in flight, writing to an unrelated fd.
-	worker := thread.create_and_start_with_data(&loop, wakeup_worker, context, .Normal, false)
-	defer {
-		thread.join(worker)
-		thread.destroy(worker)
-	}
-
-	// Blocks until the worker calls wakeup(); reaching the next line proves the
-	// cross-thread wakeup woke the poll. (A regression hangs here — by design,
-	// since the whole point is that the poll must be wakeable.)
-	platform_poll(&loop, -1)
-	testing.expect(t, true)
-}
-
 // --- Cross-thread async-completion handoff (the primitive async DNS uses) ---
+// post_async must wake a loop parked in a blocking platform_poll from another thread:
+// it is the primitive every background-worker feature (async DNS, thread-pool offload)
+// relies on, and it regressed silently before #74 because nothing exercised it (a
+// worker would write the wakeup fd but the poll never woke). The tests below park the
+// loop with no timer, so only the wakeup can end the poll; a broken one hangs them,
+// which HANG_BOUND turns into a failure.
 
 Async_Arg :: struct {
 	loop: ^Loop,
@@ -759,6 +740,7 @@ async_worker :: proc(data: rawptr) {
 
 @(test)
 async_handoff_runs_posted_callback :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, HANG_BOUND)
 	loop := init()
 	defer destroy(&loop)
 
@@ -800,6 +782,7 @@ async_handoff_runs_posted_callback :: proc(t: ^testing.T) {
 // passed, and passed just as well with the fix reverted.
 @(test)
 run_until_idle_waits_out_a_stale_wakeup :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, HANG_BOUND)
 	loop := init()
 	defer destroy(&loop)
 
@@ -826,6 +809,7 @@ run_until_idle_waits_out_a_stale_wakeup :: proc(t: ^testing.T) {
 
 @(test)
 run_ignores_stale_wakeup_while_async_is_active :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, HANG_BOUND)
 	loop := init()
 	defer destroy(&loop)
 
@@ -873,6 +857,7 @@ pool_test_done :: proc(loop: ^Loop, user_data: rawptr) {
 
 @(test)
 threadpool_runs_work_offloop_and_completes_on_loop :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, HANG_BOUND)
 	loop := init()
 	defer destroy(&loop)
 
@@ -896,18 +881,6 @@ threadpool_runs_work_offloop_and_completes_on_loop :: proc(t: ^testing.T) {
 	testing.expect_value(t, pending_count(&loop), 0)
 }
 
-@(test)
-threadpool_shutdown_joins_inflight_work :: proc(t: ^testing.T) {
-	// Submitting then destroying without running the loop must not hang or leak: the
-	// worker is joined, the job wrapper is freed, and the dropped completion's task is
-	// never invoked (so the freed wrapper is not dereferenced).
-	loop := init()
-	job := Pool_Test_Job{}
-	testing.expect(t, pool_submit(&loop, pool_test_work, pool_test_done, &job))
-	destroy(&loop) // joins the worker mid-flight; reaching the next line is the assertion
-	testing.expect(t, true)
-}
-
 Pool_Dispose_Job :: struct {
 	disposed: ^int,
 }
@@ -925,6 +898,8 @@ threadpool_shutdown_disposes_undelivered_jobs :: proc(t: ^testing.T) {
 	// A queued backlog (more jobs than workers) torn down before the loop ever runs:
 	// no completion is delivered, so every job's `dispose` must run exactly once (and
 	// its `done` never does), letting a caller release user_data on abnormal teardown.
+	// destroy joins the workers, so a join that never returns hangs here.
+	testing.set_fail_timeout(t, HANG_BOUND)
 	loop := init()
 	disposed := 0
 	N :: 16
@@ -1033,6 +1008,7 @@ async_cancel_undoes_begin :: proc(t: ^testing.T) {
 
 @(test)
 backend_error_stops_run_drivers :: proc(t: ^testing.T) {
+	testing.set_fail_timeout(t, HANG_BOUND)
 	loop := init()
 	defer destroy(&loop)
 
@@ -1045,8 +1021,8 @@ backend_error_stops_run_drivers :: proc(t: ^testing.T) {
 	// Simulate platform_poll flagging a fatal backend error.
 	loop.backend_error = true
 
-	// Both drivers must return promptly rather than busy-spin. (A regression here
-	// shows up as the test hanging until the runner times out.)
+	// Both drivers must return promptly rather than park or spin: a regression here
+	// never returns, and HANG_BOUND fails the test.
 	testing.expect(t, !run_until_idle(&loop))
 	run(&loop)
 	testing.expect(t, loop.backend_error) // flag is preserved for the embedder
@@ -1128,6 +1104,8 @@ io_probe_cb :: proc(loop: ^Loop, user_data: rawptr) {
 // loop forever).
 @(test)
 watch_fd_fires_on_readable_socket :: proc(t: ^testing.T) {
+	// A watcher that never fires parks run_until_idle in a blocking poll for good.
+	testing.set_fail_timeout(t, HANG_BOUND)
 	client, server, ok := connect_loopback_pair(t)
 
 	if !ok {

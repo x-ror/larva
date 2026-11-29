@@ -4,6 +4,7 @@
 package lava_runtime
 
 import "core:log"
+import "core:sync"
 import "core:sys/linux"
 import "core:testing"
 import "core:thread"
@@ -543,15 +544,24 @@ runner_collects_a_vm_whose_sampled_heap_was_large :: proc(t: ^testing.T) {
 	)
 }
 
+// Late_Writer makes `fd` readable `delay` after it starts, unless `done` is posted
+// first. A test that only needs the write as a backstop (a run that wrongly waits on the
+// descriptor still returns, and fails its timing assertion instead of hanging) posts
+// `done` once its assertions are in, so joining the writer costs nothing; a test that
+// needs the write itself leaves `done` alone until the byte has arrived.
 @(private = "file")
 Late_Writer :: struct {
 	fd:    linux.Fd,
 	delay: time.Duration,
+	done:  sync.Sema,
 }
 
 @(private = "file")
 late_write :: proc(w: ^Late_Writer) {
-	time.sleep(w.delay)
+	if sync.sema_wait_with_timeout(&w.done, w.delay) {
+		return
+	}
+
 	b := [1]u8{1}
 	linux.write(w.fd, b[:])
 }
@@ -584,9 +594,17 @@ runner_run_returns_with_a_watched_fd_and_no_pages :: proc(t: ^testing.T) {
 
 	defer page_runner_destroy(&runner)
 	testing.expect(t, page_runner_watch_fd(&runner, i32(fds[0])), "watch refused")
-	w := Late_Writer{fds[1], 1500 * time.Millisecond}
+	w := Late_Writer {
+		fd    = fds[1],
+		delay = 1500 * time.Millisecond,
+	}
 	th := thread.create_and_start_with_poly_data(&w, late_write)
-	defer thread.destroy(th)
+	// The write is only the backstop for a run that waits; with the assertions in, the
+	// writer is released rather than slept out (it used to hold the test for 1.5 s).
+	defer {
+		sync.sema_post(&w.done)
+		thread.destroy(th)
+	}
 	start := time.tick_now()
 	for i in 0 ..< 3 {
 		o: Page_Outcome
@@ -632,9 +650,15 @@ runner_step_wakes_on_a_watched_fd :: proc(t: ^testing.T) {
 
 	defer page_runner_destroy(&runner)
 	testing.expect(t, page_runner_watch_fd(&runner, i32(fds[0])), "watch refused")
-	w := Late_Writer{fds[1], 300 * time.Millisecond}
+	w := Late_Writer {
+		fd    = fds[1],
+		delay = 300 * time.Millisecond,
+	}
 	th := thread.create_and_start_with_poly_data(&w, late_write)
-	defer thread.destroy(th)
+	defer {
+		sync.sema_post(&w.done)
+		thread.destroy(th)
+	}
 	start = time.tick_now()
 	steps := 0
 	buf: [8]u8

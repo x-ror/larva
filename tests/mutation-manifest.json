@@ -7104,14 +7104,14 @@
       "expect_detail": "the script request carried \"sub:\", not the session's cookies"
     },
     {
-      "name": "global_surface_has_no_lava_internals dies when a native lands on globalThis as __lava_*",
-      "why": "The microtask shim's uncaught-error native, set on the global instead of passed to the factory, would hand page code the runtime's report hook — the leak the test exists to catch, and no recorded mutation proved it could.",
+      "name": "globals-window dies when a native lands on globalThis as __lava_*",
+      "why": "The microtask shim's uncaught-error native, set on the global instead of passed to the factory, would hand page code the runtime's report hook; Chrome's page has no __lava* own property, so the sweep prints it.",
       "class": "security",
       "source": "pkg/runtime/globals.odin",
       "find": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n",
       "replace": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n\tset_named(ctx, global, \"__lava_report_uncaught\", cast(jsc.JSValueRef)report)\n",
-      "gate": "odin:pkg/runtime:lava_runtime.global_surface_has_no_lava_internals",
-      "expect_detail": "sync: own:__lava_report_uncaught"
+      "gate": "web:globals-window",
+      "expect_detail": "got:  \"__lava own, top level: [__lava_report_uncaught]\""
     },
     {
       "name": "parse_destroy_churn_keeps_malloc_flat dies when destroy leaves lexbor's document alive",
@@ -7272,6 +7272,56 @@
       "replace": "\t\tif !value_ok {",
       "gate": "odin:pkg/adapters:larva_adapters.serve_refuses_what_it_does_not_serve",
       "expect_detail": "%ZZ=1: want 400 bad_request"
+    },
+    {
+      "name": "repeated_eval_stays_correct dies when destroy_runtime_state stops sweeping the context's host natives",
+      "why": "A dead context's host-native cache entries stay protected in the pooled VM and are keyed by an address JSC hands to the next context, so a later eval can resolve a binding to a stale function (#317).",
+      "class": "lifetime",
+      "source": "pkg/runtime/globals.odin",
+      "find": "\thost_natives_release_context(ctx, state.allocator)\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.repeated_eval_stays_correct",
+      "expect_detail": "a context's host natives outlived it"
+    },
+    {
+      "name": "backend_error_stops_run_drivers dies when run_until_idle no longer stops on a backend error",
+      "why": "After a fatal poll error the loop can make no progress, so a driver that ignores backend_error parks in the blocking poll (or spins) forever with work still pending.",
+      "class": "lifetime",
+      "source": "pkg/runtime/eventloop/loop.odin",
+      "find": "\t\tif !has_pending_work(loop) || loop.backend_error || loop.force_exit {\n\t\t\treturn did_work",
+      "replace": "\t\tif !has_pending_work(loop) || loop.force_exit {\n\t\t\treturn did_work",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.backend_error_stops_run_drivers",
+      "expect_detail": "(timeout setpoint: 2s)"
+    },
+    {
+      "name": "async_handoff_runs_posted_callback dies when wakeup no longer wakes a parked poll",
+      "why": "post_async from a worker must end the loop's blocking poll; without the wakeup an off-loop completion is never delivered and the loop parks for good (#74).",
+      "class": "lifetime",
+      "source": "pkg/runtime/eventloop/loop.odin",
+      "find": "wakeup :: proc(loop: ^Loop) {\n\tplatform_wakeup(loop)\n}",
+      "replace": "wakeup :: proc(loop: ^Loop) {\n}",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.async_handoff_runs_posted_callback",
+      "expect_detail": "(timeout setpoint: 2s)"
+    },
+    {
+      "name": "close_begin_cancels_a_running_job_without_waiting_for_it dies when a private pool is freed before its workers drain",
+      "why": "close_finish must join the private pool's workers before freeing it; freeing it with a worker still inside work hands that worker freed pool memory.",
+      "class": "lifetime",
+      "source": "pkg/runtime/eventloop/threadpool.odin",
+      "find": "\tfor pool.live > 0 {\n\t\tsync.cond_wait(&pool.drained, &pool.mutex)\n\t}\n\tsync.unlock(&pool.mutex)\n\t// The loop's client",
+      "replace": "\tsync.unlock(&pool.mutex)\n\t// The loop's client",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.close_begin_cancels_a_running_job_without_waiting_for_it",
+      "expect_detail": "odin test exited 1"
+    },
+    {
+      "name": "page_network_script_404_fires_error dies when a non-2xx script response is taken as the script",
+      "why": "An error page served for a script URL (a 404 or 500 body) would run as page script instead of firing error at the element.",
+      "class": "security",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "if resp.error == .None && resp.status >= 200 && resp.status < 300 {",
+      "replace": "if resp.error == .None && resp.status >= 200 {",
+      "gate": "odin:pkg/runtime:lava_runtime.page_network_script_404_fires_error",
+      "expect_detail": "data-r=\"ran,load gone\""
     }
   ]
 }

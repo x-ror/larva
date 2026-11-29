@@ -43,3 +43,5 @@ clearInterval function function
 crypto object function
 performance object function
 console object function
+__lava own, top level: []
+__lava own, after a timer: []
