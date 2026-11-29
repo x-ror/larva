@@ -3736,7 +3736,7 @@
     {
       "name": "the .dat reader fails when the input keeps the newline before #errors",
       "why": "The data loses its final newline; a generator that keeps it records a different input than html5lib wrote, and the drift test is what notices.",
-      "source": "scripts/gen-html5lib-cases.mjs",
+      "source": "scripts/lib/html5lib-corpus.mjs",
       "find": "      data: cur.data.join('\\n'),",
       "replace": "      data: cur.data.join('\\n') + '\\n',",
       "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
@@ -5571,6 +5571,46 @@
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "an odin: gate links native archives built from the source it is judging",
       "expect_detail": "the odin: gate linked a stale native archive"
+    },
+    {
+      "name": "the corpus writer dies when chrome.jsonl lines stop being sorted",
+      "why": "The recorder rewrites chrome.jsonl from a Map filled in completion order; unsorted, every re-record would reorder the file and bury the records that changed.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "  for (const name of [...records.keys()].sort()) {",
+      "replace": "  for (const name of records.keys()) {",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "chrome.jsonl is written header first, sorted, one key order, overrides only where they differ",
+      "expect_detail": "chrome.jsonl was not written in its one canonical form"
+    },
+    {
+      "name": "the corpus writer dies when every record repeats the header",
+      "why": "A record states only the metadata in which it differs from the header; repeated on every line, the one-build corpus costs 1784 copies of it and a header change rewrites every line.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "    for (const k of META) if (r[k] !== header[k]) line[k] = r[k];",
+      "replace": "    for (const k of META) line[k] = r[k];",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "chrome.jsonl is written header first, sorted, one key order, overrides only where they differ",
+      "expect_detail": "chrome.jsonl was not written in its one canonical form"
+    },
+    {
+      "name": "the corpus writer dies when the header stops following the majority build",
+      "why": "Re-recording the whole corpus with a new Chrome must move the header to it; a header that sticks to the old build makes every record an override.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "b[1] - a[1] || ",
+      "replace": "",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "the header follows the build most recordings share",
+      "expect_detail": "the header is not the majority build"
+    },
+    {
+      "name": "the corpus writer dies when a reproduced recording is rewritten",
+      "why": "A re-recording that reproduces the stored views with the same build confirms them; rewriting its date would make every reproducibility check a diff.",
+      "source": "scripts/lib/html5lib-corpus.mjs",
+      "find": "    if (!same) records.set(name, r);",
+      "replace": "    records.set(name, r);",
+      "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
+      "test": "a reproduced recording keeps its record; a changed one replaces it",
+      "expect_detail": "a reproduced recording rewrote its record"
     }
   ]
 }

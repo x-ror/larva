@@ -1,5 +1,6 @@
-// Tests for the html5lib corpus generator (scripts/gen-html5lib-cases.mjs): the .dat
-// reader, the case names it gives, what it leaves out and why, the drift check that
+// Tests for the html5lib corpus generator (scripts/gen-html5lib-cases.mjs) and the
+// library it shares with the recorder (scripts/lib/html5lib-corpus.mjs): the .dat
+// reader, the JSONL writers, the case names it gives, what it leaves out and why, the drift check that
 // keeps tests/dom/html5lib/chrome.jsonl in step with the vendored inputs, and the
 // cross-check's normalisation of html5lib's sorted attributes. A gate script: the drift
 // check is what stops a .dat update nobody recorded — or a recording no test generates —
@@ -8,18 +9,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { crossCheck, driftProblems, sortAttributes } from './gen-html5lib-cases.mjs';
 import {
   CASE_PREFIX,
   DAT_DIR,
   caseName,
-  crossCheck,
-  driftProblems,
+  formatCorpus,
+  formatPins,
   generate,
+  mergeRecordings,
+  parseCorpus,
   parseDat,
+  parsePins,
   readDats,
   readRecordings,
-  sortAttributes,
-} from './gen-html5lib-cases.mjs';
+} from './lib/html5lib-corpus.mjs';
 import { fragmentContext } from './lib/dom-oracle.mjs';
 import { caseFloor } from './lib/web-oracle.mjs';
 
@@ -128,7 +132,7 @@ test('drift: an unrecorded case and a recording of no case are each reported', (
     `${CASE_PREFIX}x-001 has no recording in chrome.jsonl`,
     `chrome.jsonl records ${CASE_PREFIX}x-009, which no vendored test generates`,
   ]);
-  assert.throws(() => readRecordings('{}\n{"name":"x"}\n'), /chrome\.jsonl:2: not a/);
+  assert.throws(() => readRecordings('{"chrome":"c"}\n{"name":"x"}\n'), /chrome\.jsonl:2: not a/);
 });
 
 test('the recorded corpus is exactly what the vendored .dat files generate', () => {
@@ -180,6 +184,97 @@ test("the cross-check sorts our element-order attributes as html5lib's format do
     crossCheck(tests, () => null),
     { agree: [], differ: [], unrecorded: ['a'] },
   );
+});
+
+// The recorder's writer, in-process. chrome.jsonl is compared byte for byte by the
+// corpus test and rewritten by every recording, so the same recordings must always
+// write the same bytes, and a reproduced recording must change nothing.
+const REC = (name, over = {}) => ({
+  name,
+  chrome: 'Chrome 1',
+  date: '2026-01-01',
+  runs: 3,
+  tree: `| <${name}>\n`,
+  serialize: `<${name}>\n`,
+  ...over,
+});
+const corpusOf = (...recs) => new Map(recs.map((r) => [r.name, r]));
+
+test('chrome.jsonl is written header first, sorted, one key order, overrides only where they differ', () => {
+  const text = formatCorpus(
+    corpusOf(REC('b'), REC('a'), REC('c', { chrome: 'Chrome 2', date: '2026-02-02' })),
+  );
+  assert.equal(
+    text,
+    [
+      '{"chrome":"Chrome 1","date":"2026-01-01","runs":3}',
+      '{"name":"a","tree":"| <a>\\n","serialize":"<a>\\n"}',
+      '{"name":"b","tree":"| <b>\\n","serialize":"<b>\\n"}',
+      '{"name":"c","chrome":"Chrome 2","date":"2026-02-02","tree":"| <c>\\n","serialize":"<c>\\n"}',
+      '',
+    ].join('\n'),
+    'chrome.jsonl was not written in its one canonical form',
+  );
+  // What it writes, it reads back whole: overrides filled in from the header.
+  assert.deepEqual(
+    parseCorpus(text).records.get('c'),
+    REC('c', { chrome: 'Chrome 2', date: '2026-02-02' }),
+  );
+  assert.deepEqual(parseCorpus(text).records.get('a'), REC('a'));
+});
+
+test('the header follows the build most recordings share', () => {
+  const text = formatCorpus(
+    corpusOf(REC('a'), REC('b', { chrome: 'Chrome 2' }), REC('c', { chrome: 'Chrome 2' })),
+  );
+  assert.match(text, /^{"chrome":"Chrome 2",/, 'the header is not the majority build');
+  assert.match(text, /{"name":"a","chrome":"Chrome 1","tree"/);
+});
+
+test('a reproduced recording keeps its record; a changed one replaces it', () => {
+  const before = formatCorpus(corpusOf(REC('a'), REC('b')));
+  const again = mergeRecordings(before, corpusOf(REC('a', { date: '2026-09-09' })));
+  assert.equal(again, before, 'a reproduced recording rewrote its record');
+  const changed = mergeRecordings(
+    before,
+    corpusOf(REC('a', { date: '2026-09-09', tree: '| <x>\\n' })),
+  );
+  assert.deepEqual(
+    parseCorpus(changed).records.get('a'),
+    REC('a', { date: '2026-09-09', tree: '| <x>\\n' }),
+    'a changed recording did not replace its record',
+  );
+  assert.equal(parseCorpus(changed).records.get('b').date, '2026-01-01');
+});
+
+test('a chrome.jsonl line that is not a recording is refused', () => {
+  assert.throws(() => parseCorpus('{"date":"x"}\n'), /chrome\.jsonl:1: not a header/);
+  assert.throws(
+    () => parseCorpus('{"chrome":"c"}\n{"name":"a","tree":""}\n'),
+    /chrome\.jsonl:2: not a/,
+  );
+  assert.throws(
+    () => parseCorpus('{"chrome":"c"}\n' + '{"name":"a","tree":"","serialize":""}\n'.repeat(2)),
+    /a recorded twice/,
+  );
+});
+
+test('lava-pins.jsonl round-trips, sorted by unit', () => {
+  const text =
+    '{"name":"a","view":"serialize","exit":1,"stdout":""}\n' +
+    '{"name":"a","view":"tree","exit":0,"stdout":"| <p>\\n"}\n';
+  const pins = parsePins(text);
+  assert.equal(formatPins(new Map([...pins].reverse())), text, 'the pins were not written sorted');
+  assert.throws(() => parsePins('{"name":"a","view":"layout","exit":0,"stdout":""}\n'), /not a/);
+});
+
+test('the committed recordings and pins are in their canonical form', () => {
+  // A hand edit that keeps the JSON valid but not canonical would be rewritten by the
+  // next recording, mixing a reformat into a re-record's diff.
+  const corpus = readFileSync(join(DAT_DIR, 'chrome.jsonl'), 'utf8');
+  assert.equal(formatCorpus(parseCorpus(corpus).records), corpus, 'chrome.jsonl is not canonical');
+  const pins = readFileSync(join(DAT_DIR, 'lava-pins.jsonl'), 'utf8');
+  assert.equal(formatPins(parsePins(pins)), pins, 'lava-pins.jsonl is not canonical');
 });
 
 test('the vendored inputs carry their MIT licence', () => {

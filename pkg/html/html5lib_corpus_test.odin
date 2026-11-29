@@ -19,14 +19,16 @@ import "core:unicode/utf8"
 // tests/dom/html5lib/chrome.jsonl. The CLI path itself stays covered by the hand cases
 // that scripts/run-dom-oracle.mjs runs through bin/lava.
 //
-// The cases are derived from the .dat files here, not read from generated files, by a
-// mirror of parseDat/caseName/generate in scripts/gen-html5lib-cases.mjs: the same names
-// (`html5lib-<file>-<NNN>[.frag-<context>]`, NNN the test's 1-based place in its file),
-// the same inputs, the same tests left out (#script-on, and an input starting with a
-// UTF-8 BOM). Mirrored rather than shared because the generator is JavaScript and this
-// is the Odin package that owns the parser; the two are held together by the count
-// check below, by the names every record and known gap carries, and by the generator's
-// own test over the same .dat files.
+// The cases are derived from the .dat files here by a mirror of parseDat/caseName/
+// generate in scripts/lib/html5lib-corpus.mjs, the one JavaScript implementation the
+// recorder and the generator share: the same names (`html5lib-<file>-<NNN>
+// [.frag-<context>]`, NNN the test's 1-based place in its file), the same inputs, the
+// same tests left out (#script-on, and an input starting with a UTF-8 BOM). Mirrored
+// rather than shared because that side is JavaScript and this is the Odin package that
+// owns the parser. The count check below is what keeps the two in step — the cases
+// derived here, the records Chrome made from the other side's derivation, and the cases
+// judged must be one set — with scripts/gen-html5lib-cases.test.mjs holding the other
+// side's names to the same records. A change to the derivation is made on both sides.
 //
 // The known-gap rules are the DOM runner's (judge in scripts/lib/web-oracle.mjs), per
 // view: a gap listed in tests/dom/known-gaps.txt must print exactly its pin in
@@ -336,7 +338,7 @@ corpus_cases :: proc(t: ^testing.T, a: runtime.Allocator) -> (cases: [dynamic]Co
 				name = strings.concatenate({name, ".frag-", context_name}, a)
 			}
 
-			// gen-html5lib-cases.mjs generate(): scripting-on tests and BOM-led inputs
+			// html5lib-corpus.mjs generate(): scripting-on tests and BOM-led inputs
 			// are left out before the duplicate check.
 			if test.script_on || strings.has_prefix(test.data, UTF8_BOM) {
 				left_out += 1
@@ -370,7 +372,7 @@ Dat_Test :: struct {
 	script_on:    bool,
 }
 
-// parseDat in scripts/gen-html5lib-cases.mjs, line for line: a test starts at a `#data`
+// parseDat in scripts/lib/html5lib-corpus.mjs, line for line: a test starts at a `#data`
 // line at the top of the file or after a blank line; in the data only `#errors` ends
 // it; the first line under #document-fragment is the context. ok false for a test
 // missing #errors or #document, as parseDat throws.
