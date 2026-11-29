@@ -7501,6 +7501,39 @@
       "gate": "node-test:scripts/check-global-replace.test.mjs",
       "test": "global-replace CLI fails on a tree with one unallowed site and names it",
       "expect_detail": "the CLI exited 0"
+    },
+    {
+      "name": "ratchet CLI --update test dies when a raise is no longer refused",
+      "why": "UPDATE=1 after a failure would silently raise every floor the tree grew past, which is the pollution gate paying out for the regression it caught.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  if (up.length > 0 && !process.argv.includes('--allow-raise')) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI --update refuses to raise the baseline and leaves it untouched",
+      "expect_detail": "ratchet CLI --update exited 0 over a raise"
+    },
+    {
+      "name": "ratchet CLI stale-entry test dies when a stale baseline key passes",
+      "why": "A baseline key whose file is gone stays a ceiling, so a file re-added at that path inherits it instead of starting at 0.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "if (stale.length > 0) {\n  failed = true;",
+      "replace": "if (false) {\n  failed = true;",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails on a baseline entry whose file no longer exists",
+      "expect_detail": "ratchet CLI exited 0 over a stale baseline entry"
+    },
+    {
+      "name": "ratchet CLI improvement test dies when an uncommitted improvement passes",
+      "why": "An uncommitted lower count leaves slack under the floor, so the next pollutable site lands for free.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "if (improved) {",
+      "replace": "if (false) {",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails until an improvement is committed to the baseline",
+      "expect_detail": "ratchet CLI exited 0 over an uncommitted improvement"
     }
   ]
 }

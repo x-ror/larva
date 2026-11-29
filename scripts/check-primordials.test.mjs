@@ -291,3 +291,80 @@ test('ratchet CLI refuses to report when its self-test fails', () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// The baseline-side refusals, each over the same sandbox with ONE change to the copied
+// baseline or tree. On the real tree none of these branches is reached (it holds, and
+// nothing runs --update), so a CLI with any of them disabled passed every test above.
+// Each test asserts the exit and the refusal line; the mutant that skips the branch
+// falls through to OK (or, for --update, to a silent rewrite) and exits 0.
+const sandboxBaseline = (root) => join(root, 'tests', 'pollution-baseline.json');
+const PUNYCODE = 'internal/punycode.js';
+
+// `--update` over a tree that gained a site must refuse, and leave the baseline as it
+// was: the ratchet only moves down, and UPDATE=1 is what a contributor reaches for when
+// it fails. --allow-raise is the explicit way through.
+test('ratchet CLI --update refuses to raise the baseline and leaves it untouched', () => {
+  const { root, cli } = ratchetSandbox();
+  try {
+    const before = readFileSync(sandboxBaseline(root), 'utf8');
+    const base = JSON.parse(before)[PUNYCODE].method;
+    appendFileSync(
+      join(root, 'pkg', 'runtime', 'js', PUNYCODE),
+      '\nfunction injectedRatchetSite(a) { return a.push(1); }\n',
+    );
+    const r = run('ratchet CLI (sandbox, --update over a raise)', process.execPath, [
+      cli,
+      '--update',
+    ]);
+    assert.equal(r.status, 1, `ratchet CLI --update exited ${r.status} over a raise`);
+    assert.match(
+      r.stderr,
+      /^Refusing to RAISE the baseline/m,
+      `stderr: ${JSON.stringify(r.stderr)}`,
+    );
+    assert.ok(
+      r.stderr.includes(`  ${PUNYCODE}: method ${base} -> ${base + 1} (+1)`),
+      `the raise is not named; stderr: ${JSON.stringify(r.stderr)}`,
+    );
+    assert.equal(readFileSync(sandboxBaseline(root), 'utf8'), before, 'the baseline was rewritten');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// A baseline key whose file is gone is a ceiling waiting for the path to come back.
+test('ratchet CLI fails on a baseline entry whose file no longer exists', () => {
+  const { root, cli } = ratchetSandbox();
+  try {
+    const baseline = JSON.parse(readFileSync(sandboxBaseline(root), 'utf8'));
+    baseline['internal/gone.js'] = baseline[PUNYCODE];
+    writeFileSync(sandboxBaseline(root), JSON.stringify(baseline, null, 2) + '\n');
+    const r = run('ratchet CLI (sandbox, stale entry)', process.execPath, [cli]);
+    assert.equal(r.status, 1, `ratchet CLI exited ${r.status} over a stale baseline entry`);
+    assert.match(r.stderr, /^Stale baseline entries/m, `stderr: ${JSON.stringify(r.stderr)}`);
+    assert.match(r.stderr, /^ {2}internal\/gone\.js$/m, `stderr: ${JSON.stringify(r.stderr)}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// A floor the tree has dropped below must be committed, or the slack lets the next
+// site in for free: an improvement exits 1 and says how to record it.
+test('ratchet CLI fails until an improvement is committed to the baseline', () => {
+  const { root, cli } = ratchetSandbox();
+  try {
+    const baseline = JSON.parse(readFileSync(sandboxBaseline(root), 'utf8'));
+    const base = baseline[PUNYCODE].method;
+    baseline[PUNYCODE].method = base + 1;
+    writeFileSync(sandboxBaseline(root), JSON.stringify(baseline, null, 2) + '\n');
+    const r = run('ratchet CLI (sandbox, improvement)', process.execPath, [cli]);
+    assert.equal(r.status, 1, `ratchet CLI exited ${r.status} over an uncommitted improvement`);
+    assert.ok(
+      r.stdout.includes(`${PUNYCODE}: method ${base} < baseline ${base + 1} — hardened by 1.`),
+      `the improvement is not named; stdout: ${JSON.stringify(r.stdout)}`,
+    );
+    assert.match(r.stdout, /^Ratchet improved/m, `stdout: ${JSON.stringify(r.stdout)}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

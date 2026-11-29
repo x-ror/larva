@@ -60,8 +60,9 @@ test('a baseline entry with no file is reported stale', () => {
 });
 
 test('raises() names every class that would move up, and nothing else', () => {
-  // The mutation: inverting the refuse-to-raise condition, which let `--update`
-  // silently raise every floor.
+  // What the refuse-to-raise condition reads. The condition itself, and that `--update`
+  // leaves the baseline alone when it fires, live in the CLI and are pinned there by
+  // "ratchet CLI --update refuses to raise the baseline" (check-primordials.test.mjs).
   const up = raises(
     { 'a.js': at({ method: 5, global: 1 }) },
     { 'a.js': at({ method: 4, global: 9 }) },
