@@ -63,7 +63,8 @@
 //   node scripts/run-mutations.mjs --report=x.tsv  # also write one TSV row per entry
 //   MUTATION_OPT=none|minimal|speed                # opt level of mutant builds (default none)
 //   MUTATION_TIMEOUT_MS=N                          # default per-gate bound (default 120000)
-//   manifest timeout_ms                            # per-entry override (hang pins use 30000)
+//   manifest timeout_ms                            # per-entry override (hang pins use 30000;
+//                                                  # cut at a baseline-scaled bound, lib/hang-bound.mjs)
 //   MUTATION_HANG_FLOOR_MS=N                       # the runner's own tests only (lib/hang-bound.mjs)
 
 import {
@@ -78,7 +79,7 @@ import { spawnSync } from 'node:child_process';
 import { join, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VIEWS as DOM_VIEWS } from './lib/dom-oracle.mjs';
-import { HANG_FLOOR_MS, entryTimeoutMs as hangBound } from './lib/hang-bound.mjs';
+import { entryTimeoutMs as hangBound, hangFloor } from './lib/hang-bound.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (name) => {
@@ -513,7 +514,9 @@ function runGate(gate, test) {
 // Default 120s so make:test-http-smoke (~40s both backends) still baselines green.
 // Hang pins set `timeout_ms: 30000` in the manifest — the spin is immediate under
 // forged exec, and three 120s hangs were burning CI budget and killing the job
-// mid-suite. MUTATION_TIMEOUT_MS overrides the default only (not per-entry).
+// mid-suite — and are cut sooner still, at a bound scaled from their gate's green
+// baseline (scripts/lib/hang-bound.mjs). MUTATION_TIMEOUT_MS overrides the default
+// only (not per-entry).
 // Empty / non-numeric / non-positive env values fall back rather than producing
 // NaN or 0, which Node treats as "no timeout" / immediate kill respectively.
 function positiveIntMs(raw, fallback) {
@@ -529,8 +532,8 @@ let activeTimeoutMs = GATE_TIMEOUT_MS;
 // its constants and why a real run must not change them live in
 // scripts/lib/hang-bound.mjs.
 // MUTATION_HANG_FLOOR_MS lowers the floor for the runner's own tests only, whose
-// fixture gates baseline in milliseconds.
-const HANG_FLOOR = positiveIntMs(process.env.MUTATION_HANG_FLOOR_MS, HANG_FLOOR_MS);
+// fixture gates baseline in milliseconds; the header line states the floor in force.
+const HANG_FLOOR = hangFloor(process.env);
 const baselineMs = new Map(); // gate -> ms its green baseline took (run phase only)
 
 function entryTimeoutMs(m) {
@@ -902,7 +905,9 @@ if (dirty) {
   );
 }
 
-console.log(`mutation gate: ${selected.length} mutation(s), mutant builds at -o:${MUTATION_OPT}\n`);
+console.log(
+  `mutation gate: ${selected.length} mutation(s), mutant builds at -o:${MUTATION_OPT}, hang floor ${HANG_FLOOR}ms\n`,
+);
 
 // Where the minutes go, by gate kind — printed at the end. A run that got slow
 // should say which kind did it without anyone bisecting the manifest by hand.

@@ -6011,6 +6011,56 @@
       "gate": "node-test:runtime/gates/route-gates.test.mjs",
       "test": "the smoke helper routes every smoke that imports it",
       "expect_detail": "scripts/lib/smoke.mjs does not route make test-fetch-html-smoke"
+    },
+    {
+      "name": "the runner own tests die when the measured baseline stops reaching the hang bound",
+      "why": "A baseline recorded as 0 leaves every hang pin at the floor, so a slow mutant that was about to pass is cut and reported killed.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    baselineMs.set(gate, r.runMs ?? Date.now() - b0);",
+      "replace": "    baselineMs.set(gate, 0);",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "an odin: hang bound is 20x the measured run, not the floor",
+      "expect_detail": "not 20x the measured 100 ms run"
+    },
+    {
+      "name": "the runner own tests die when a gate without a run-only time records no baseline",
+      "why": "node-test, web, dom and make gates report no run-only time; without the wall-time fallback their hang pins wait the whole recorded timeout_ms, the cost the scaled bound exists to remove.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    baselineMs.set(gate, r.runMs ?? Date.now() - b0);",
+      "replace": "    if (r.runMs !== undefined) baselineMs.set(gate, r.runMs);",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "a gate that hangs is RED with a timeout verdict, not a hang",
+      "expect_detail": "its baseline did not reach the bound"
+    },
+    {
+      "name": "the runner own tests die when the runner stops taking its hang floor from the lib",
+      "why": "A floor copied into the runner drifts from the one hang-bound.mjs documents and tests, and a lower one manufactures kills.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "const HANG_FLOOR = hangFloor(process.env);",
+      "replace": "const HANG_FLOOR = 1_500;",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "the runner states the hang floor it applies, the 5 s default unless injected",
+      "expect_detail": "the runner did not apply the 5 s hang floor"
+    },
+    {
+      "name": "hangFloor dies when its default stops being HANG_FLOOR_MS",
+      "why": "The default is the floor every real run applies; a lower one cuts mutants that were about to pass and reports them killed.",
+      "source": "scripts/lib/hang-bound.mjs",
+      "find": "? Number(raw) : HANG_FLOOR_MS;",
+      "replace": "? Number(raw) : 1_500;",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "hangFloor is the 5 s default unless MUTATION_HANG_FLOOR_MS is a positive integer",
+      "expect_detail": "an unset MUTATION_HANG_FLOOR_MS is not the 5 s floor"
+    },
+    {
+      "name": "hangFloor dies when a malformed MUTATION_HANG_FLOOR_MS is taken as a floor",
+      "why": "An empty value read as Number() is 0, which spawnSync treats as an immediate kill: every hang pin would read killed.",
+      "source": "scripts/lib/hang-bound.mjs",
+      "find": "  return /^[1-9]\\d*$/.test(raw ?? '')",
+      "replace": "  return raw !== undefined",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "hangFloor is the 5 s default unless MUTATION_HANG_FLOOR_MS is a positive integer",
+      "expect_detail": "MUTATION_HANG_FLOOR_MS=\"\" was taken as a floor"
     }
   ]
 }

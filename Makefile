@@ -223,6 +223,7 @@ gates:
 #   MUTATION_OPT=speed                # mutant builds default to -o:none; this restores the old cost
 #   node scripts/run-mutations.mjs --list
 #   MUTATION_TIMEOUT_MS=N             # default per-gate timeout ms (default 120000); hang pins use manifest timeout_ms
+#                                     # cut sooner at a baseline-scaled bound (scripts/lib/hang-bound.mjs)
 #   make test-mutation SHARD=2/3      # one of N disjoint slices (CI runs three side by side)
 #   make test-mutation REPORT=m.tsv   # also one TSV row per entry: index, name, gate, verdict, seconds, detail
 test-mutation: build

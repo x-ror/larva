@@ -24,6 +24,18 @@
 export const HANG_FACTOR = 20;
 export const HANG_FLOOR_MS = 5_000;
 
+/**
+ * The floor the runner applies: HANG_FLOOR_MS, unless MUTATION_HANG_FLOOR_MS is a
+ * positive integer (the runner's own tests only). Anything else falls back rather than
+ * reading as 0, an immediate kill, or NaN, no bound at all.
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {number}
+ */
+export function hangFloor(env) {
+  const raw = env.MUTATION_HANG_FLOOR_MS;
+  return /^[1-9]\d*$/.test(raw ?? '') ? Number(raw) : HANG_FLOOR_MS;
+}
+
 /** True when the entry records a timeout as (one of) its reasons. */
 export function acceptsTimeout(m) {
   const alts = typeof m.expect_detail === 'string' ? [m.expect_detail] : m.expect_detail;

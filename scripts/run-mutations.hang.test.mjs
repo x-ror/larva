@@ -32,7 +32,7 @@ import {
   withTree,
   odinStub,
 } from './lib/run-mutations-fixture.mjs';
-import { HANG_FACTOR, HANG_FLOOR_MS, entryTimeoutMs } from './lib/hang-bound.mjs';
+import { HANG_FACTOR, HANG_FLOOR_MS, entryTimeoutMs, hangFloor } from './lib/hang-bound.mjs';
 
 const DEFAULT_MS = 120_000;
 const hang = (over = {}) => ({ expect_detail: 'timed out', timeout_ms: 60_000, ...over });
@@ -102,6 +102,19 @@ test('an entry without timeout_ms, or with no baseline yet, keeps its own bound'
   }
 });
 
+test('hangFloor is the 5 s default unless MUTATION_HANG_FLOOR_MS is a positive integer', () => {
+  assert.equal(hangFloor({}), 5_000, 'an unset MUTATION_HANG_FLOOR_MS is not the 5 s floor');
+  assert.equal(hangFloor({ MUTATION_HANG_FLOOR_MS: '300' }), 300);
+  // Anything else falls back rather than reading as 0 (an immediate kill) or NaN.
+  for (const bad of ['', '0', '-5', 'NaN', 'x', '2.5']) {
+    assert.equal(
+      hangFloor({ MUTATION_HANG_FLOOR_MS: bad }),
+      5_000,
+      `MUTATION_HANG_FLOOR_MS=${JSON.stringify(bad)} was taken as a floor`,
+    );
+  }
+});
+
 test('the injected floor replaces the default and still loses to a larger scaled bound', () => {
   const opts = { defaultMs: DEFAULT_MS, floorMs: 200 };
   assert.equal(entryTimeoutMs(hang(), 5, opts), 200);
@@ -110,7 +123,7 @@ test('the injected floor replaces the default and still loses to a larger scaled
 
 // --- through the runner: what arithmetic cannot show --------------------------------
 
-// The two run at once: each is a runner subprocess in its own throwaway tree.
+// These run at once: each is a runner subprocess in its own throwaway tree.
 describe('through the runner', { concurrency: true }, () => {
   test('a gate that hangs is RED with a timeout verdict, not a hang', async () => {
     // Several manifest entries deliberately reintroduce a spin, because the bug class
@@ -120,15 +133,19 @@ describe('through the runner', { concurrency: true }, () => {
     // degraded to WRONG REASON naming nothing about memory.
     //
     // capture() kills the whole process group (spawnSync alone leaves a node --test
-    // worker spinning). Assert no orphan. One second is the entry's own bound: long
-    // enough for node --test to have its worker spinning, which is what makes the
-    // orphan check mean something.
+    // worker spinning). Assert no orphan.
+    //
+    // It is also the one case where a NON-odin gate's baseline must reach the bound:
+    // node-test reports no run-only time, so the runner falls back to the wall time of
+    // the baseline. 20 x a node --test baseline (a few hundred ms) is a few seconds,
+    // long enough for the worker to be spinning when the group is killed; without a
+    // recorded baseline the entry would wait its whole 15 s.
     await withTree(
       [
         entry({
           gate: 'node-test:fx/hang.test.mjs',
           expect_detail: 'timed out',
-          timeout_ms: 1_000,
+          timeout_ms: 15_000,
         }),
       ],
       {},
@@ -140,9 +157,13 @@ describe('through the runner', { concurrency: true }, () => {
           // entries, without the multi-GB appetite.
           "import { VALUE } from './src.mjs';\n" + "if (VALUE !== 'expected') { for (;;) {} }\n",
         );
-        const { status, out } = await run(dir);
+        const { status, out } = await run(dir, [], { MUTATION_HANG_FLOOR_MS: '300' });
         assert.match(out, /killed/);
-        assert.match(out, /timed out after 1000ms/);
+        const ms = Number(/timed out after (\d+)ms/.exec(out)?.[1]);
+        assert.ok(
+          ms >= 300 && ms < 15_000,
+          `a node-test hang pin was cut at ${ms}ms — its baseline did not reach the bound`,
+        );
         assert.equal(status, 0);
         assert.equal(sourceOf(dir), SOURCE);
         // No worker still executing THIS hang fixture (process-group kill).
@@ -183,5 +204,41 @@ describe('through the runner', { concurrency: true }, () => {
         assert.equal(sourceOf(dir), SOURCE);
       },
     );
+  });
+
+  test('an odin: hang bound is 20x the measured run, not the floor', async () => {
+    // The healthy run sleeps 100 ms, so the bound must be about 20 x 100 ms: a
+    // baseline recorded as anything but the measured run (0, or nothing) leaves the
+    // 300 ms floor, which would cut a slow mutant that was about to pass.
+    await withTree(
+      [entry({ gate: 'odin:pkg:main.t', expect_detail: 'timed out', timeout_ms: 5_000 })],
+      {},
+      async (dir) => {
+        const odin = odinStub(dir, { green: `sleep 0.1; ${ODIN_PASS}`, mutant: 'exec sleep 600' });
+        const { status, out } = await runClean(dir, [], {
+          ODIN: odin,
+          MUTATION_HANG_FLOOR_MS: '300',
+        });
+        assert.equal(status, 0, out);
+        const ms = Number(/timed out after (\d+)ms/.exec(out)?.[1]);
+        assert.ok(
+          ms >= 2_000 && ms < 5_000,
+          `the hang bound was ${ms}ms, not 20x the measured 100 ms run`,
+        );
+      },
+    );
+  });
+
+  test('the runner states the hang floor it applies, the 5 s default unless injected', async () => {
+    // The production floor is the lib's (hangFloor), and nothing but these tests sets
+    // MUTATION_HANG_FLOOR_MS; the header line makes the floor in force observable
+    // without waiting it out.
+    await withTree([entry()], {}, async (dir) => {
+      const { status, out } = await runClean(dir);
+      assert.equal(status, 0, out);
+      assert.match(out, /hang floor 5000ms/, 'the runner did not apply the 5 s hang floor');
+      const injected = await runClean(dir, [], { MUTATION_HANG_FLOOR_MS: '300' });
+      assert.match(injected.out, /hang floor 300ms/);
+    });
   });
 });
