@@ -3,8 +3,10 @@ package larva_html
 import "core:strings"
 
 // The builder is bound to its allocator, so a write can fail by running out; every
-// write goes through `put`, which records the first failure instead of leaving a
-// dump with a line missing.
+// write goes through `put`, which records the failure. A dump with a failure is never
+// returned, so `put` does not also skip the writes after one: the walk stops at the
+// next node instead, which is the one place that keeps a refused dump from going on
+// down the tree (deep_trees_dump_without_recursion counts the refusals).
 @(private = "file")
 Dump :: struct {
 	b:      ^strings.Builder,
@@ -209,10 +211,6 @@ line :: proc(d: ^Dump, depth: int, parts: ..string) {
 
 @(private = "file")
 put :: proc(d: ^Dump, s: string) {
-	if d.failed {
-		return
-	}
-
 	if n, err := strings.write_string(d.b, s); err != nil || n != len(s) {
 		d.failed = true
 	}

@@ -208,22 +208,48 @@ deep_trees_serialize_without_recursion :: proc(t: ^testing.T) {
 // used to recurse once per level and crashed at 50000 nested `<div>`. Its output grows
 // with depth squared (two spaces of indent per level), so the test does not let it
 // finish: an allocator capped at 1 MB refuses the dump long before the bottom, which
-// the walk must report as ok false — after stopping, not by descending the rest of the
-// way with every write dropped.
+// the walk must report as ok false.
+//
+// And it must stop there, not walk the rest of the tree with every write refused —
+// the same ok false, after O(depth²) work, which is a hang at 500000. That is counted
+// at a depth where the walk that does not stop still ends: 5000 `<div>` under a 64 KB
+// cap are first refused around level 250, the rest of that one node's line costs at
+// most a few hundred more refusals, and a walk that goes on costs millions.
 @(test)
 deep_trees_dump_without_recursion :: proc(t: ^testing.T) {
+	shallow: Parser
+	defer destroy(&shallow)
+	parse(t, &shallow, strings.repeat("<div>", 5000, context.temp_allocator))
+
+	lim := Capped {
+		backing = context.allocator,
+		limit   = 64 << 10,
+	}
+	dump, ok := dump_tree(document(&shallow), capped(&lim))
+	testing.expectf(t, !ok && dump == "", "<div> x5000 under a 64 KB cap: ok=%v, %d bytes", ok, len(dump))
+
+	// Checked first and fatal: past it, the 500000-level walks below would not end.
+	if !testing.expectf(
+		t,
+		lim.refused > 0 && lim.refused < 1000,
+		"the dump went on after its first refused write: %d refusals",
+		lim.refused,
+	) {
+		return
+	}
+
 	DEPTH :: 500_000
 
 	for unit in ([?]string{"<div>", "<template>", "<template><div>"}) {
 		p: Parser
 		parse(t, &p, strings.repeat(unit, DEPTH, context.temp_allocator))
 
-		lim := Capped {
+		mb := Capped {
 			backing = context.allocator,
 			limit   = 1 << 20,
 		}
-		dump, ok := dump_tree(document(&p), capped(&lim))
-		testing.expectf(t, !ok && dump == "", "%s x%d under a 1 MB cap: ok=%v, %d bytes", unit, DEPTH, ok, len(dump))
+		deep, deep_ok := dump_tree(document(&p), capped(&mb))
+		testing.expectf(t, !deep_ok && deep == "", "%s x%d under a 1 MB cap: ok=%v, %d bytes", unit, DEPTH, deep_ok, len(deep))
 		destroy(&p)
 	}
 }

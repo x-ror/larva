@@ -14,6 +14,7 @@ import "core:testing"
 Capped :: struct {
 	backing: runtime.Allocator,
 	limit:   int,
+	refused: int, // requests over `limit` so far
 }
 
 @(private = "file")
@@ -316,6 +317,7 @@ capped_proc :: proc(
 	#partial switch mode {
 	case .Alloc, .Alloc_Non_Zeroed, .Resize, .Resize_Non_Zeroed:
 		if size > c.limit {
+			c.refused += 1
 			return nil, .Out_Of_Memory
 		}
 	}
