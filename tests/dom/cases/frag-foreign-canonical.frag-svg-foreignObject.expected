@@ -2,7 +2,7 @@
 # chrome: Google Chrome 158.0.8127.88
 # date: 2026-11-29
 # runs: 3 identical
-# command: node scripts/record-dom.mjs frag-foreign-case.frag-svg-foreignObject
+# command: node scripts/record-dom.mjs frag-foreign-canonical.frag-svg-foreignObject
 # ---
 #tree
 | <a>
