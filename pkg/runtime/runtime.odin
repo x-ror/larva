@@ -5,18 +5,6 @@ import "core:strings"
 import jsc "lava:pkg/jsc"
 import eventloop "lava:pkg/runtime/eventloop"
 
-ENGINE_TARGET :: "JavaScriptCore"
-
-when ODIN_OS == .Linux {
-	EVENT_LOOP_TARGET :: "native io_uring/epoll"
-} else when ODIN_OS == .Darwin {
-	EVENT_LOOP_TARGET :: "native kqueue"
-} else when ODIN_OS == .Windows {
-	EVENT_LOOP_TARGET :: "native windows-iocp"
-} else {
-	EVENT_LOOP_TARGET :: "unknown-backend"
-}
-
 Status :: enum {
 	Ok,
 	Native_Runtime_Unavailable,
@@ -134,6 +122,7 @@ release_global_context_after_eval :: proc(ctx: jsc.JSGlobalContextRef) {
 // Lava's multi-worker supervisor used it as its startup barrier; since that went with the Node
 // profile its caller is pkg/runtime/runloop_drive_test.odin, which collects garbage between the
 // top-level script and the first tick.
+@(private = "file")
 Pre_Run_Hook :: proc(user_data: rawptr) -> bool
 
 // Result_Hook receives eval's final Result once, BEFORE eval tears down its loop and

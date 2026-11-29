@@ -326,6 +326,7 @@ Module_Entry :: struct {
 // Module_Fetch is one module's network fetch, allocated with the page's script
 // allocator. Its map entry points at it while it is in flight; a page torn down under
 // it detaches it (owner nil) and module_fetch_done frees it.
+@(private = "file")
 Module_Fetch :: struct {
 	owner:     ^Page_Scripts,
 	page:      ^Page,
@@ -369,6 +370,7 @@ module_job_pending :: proc(s: ^Page_Scripts, job: ^Script_Job) -> bool {
 // module_graph_pending walks the module map from `roots` along each entry's `deps` and
 // reports whether any module it reaches is in flight. A URL the map does not hold (a
 // `file:` one) ends its branch.
+@(private = "file")
 module_graph_pending :: proc(s: ^Page_Scripts, roots: []string) -> bool {
 	if s.module_fetches == 0 {
 		return false
@@ -436,6 +438,7 @@ module_src_fetch :: proc(dom: ^Dom_Page, node: html.Node, src: string) -> (job: 
 // map, unless the map has it already (fetched, in flight or failed) or the page has no
 // http(s) URL to fetch from. A fetch that cannot start is entered as failed, so it is
 // not retried. A module request is a `cors` one (script_request).
+@(private = "file")
 module_request :: proc(dom: ^Dom_Page, url: string) {
 	s := &dom.scripts
 	page := dom.page

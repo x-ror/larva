@@ -41,6 +41,7 @@ import eventloop "lava:pkg/runtime/eventloop"
 
 // Crawl_Outcome is how the driver ended a crawl job. `.None` means it did not: the
 // page's Result says why (a limit kill, a cancel, a failed install or parse).
+@(private = "file")
 Crawl_Outcome :: enum {
 	None,
 	// Captured: Crawl_Job.body holds the document, or the script's result.
@@ -120,6 +121,7 @@ Crawl_Job :: struct {
 }
 
 // Crawl_Phase is where the driver is in the wait order.
+@(private = "file")
 Crawl_Phase :: enum {
 	Loading,
 	Network_Idle,

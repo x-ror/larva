@@ -3,7 +3,6 @@ package lava_runtime
 import "base:runtime"
 import "core:bytes"
 import "core:c"
-import "core:unicode/utf8"
 import jsc "lava:pkg/jsc"
 
 // UTF-8 Buffer codecs and the WHATWG maximal-subpart decoder, split from
@@ -32,6 +31,7 @@ buffer_utf8_encode_cb :: proc "c" (
 
 // emit_utf16 appends a Unicode scalar value to `out` as 1 (BMP) or 2 (surrogate
 // pair) UTF-16 code units and returns how many it wrote.
+@(private = "file")
 emit_utf16 :: proc "contextless" (out: []u16, cp: u32) -> int {
 	if cp <= 0xFFFF {
 		out[0] = u16(cp)
@@ -57,6 +57,7 @@ emit_utf16 :: proc "contextless" (out: []u16, cp: u32) -> int {
 // emitted unit is charged to >= 1 consumed input byte, and an astral scalar
 // costs 2 units but 4 bytes, so the count never exceeds len(data) (+1 covers the
 // trailing replacement for an unfinished sequence at end of input).
+@(private = "file")
 decode_utf8_to_utf16_whatwg :: proc "contextless" (data: []byte, out: []u16) -> (n: int) {
 	i := 0
 	// Fast path: copy the leading ASCII run verbatim. ASCII (and ASCII-heavy
@@ -193,176 +194,4 @@ buffer_utf8_decode_cb :: proc "c" (
 	js_str := jsc.JSStringCreateWithCharacters(raw_data(units), c.size_t(n))
 	defer jsc.JSStringRelease(js_str)
 	return jsc.JSValueMakeString(ctx, js_str)
-}
-
-// allocUninit(size) -> Uint8Array | null. Hands back `size` bytes of native,
-// *uninitialized* memory (Node's allocUnsafe semantics) as a NoCopy Uint8Array
-// that the JS layer wraps as a Buffer view. Only the unpooled unsafe paths reach
-// here (large Buffer.allocUnsafe, Buffer.allocUnsafeSlow); the small
-// pooled path stays in JS. Returns null for a non-positive size or an allocation
-// failure, so the JS layer falls back to a zero-filled own-backing Buffer (which
-// throws for an impossible size, matching Node). The size is already validated by
-// assertSize on the JS side; the int() truncation here mirrors Node's allocator
-// flooring a fractional request.
-
-buffer_is_valid_utf8_cb :: proc "c" (
-	ctx: jsc.JSContextRef,
-	function: jsc.JSObjectRef,
-	this_object: jsc.JSObjectRef,
-	argument_count: c.size_t,
-	arguments: [^]jsc.JSValueRef,
-	exception: ^jsc.JSValueRef,
-) -> jsc.JSValueRef {
-	context = runtime.default_context()
-
-	if argument_count < 1 {
-		return jsc.JSValueMakeBoolean(ctx, true)
-	}
-
-	data, ok := typed_array_view(ctx, arguments[0])
-
-	if !ok {
-		return jsc.JSValueMakeBoolean(ctx, false)
-	}
-
-	if len(data) == 0 {
-		return jsc.JSValueMakeBoolean(ctx, true)
-	}
-
-	return jsc.JSValueMakeBoolean(ctx, b32(utf8.valid_string(string(data))))
-}
-
-// latin1Encode(string) -> Uint8Array. One output byte per UTF-16 code unit,
-// low 8 bits only — Node's Buffer.from(str, 'latin1') / 'ascii' (encode side).
-
-buffer_utf8_write_into_cb :: proc "c" (
-	ctx: jsc.JSContextRef,
-	function: jsc.JSObjectRef,
-	this_object: jsc.JSObjectRef,
-	argument_count: c.size_t,
-	arguments: [^]jsc.JSValueRef,
-	exception: ^jsc.JSValueRef,
-) -> jsc.JSValueRef {
-	context = runtime.default_context()
-
-	if argument_count < 4 {
-		return jsc.JSValueMakeNumber(ctx, 0)
-	}
-
-	// Re-entrancy hazard: the target view must be acquired after every argument
-	// coercion — see the note in buffer_utf16le_write_into_cb (buffer.odin).
-	src := read_string_arg(ctx, arguments[1])
-
-	if !src.ok {
-		return js_int_value(ctx, 0)
-	}
-
-	defer if src.str != nil {
-		jsc.JSStringRelease(src.str)
-	}
-	slen := string_read_len(src)
-
-	if slen == 0 {
-		return js_int_value(ctx, 0)
-	}
-
-	offset := js_int_arg(ctx, arguments[2])
-	max := js_int_arg(ctx, arguments[3])
-
-	target, tok := typed_array_view(ctx, arguments[0])
-
-	if !tok {
-		return jsc.JSValueMakeNumber(ctx, 0)
-	}
-
-	if offset < 0 {
-		offset = 0
-	}
-
-	if offset > len(target) {
-		offset = len(target)
-	}
-
-	avail := len(target) - offset
-
-	if max > avail {
-		max = avail
-	}
-
-	if max <= 0 {
-		return js_int_value(ctx, 0)
-	}
-
-	dst := target[offset:][:max]
-
-	if src.is8 {
-		// ASCII 8-bit storage is already UTF-8 — straight capped copy. Latin-1
-		// high bytes expand to two UTF-8 bytes each, capped at the boundary.
-		if bytes_all_ascii(src.s8) {
-			return js_int_value(ctx, copy(dst, src.s8))
-		}
-
-		o := 0
-		for b in src.s8 {
-			if b < 0x80 {
-				if o + 1 > len(dst) {
-					break
-				}
-
-				dst[o] = b
-				o += 1
-			} else {
-				if o + 2 > len(dst) {
-					break
-				}
-
-				dst[o] = 0xC0 | (b >> 6)
-				dst[o + 1] = 0x80 | (b & 0x3F)
-				o += 2
-			}
-		}
-		return js_int_value(ctx, o)
-	}
-
-	n := jsc.utf16_js_to_utf8_capped(raw_data(src.s16), slen, dst)
-	return js_int_value(ctx, n)
-}
-
-buffer_utf8_byte_length_cb :: proc "c" (
-	ctx: jsc.JSContextRef,
-	function: jsc.JSObjectRef,
-	this_object: jsc.JSObjectRef,
-	argument_count: c.size_t,
-	arguments: [^]jsc.JSValueRef,
-	exception: ^jsc.JSValueRef,
-) -> jsc.JSValueRef {
-	context = runtime.default_context()
-
-	if argument_count < 1 {
-		return jsc.JSValueMakeNumber(ctx, 0)
-	}
-
-	src := read_string_arg(ctx, arguments[0])
-
-	if !src.ok {
-		return js_int_value(ctx, 0)
-	}
-
-	defer if src.str != nil {
-		jsc.JSStringRelease(src.str)
-	}
-
-	// 8-bit storage: no surrogates possible; UTF-8 length is len + one extra
-	// byte per Latin-1 high byte.
-	if src.is8 {
-		n := len(src.s8)
-		for b in src.s8 {
-			if b >= 0x80 {
-				n += 1
-			}
-		}
-		return js_int_value(ctx, n)
-	}
-
-	return js_int_value(ctx, jsc.utf16_js_utf8_byte_len(raw_data(src.s16), len(src.s16)))
 }

@@ -107,10 +107,6 @@ Runtime_State :: struct {
 	// `lava run` page's life HTML calls "not completely loaded", during which a
 	// fragment navigation replaces the session entry (internal/location).
 	top_script_running: bool,
-	// Embedded builtin factories compiled so far (builtin_compile_cb). Nothing branches on
-	// it; its one reader, cmd/lava/lazy_builtins_test.odin, was deleted with the Node
-	// surface (S5), so nothing reads it either.
-	builtin_compiles:  int,
 	// The page's DOM (dom.odin), for an HTML page (page_html.odin); nil for a script page.
 	// Released by destroy_runtime_state through dom_release, while the context lives.
 	dom:               ^Dom_Page,
@@ -272,6 +268,7 @@ make_global_class :: proc() -> jsc.JSClassRef {
 
 // --- JS callback bridge ---
 
+@(private = "file")
 make_js_callback :: proc(
 	ctx: jsc.JSContextRef,
 	fn: jsc.JSObjectRef,
@@ -294,6 +291,7 @@ make_js_callback :: proc(
 // setImmediate). The returned slice is owned by the JS_Callback and released by
 // free_js_callback. Returns nil when there are none (or on allocation failure).
 // `allocator` must be the one the owning JS_Callback is made with.
+@(private = "file")
 capture_timer_args :: proc(
 	ctx: jsc.JSContextRef,
 	argument_count: c.size_t,
@@ -327,6 +325,7 @@ capture_timer_args :: proc(
 // VM. Called once per binding - by js_callback_trampoline on a one-shot's only
 // fire, or by js_callback_dispose when the loop drops the binding without
 // (re-)firing.
+@(private = "file")
 free_js_callback :: proc(cb: ^JS_Callback, release_roots := true) {
 	if release_roots {
 		jsc.JSValueUnprotect(cb.ctx, cast(jsc.JSValueRef)cb.func)
@@ -355,6 +354,7 @@ free_js_callback :: proc(cb: ^JS_Callback, release_roots := true) {
 // uncounts the firing task (immediates/I-O/close removed before the call, one-shot
 // timers ref-dropped at pop) before invoking it, so the check sees only the work
 // queued *behind* this callback — true for any final callback, not just setImmediate.
+@(private = "file")
 should_release_fired_callback_roots :: proc(loop: ^eventloop.Loop) -> bool {
 	when ODIN_OS == .Windows {
 		return eventloop.has_pending_work(loop)
@@ -362,6 +362,7 @@ should_release_fired_callback_roots :: proc(loop: ^eventloop.Loop) -> bool {
 	return true
 }
 
+@(private = "file")
 js_callback_trampoline :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 	cb := cast(^JS_Callback)user_data
 
@@ -392,6 +393,7 @@ js_callback_trampoline :: proc(loop: ^eventloop.Loop, user_data: rawptr) {
 // cleared from within its own callback). It mirrors the trampoline's one-shot
 // cleanup, so a binding is freed exactly once — by the trampoline when it fires
 // for the last time, or here when it is cancelled.
+@(private = "file")
 js_callback_dispose :: proc(user_data: rawptr) {
 	cb := cast(^JS_Callback)user_data
 
@@ -453,6 +455,7 @@ mark_async_failed :: proc(ctx: jsc.JSContextRef) {
 // JSGlobalContextSetUnhandledRejectionCallback. JSC invokes it as
 // handler(promise, reason) at a microtask checkpoint when a rejected promise has
 // no handler, matching Node's default --unhandled-rejections=throw behavior.
+@(private = "file")
 unhandled_rejection_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -491,6 +494,7 @@ unhandled_rejection_cb :: proc "c" (
 
 // install_rejection_tracker registers unhandled_rejection_cb with the context so
 // unhandled promise rejections surface to stderr and the exit code.
+@(private = "file")
 install_rejection_tracker :: proc(ctx: jsc.JSContextRef) {
 	name := jsc.JSStringCreateWithUTF8CString("unhandledRejection")
 	defer jsc.JSStringRelease(name)
@@ -589,6 +593,7 @@ timer_delay_ms :: proc(
 	return x > 0 ? u64(x) : 0, true
 }
 
+@(private = "file")
 set_timeout_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -637,6 +642,7 @@ set_timeout_cb :: proc "c" (
 	return jsc.JSValueMakeNumber(ctx, f64(id))
 }
 
+@(private = "file")
 set_interval_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -706,6 +712,7 @@ set_interval_cb :: proc "c" (
 //   A non-callable Symbol.toPrimitive throws with the prefix but not V8's rendering of
 //   the value and object ("'1' returned for property … of object '#<Object>' is not a
 //   function"); the case pins the prefix only.
+@(private = "file")
 clear_timeout_web_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -718,6 +725,7 @@ clear_timeout_web_cb :: proc "c" (
 	return clear_timer_web(ctx, argument_count, arguments, exception, "clearTimeout")
 }
 
+@(private = "file")
 clear_interval_web_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -998,6 +1006,7 @@ output_mutex: sync.Mutex
 // The EAGAIN retry deliberately blocks rather than spins. A busy loop on a full pipe
 // burns a core until the reader drains; waiting for writability is what the kernel
 // interface is for. EINTR carries no information about the fd and is simply retried.
+@(private = "file")
 process_write_all :: proc(fd: ^os.File, data: []byte) -> (written: int, err: os.Error) {
 	rest := data
 	for len(rest) > 0 {
@@ -1035,20 +1044,6 @@ process_write_all :: proc(fd: ^os.File, data: []byte) -> (written: int, err: os.
 }
 
 
-// process_write_bytes is process_write for an already-resolved byte slice, so a caller
-// holding Buffer bytes does not have to launder them through a string. Same mutex, same
-// retry loop — which is what keeps process.stdout.write and console.log from interleaving
-// mid-line under workers.
-process_write_bytes :: proc(fd: ^os.File, data: []byte) {
-	if len(data) == 0 {
-		return
-	}
-
-	sync.lock(&output_mutex)
-	defer sync.unlock(&output_mutex)
-	process_write_all(fd, data)
-}
-
 // process_write serializes a whole message under output_mutex so a line lands atomically
 // relative to other workers. It now writes every byte across a retryable stall instead of
 // stopping at one buffer-full.
@@ -1070,6 +1065,7 @@ process_write :: proc(fd: ^os.File, parts: ..string) {
 	}
 }
 
+@(private = "file")
 console_raw_write :: proc(
 	fd: ^os.File,
 	ctx: jsc.JSContextRef,
@@ -1088,6 +1084,7 @@ console_raw_write :: proc(
 	}
 }
 
+@(private = "file")
 console_stdout_write_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1101,6 +1098,7 @@ console_stdout_write_cb :: proc "c" (
 	return jsc.JSValueMakeUndefined(ctx)
 }
 
+@(private = "file")
 console_stderr_write_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1171,6 +1169,7 @@ perf_init :: proc() {
 // global and the Performance interface around them are JS (js/internal/performance.js);
 // the clock is the one native piece, and these bindings reach that module alone, as its
 // factory's fourth argument.
+@(private = "file")
 make_performance_bindings :: proc(ctx: jsc.JSContextRef) -> jsc.JSObjectRef {
 	sync.once_do(&perf_once, perf_init)
 
@@ -1182,6 +1181,7 @@ make_performance_bindings :: proc(ctx: jsc.JSContextRef) -> jsc.JSObjectRef {
 
 // performance_now_cb returns the high-resolution milliseconds (a fractional
 // double) elapsed on the monotonic clock since the time origin.
+@(private = "file")
 performance_now_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1198,6 +1198,7 @@ performance_now_cb :: proc "c" (
 // installs queueMicrotask and hands back the `dispatch` every event-loop callback runs
 // through (invoke_user_callback). See js/bootstrap/microtasks.js for why queueMicrotask
 // lives in JS on top of JSC's promise-job queue rather than the native event loop.
+@(private = "file")
 install_microtasks :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectRef) {
 	override_dir := js_override_dir()
 	factory := eval_internal_source(
@@ -1366,6 +1367,7 @@ page_stop_if_killed :: proc(state: ^Runtime_State) -> bool {
 // microtask_report_uncaught_cb(error) reports a throw from a queueMicrotask
 // callback as an uncaught exception and flags the process to exit
 // non-zero — mirroring js_callback_trampoline's handling of a throwing timer.
+@(private = "file")
 microtask_report_uncaught_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1384,20 +1386,21 @@ microtask_report_uncaught_cb :: proc "c" (
 }
 
 // make_blob_bindings returns internal/blob's natives: the two UTF-8 codecs it shares
-// with the buffer bindings (the same function objects, so Blob's bytes are Buffer's
-// bytes for every string, lone surrogates included) and `origin`, the page's origin
+// with the codec bindings (the same function objects, so Blob's bytes are TextEncoder's
+// for every string, lone surrogates included) and `origin`, the page's origin
 // as given, from which createObjectURL mints `blob:<origin>/<uuid>`. A separate object
-// rather than the buffer bindings themselves: the origin is per page, and nothing of
-// node:buffer's table needs to reach Blob.
+// rather than the codec bindings themselves: the origin is per page, and Blob needs no
+// other codec.
+@(private = "file")
 make_blob_bindings :: proc(
 	ctx: jsc.JSContextRef,
-	buffer_bindings: jsc.JSObjectRef,
+	codec_bindings: jsc.JSObjectRef,
 	origin: string,
 ) -> jsc.JSObjectRef {
 	bindings := jsc.JSObjectMake(ctx, nil, nil)
 
 	for name in ([]string{"utf8Encode", "utf8Decode"}) {
-		if fn := get_named(ctx, buffer_bindings, name); fn != nil {
+		if fn := get_named(ctx, codec_bindings, name); fn != nil {
 			set_named(ctx, bindings, name, fn)
 		}
 	}
@@ -1422,6 +1425,7 @@ make_blob_bindings :: proc(
 // modules still embedded) `lava run bench/micro/noop.js` went 16.85 -> 14.63 ms (medians
 // of 50 interleaved spawn-to-exit runs per arm after 5 warmups, darwin arm64, -o:speed,
 // f106ab4 vs that change). See builtin_compile_cb.
+@(private = "file")
 install_internal_modules :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectRef) {
 	state := get_state_from_ctx(ctx)
 
@@ -1459,10 +1463,10 @@ install_internal_modules :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectRef)
 	// used to reach the utf-8 decoder as `Buffer.prototype.toString.call(bytes, 'utf8')`,
 	// which put a live `Function.prototype.call` read on the RETURN path of decode():
 	// replacing `.call` made decode() hand back the replacement's value.
-	buffer_bindings := make_buffer_bindings(ctx)
-	set_named(ctx, natives, "internal/encoding", cast(jsc.JSValueRef)buffer_bindings)
-	set_named(ctx, natives, "internal/base64", cast(jsc.JSValueRef)buffer_bindings)
-	set_named(ctx, natives, "internal/blob", cast(jsc.JSValueRef)make_blob_bindings(ctx, buffer_bindings, state.page_origin))
+	codec_bindings := make_codec_bindings(ctx)
+	set_named(ctx, natives, "internal/encoding", cast(jsc.JSValueRef)codec_bindings)
+	set_named(ctx, natives, "internal/base64", cast(jsc.JSValueRef)codec_bindings)
+	set_named(ctx, natives, "internal/blob", cast(jsc.JSValueRef)make_blob_bindings(ctx, codec_bindings, state.page_origin))
 	set_named(ctx, natives, "internal/fetch", cast(jsc.JSValueRef)make_fetch_bindings(ctx))
 	set_named(ctx, natives, "internal/deferred", cast(jsc.JSValueRef)make_deferred_bindings(ctx))
 	set_named(ctx, natives, "internal/performance", cast(jsc.JSValueRef)make_performance_bindings(ctx))
@@ -1519,6 +1523,7 @@ install_internal_modules :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectRef)
 // process, the ceiling, measured 9.8 ms a page in the same run. Marking the primordials
 // wrappers too reached it, but cost url-parse 1.9x and request-new 1.5x in `make bench`:
 // those run on every page call, and stay optimizable.
+@(private = "file")
 never_optimize_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1560,6 +1565,7 @@ never_optimize_cb :: proc "c" (
 // js_override_dir is recomputed per call rather than cached on Runtime_State: in a
 // normal build it is a compile-time "" and costs nothing; only override builds
 // (mutation runs) pay one os.exists per compile.
+@(private = "file")
 builtin_compile_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -1663,7 +1669,6 @@ builtin_compile_cb :: proc "c" (
 				return undefined
 			}
 
-			state.builtin_compiles += 1
 			return factory
 		}
 		return undefined
@@ -1677,6 +1682,7 @@ builtin_compile_cb :: proc "c" (
 // never exposed on globalThis — no transient leak for user code to capture, and
 // no `delete` that would push the global object into JSC's dictionary mode. The
 // only property the prelude adds to globalThis is `console` itself.
+@(private = "file")
 install_console :: proc(ctx: jsc.JSContextRef, global: jsc.JSObjectRef) {
 	out_fn := make_native_function(ctx, "__lava_write_out", console_stdout_write_cb)
 	err_fn := make_native_function(ctx, "__lava_write_err", console_stderr_write_cb)
@@ -1726,8 +1732,10 @@ make_native_function :: proc(
 // source and nothing on disk can steer it. scripts/build.sh turns it on only when
 // LAVA_JS_OVERRIDE=1 is in the environment, which the mutation runner sets for its
 // mutant builds.
+@(private = "file")
 LAVA_JS_OVERRIDE :: #config(LAVA_JS_OVERRIDE, false)
 
+@(private = "file")
 RUNTIME_SOURCE_FILE :: #file
 
 // js_override_dir returns the compile-time `pkg/runtime` directory when this is a
@@ -1736,6 +1744,7 @@ RUNTIME_SOURCE_FILE :: #file
 // linked). The analogue of Node's `--node-builtin-modules-path`: a JS-only mutation
 // takes effect from disk without relinking `bin/lava` once per mutation.
 // It costs one `os.exists` per context init, and only in override builds.
+@(private = "file")
 js_override_dir :: proc() -> string {
 	when !LAVA_JS_OVERRIDE {
 		return ""
@@ -1764,6 +1773,7 @@ js_override_dir :: proc() -> string {
 	}
 }
 
+@(private = "file")
 eval_internal_source :: proc(
 	ctx: jsc.JSContextRef,
 	name: string,
@@ -1804,6 +1814,7 @@ eval_internal_source :: proc(
 // eval_internal runs a trusted, lava-provided JS snippet (a prelude) and returns
 // its value. Any exception is reported to stderr rather than surfaced to user
 // code; nil is returned in that case.
+@(private = "file")
 eval_internal :: proc(ctx: jsc.JSContextRef, name: string, source: string) -> jsc.JSValueRef {
 	c_source, source_err := strings.clone_to_cstring(source, context.temp_allocator)
 
@@ -1898,19 +1909,23 @@ build_string_array :: proc(ctx: jsc.JSContextRef, items: []string) -> jsc.JSObje
 // installs it on globalThis. Implemented in JS (like Node) so util.format
 // substitution, value inspection, grouping and table rendering stay simple. The
 // primitives arrive as arguments, so they are never visible on globalThis.
+@(private = "file")
 CONSOLE_PRELUDE :: #load("js/bootstrap/console.js", string)
 
 // queueMicrotask and the callback dispatcher (factory `(globalThis, reportUncaught,
 // nativeShape) => {}`); see install_microtasks.
+@(private = "file")
 MICROTASK_PRELUDE :: #load("js/bootstrap/microtasks.js", string)
 
 // The module loader: evaluates to `(compile, natives) => handle`. A bootstrap
 // file, not a module — it is what makes the modules below requireable.
+@(private = "file")
 BOOTSTRAP_LOADER :: #load("js/bootstrap/loader.js", string)
 
 // Embedded_JS_Dir is one directory of built-in modules, embedded whole. Each file
 // evaluates to a factory `(require, module, exports, native) => exports?`; its id
 // is `<prefix>/<basename without .js>`, which is also the path under js/.
+@(private = "file")
 Embedded_JS_Dir :: struct {
 	prefix: string,
 	files:  []runtime.Load_Directory_File,
@@ -1926,6 +1941,7 @@ Embedded_JS_Dir :: struct {
 // A package-level VARIABLE, not a `::` constant: `#load_directory` compiles only in
 // a package-level `:=` declaration (odin 2026-11a rejects the constant and the
 // proc-local forms). Nothing writes to it after init.
+@(private = "file")
 EMBEDDED_JS_DIRS := [?]Embedded_JS_Dir {
 	{"internal", #load_directory("js/internal")},
 	{"internal/crypto", #load_directory("js/internal/crypto")},

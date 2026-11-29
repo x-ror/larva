@@ -14,6 +14,7 @@ import jsc "lava:pkg/jsc"
 // this only with genuine global intrinsics — a name that is not a real global
 // (e.g. Node's internal "SystemError") simply falls back to a base Error.
 @(rodata)
+@(private = "file")
 ERROR_INTRINSIC_NAMES := [?]string {
 	"Error",
 	"TypeError",

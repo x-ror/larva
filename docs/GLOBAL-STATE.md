@@ -30,7 +30,7 @@ be added to this list in the same PR.
 
 ## Process-global
 
-- `g_hex_val`, `g_b64_val`, `HEX_DIGITS`, `B64_ALPHABET`, `B64URL_ALPHABET` (`buffer_simd.odin:14-18`) — **shared-safe**. Codec lookup tables, filled once by an `@(init)` proc before `main` and read-only after that.
+- `g_b64_val`, `B64_ALPHABET` (`buffer_simd.odin`) — **shared-safe**. Codec lookup tables, filled once by an `@(init)` proc before `main` and read-only after that.
 - `ERROR_INTRINSIC_NAMES` (`errors.odin:18`) — **shared-safe**. A read-only name list.
 - `CHROME_158_LINUX` (`pkg/profile/profile.odin`) — **shared-safe**. The client profile table (`@(rodata)`): the User-Agent pkg/http sends and what `navigator`/`screen` report. Read-only static data, the same for every page; a per-page or per-session profile choice (#8) will pass a pointer to one of these, not mutate it.
 - `g_fetch_cancel_class` (`fetch.odin`) — **shared-safe**. A `JSClassRef` does not belong to any context group, so one class serves every VM. `g_fetch_cancel_once` makes the lazy creation race-free. The class holds a callback only; per-request data sits in each object's private pointer.

@@ -104,6 +104,7 @@ Runner_Page :: struct {
 // replaced into process-wide thread exhaustion; at the bound the runner refuses new
 // pages instead (.Reaping_Full). 32 is chosen, not measured: it keeps the threads one
 // runner can pin to what its reaping list allowed before #36 (8 loops x 4 workers).
+@(private = "file")
 RUNNER_ORPHAN_LIMIT :: 32
 
 // RUNNER_SLICE_US is the default CPU quantum of one page tick (Page_Runner.slice_us,
@@ -118,6 +119,7 @@ RUNNER_ORPHAN_LIMIT :: 32
 // 100k timers took 348.38 ms with no quantum and 345.26 ms at 1 ms (`sibling 100000 0`).
 // 1000 is chosen, not measured to be best: 250 µs bought nothing more there and costs
 // four times the resume ticks.
+@(private = "file")
 RUNNER_SLICE_US :: 1000
 
 // RUNNER_RUNLOOP_SYNC_INTERVAL bounds how often a busy runner re-reads the RunLoop's
@@ -127,6 +129,7 @@ RUNNER_SLICE_US :: 1000
 // and q6), so once per millisecond costs a busy runner at most ~0.7% of its thread at 100
 // VMs. Chosen from that bound, not tuned; a blocking runner syncs before every block, as
 // before, and pays nothing more.
+@(private = "file")
 RUNNER_RUNLOOP_SYNC_INTERVAL :: time.Millisecond
 
 Page_Runner :: struct {

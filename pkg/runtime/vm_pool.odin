@@ -116,6 +116,7 @@ VM :: struct {
 // made from, kept to check that a later lookup under the same name asks for the same
 // text (it always does for an embedded file; a mismatch is evaluated uncached).
 // `script` is nil when it could not be made.
+@(private = "file")
 VM_Script :: struct {
 	script: jsc.JSScriptRef,
 	source: string,
@@ -189,6 +190,7 @@ VM_Pool_Error :: enum {
 // demand, so the sequential eval path only ever makes one; the headroom is for evals
 // nested on one thread (each holds its own VM while it runs). Pages (#3) size their
 // pools explicitly.
+@(private = "file")
 DEFAULT_VM_POOL_CAPACITY :: 16
 
 // VM retirement (#3, docs/LARVA.md decision 2): vm_release destroys a VM instead of
@@ -455,6 +457,7 @@ vm_script :: proc(vm: ^VM, name: string, source: string) -> jsc.JSScriptRef {
 
 // vm_release_scripts releases every script vm_script made for this VM and frees the
 // table. Called with the VM idle, before its group is released.
+@(private = "file")
 vm_release_scripts :: proc(vm: ^VM) {
 	if vm.scripts == nil {
 		return
@@ -742,6 +745,7 @@ KILL_FLOOR :: 0.001
 //   drains its job queue at every C-API exit, and nothing public skips that — and run
 //   until the token limit's trap: bounded, not prevented. Pinned by
 //   pkg/runtime/page_runner_test.odin, runner_process_exit_bounds_promise_jobs_queued_before_it.
+@(private = "file")
 vm_request_stop :: proc(vm: ^VM) {
 	if vm == nil {
 		return

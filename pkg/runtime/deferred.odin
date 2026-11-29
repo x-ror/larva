@@ -84,6 +84,7 @@ make_deferred_bindings :: proc(ctx: jsc.JSContextRef) -> jsc.JSObjectRef {
 // unhandled_rejection_cb fire the window's `error` and `unhandledrejection` with. Each is
 // protected here and unprotected once, by destroy_runtime_state. A second call, or a
 // non-function, changes nothing.
+@(private = "file")
 deferred_set_reporters_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -113,6 +114,7 @@ deferred_set_reporters_cb :: proc "c" (
 // printUncaught(error): the page's uncaught error for a JS-reported exception no `error`
 // handler canceled (deferred.js reportException) — printed and counted as report_uncaught
 // does, without dispatching again.
+@(private = "file")
 deferred_print_uncaught_cb :: proc "c" (
 	ctx: jsc.JSContextRef,
 	function: jsc.JSObjectRef,
@@ -509,6 +511,7 @@ is_function :: proc(ctx: jsc.JSContextRef, v: jsc.JSValueRef) -> bool {
 }
 
 // delete_named deletes `object[name]`; a missing or non-configurable property stays.
+@(private = "file")
 delete_named :: proc(ctx: jsc.JSContextRef, object: jsc.JSObjectRef, name: cstring) {
 	key := jsc.JSStringCreateWithUTF8CString(name)
 	defer jsc.JSStringRelease(key)

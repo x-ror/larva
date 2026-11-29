@@ -49,7 +49,9 @@ import "core:strings"
 //   that checks isTrusted rejects. Pinned by pkg/adapters/serve_actions_test.odin.
 
 // How long waitFor waits when the action names no timeout, and how often it looks.
+@(private = "file")
 CRAWL_WAIT_FOR_DEFAULT_MS :: 10_000
+@(private = "file")
 CRAWL_WAIT_FOR_POLL_MS :: 25
 
 // Actions_Reply is what one call of the control function said.

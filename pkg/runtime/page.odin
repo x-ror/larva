@@ -26,7 +26,9 @@ HEAP_COLLECT_BYTES :: 16 * 1024 * 1024
 // last reading's CPU cost, so reading costs it at most 1/17 (~6%) of its CPU; never
 // sooner than HEAP_CHECK_MIN_NS of page CPU after the last one. 16 and 1 ms are chosen
 // against those bounds, not tuned by a benchmark.
+@(private = "file")
 HEAP_CHECK_COST_RATIO :: 16
+@(private = "file")
 HEAP_CHECK_MIN_NS :: i64(1_000_000)
 
 // HEAP_CHECK_FIRST_RATE is the growth the heap-limit check assumes before it has seen
@@ -36,6 +38,7 @@ HEAP_CHECK_MIN_NS :: i64(1_000_000)
 // for the page in runner_kills_a_page_over_its_heap_limit_alone (17.6 MB in 25 ms of
 // its CPU, one logged run under the parallel suite). Without it, the first interval was
 // the 16x one, and that page went from 2.3 to 19 MB of an 8 MB limit in it.
+@(private = "file")
 HEAP_CHECK_FIRST_RATE :: 1.0
 
 // A page is one script run in its own global context, in its own pooled VM, with its
@@ -105,6 +108,7 @@ Run_Stop :: enum {
 // Run_Until_Cond is page_run_until's condition. It runs on the loop thread between
 // ticks, so it may page_eval the page; a page_eval that kills the page ends the run
 // with .Finished.
+@(private = "file")
 Run_Until_Cond :: proc(page: ^Page, user_data: rawptr) -> bool
 
 // page_open creates the page's context in a VM from `pool` (the thread's implicit
@@ -117,7 +121,6 @@ Run_Until_Cond :: proc(page: ^Page, user_data: rawptr) -> bool
 //
 // This is eval's body, moved: ordering, error messages and exit codes are eval's,
 // pinned by every oracle suite that runs through `lava run`/`lava eval`.
-// `runner_page` marks a page the page runner hosts beside siblings on the same thread.
 // A page runs a classic script only: an `.mjs` source name is refused before a
 // context exists.
 //

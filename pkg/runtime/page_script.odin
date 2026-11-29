@@ -76,6 +76,7 @@ SCRIPT_MAX_BYTES :: 64 * 1024 * 1024
 // fetch is started only while the page is under it, and asks for no more than is left
 // (counted as each completes, so fetches in flight together can overshoot by one
 // response each). Not a Chrome limit: a page must not make Lava buffer without bound.
+@(private = "file")
 SCRIPT_PAGE_MAX_BYTES :: 128 * 1024 * 1024
 
 // Script_Job is one prepared script waiting to run, or its fetch's failure.
@@ -102,6 +103,7 @@ Script_Job :: struct {
 // Script_Fetch is one script's network fetch, allocated with the page's script
 // allocator. The job holding it owns it; a job freed while its fetch is in flight
 // detaches it (owner nil) and script_fetch_done frees it.
+@(private = "file")
 Script_Fetch :: struct {
 	owner:     ^Page_Scripts,
 	page:      ^Page,
@@ -115,6 +117,7 @@ Script_Fetch :: struct {
 }
 
 // Parse_State is how far the page's parse has come (page_html.odin html_page_continue).
+@(private = "file")
 Parse_State :: enum {
 	// The parser runs, or waits on a parser-blocking script's fetch.
 	Parsing,
@@ -469,6 +472,7 @@ scripts_write :: proc(dom: ^Dom_Page, text: string) {
 
 // is_html_script reports whether `node` is an HTML `script` element (an SVG script is
 // not one HTML runs).
+@(private = "file")
 is_html_script :: proc(node: html.Node) -> bool {
 	return(
 		node != nil &&
@@ -479,6 +483,7 @@ is_html_script :: proc(node: html.Node) -> bool {
 }
 
 // dom_connected reports whether `node` is in a document (its root is a Document).
+@(private = "file")
 dom_connected :: proc(node: html.Node) -> bool {
 	root := node
 
@@ -493,6 +498,7 @@ dom_connected :: proc(node: html.Node) -> bool {
 // the empty string, or a JavaScript MIME type essence (ASCII case-insensitive, after
 // stripping ASCII whitespace — so an all-whitespace type is no script), per the HTML
 // standard's list.
+@(private = "file")
 is_classic_script_type :: proc(type: string) -> bool {
 	if type == "" {
 		return true
