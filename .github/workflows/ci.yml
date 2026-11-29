@@ -201,14 +201,16 @@ jobs:
   # helper a gate imports. A manual run with `mutation: changed` runs the PR shape on
   # the dispatched ref.
   #
-  # The pull-request job does not block a merge yet (continue-on-error). Measured on
-  # this layout (x-ror/larva CI, ubuntu-latest, 4 cores): the full manifest is 6–9 min
-  # per shard (three dispatched runs); the changed job is 19.5 min when the runner
-  # itself changed (all 658 entries, one run) and about 1.7 s per selected entry
-  # otherwise, which the last 7 master commits put at 31–360 entries (1–11 min). And one
-  # entry has gone SURVIVED on CI and nowhere else
-  # (dom_wrapper_class_parent_outlives_its_page, a probabilistic use-after-free pin: 1
-  # of 3 CI runs, 0 of 8 local). Make it blocking once both are settled.
+  # Neither shape blocks yet (continue-on-error on both jobs): they run and report, and a
+  # survivor shows in the run's summary page, but a red mutation job does not turn the
+  # PR or master red. Two entries have gone SURVIVED on CI only, each in one run of five
+  # (dom_wrapper_class_parent_outlives_its_page in a dispatched full run;
+  # page_run_until_deadline_survives_a_native_clear_of_its_wake in a PR-shape run) —
+  # probabilistic pins that a 4-core runner does not trip every time. Remove
+  # continue-on-error when #191 closes: both killed in 10 consecutive full CI runs.
+  # Cost, measured on this layout (x-ror/larva CI, ubuntu-latest, 4 cores, three
+  # dispatched full runs and two PR-shape runs): 6–9 min per shard; the PR shape 19.5 and
+  # 23 min when the runner itself changed and every entry ran.
   mutation-changed:
     name: Mutation gate (changed)
     needs: scope
@@ -233,11 +235,28 @@ jobs:
           cache-native-deps: 'true'
 
       - name: Test (mutation gate, changed entries)
-        run: make test-mutation CHANGED=1
+        run: |
+          set -o pipefail
+          make test-mutation CHANGED=1 2>&1 | tee mutation.log
+
+      # The job does not block (#191), so a survivor must be visible without opening the
+      # log: every entry that was not killed, and the runner's verdict line.
+      - name: Report mutations that were not killed
+        if: always()
+        run: |
+          {
+            echo '### Mutation gate (changed)'
+            echo '```'
+            grep -E -B1 -A2 '^\s+\.\.\. ([0-9.]+s )?(SURVIVED|WRONG REASON|STALE)' mutation.log || echo 'no entry survived'
+            grep -E 'mutation gate (ok|FAILED)|nothing to run' mutation.log || echo 'no verdict line: the run did not finish'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   mutation:
     name: Mutation gate (${{ matrix.shard }}/3)
     needs: scope
+    # Non-blocking until #191 closes; see mutation-changed above.
+    continue-on-error: true
     if: >-
       github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mutation != 'changed')
     runs-on: ubuntu-latest
@@ -258,4 +277,17 @@ jobs:
           cache-native-deps: 'true'
 
       - name: Test (mutation gate, shard ${{ matrix.shard }}/3)
-        run: make test-mutation SHARD=${{ matrix.shard }}/3
+        run: |
+          set -o pipefail
+          make test-mutation SHARD=${{ matrix.shard }}/3 2>&1 | tee mutation.log
+
+      - name: Report mutations that were not killed
+        if: always()
+        run: |
+          {
+            echo '### Mutation gate (shard ${{ matrix.shard }}/3)'
+            echo '```'
+            grep -E -B1 -A2 '^\s+\.\.\. ([0-9.]+s )?(SURVIVED|WRONG REASON|STALE)' mutation.log || echo 'no entry survived'
+            grep -E 'mutation gate (ok|FAILED)' mutation.log || echo 'no verdict line: the run did not finish'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

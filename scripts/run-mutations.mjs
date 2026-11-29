@@ -62,6 +62,8 @@
 //   node scripts/run-mutations.mjs --list
 //   node scripts/run-mutations.mjs --changed       # only entries the diff can affect
 //   node scripts/run-mutations.mjs --shard=2/3     # the 2nd of 3 disjoint slices (CI fan-out)
+//   (CI: CHANGED on pull requests, three shards on master; both report and do not block
+//   until #191 closes — .github/workflows/ci.yml)
 //   node scripts/run-mutations.mjs --report=x.tsv  # also write one TSV row per entry
 //   MUTATION_OPT=none|minimal|speed                # opt level of mutant builds (default none)
 //   MUTATION_TIMEOUT_MS=N                          # default per-gate bound (default 120000)
