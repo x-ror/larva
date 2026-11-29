@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -194,5 +195,26 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
     const m = /^make\s+([a-zA-Z0-9_-]+)/.exec(cmd);
     assert.ok(m, `unexpected gate command format: ${cmd}`);
     assert.ok(makeTargets.has(m[1]), `missing Makefile target for gate: ${cmd}`);
+  }
+});
+
+// TIERS is what `run-gates --all` runs (scripts/run-gates.mjs): a target the routing can
+// ask for but TIERS lacks is one the full run silently never runs. Every tracked path is
+// routed, so a target dropped from TIERS while a route still names it fails here.
+test('every gate a path or the always-set can route to is in TIERS', () => {
+  // Routed forms TIERS holds under another name, or that are not gates of their own.
+  const viaTier = {
+    __proto__: null,
+    'make test-mutation CHANGED=1': 'make test-mutation', // the full form covers the narrow one
+    'make build': null, // a prerequisite every bin/lava gate builds through, not a gate
+  };
+  const tiers = new Set([...TIERS.L0, ...TIERS.L1, ...TIERS.L2]);
+  const paths = spawnSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim().split('\n');
+  assert.ok(paths.length > 100, 'git ls-files listed almost nothing: the check would prove nothing');
+  const routed = new Set(ALWAYS);
+  for (const p of paths) for (const t of routePaths([p]).targets) routed.add(t);
+  for (const t of routed) {
+    const want = t in viaTier ? viaTier[t] : t;
+    if (want !== null) assert.ok(tiers.has(want), `${t} is routed but missing from TIERS`);
   }
 });

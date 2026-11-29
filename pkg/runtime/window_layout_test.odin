@@ -1,3 +1,6 @@
+// Linux-only: run_html_page parses with lexbor, and pkg/html has a lexbor build on Linux
+// alone (lexbor_other.odin refuses).
+#+build linux
 package lava_runtime
 
 import "core:strings"

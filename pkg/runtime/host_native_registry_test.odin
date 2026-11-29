@@ -372,6 +372,11 @@ host_native_create_survives_allocation_failure :: proc(t: ^testing.T) {
 	testing.expect(t, fn == nil, "registry cached an entry it could not allocate a name for")
 	after, after_ok := protected_count(c.ctx)
 
+	// jsc_memory_stats is the only window onto JSC's protect count, and this file is Linux
+	// only, where it is always there: an unreadable count fails instead of quietly skipping
+	// the one assertion this test exists for.
+	testing.expect(t, before_ok && after_ok, "protectedObjectCount unreadable: the leaked-root check cannot run")
+
 	if before_ok && after_ok {
 		testing.expect_value(t, after, before)
 	}
@@ -380,30 +385,4 @@ host_native_create_survives_allocation_failure :: proc(t: ^testing.T) {
 	inject_native_function(c.ctx, jsc.JSContextGetGlobalObject(c.ctx), "probe", answer_cb)
 	text, ok_eval := eval_text(c.ctx, "String(probe())")
 	testing.expectf(t, ok_eval && text == "42", "binding broke when the registry could not cache it: %q", text)
-}
-
-// host_throw's contract is that its RETURN says whether the exception was really
-// raised; host_dispatch and host_dispatch_fail both branch on it rather than
-// returning a value they only hope is an exception. The nil guard is the arm that
-// is reachable in-process (make_js_error returns nil under OOM). The !g_host_ok
-// arm is NOT reachable here and is not pretended to be: contexts are
-// thread-confined, so a thread that can call a host function is by construction a
-// thread where the probe succeeded. It is covered instead by the whole
-// test-lava-nohostfn leg, where g_host_ok is false for every thread.
-@(test)
-host_throw_reports_whether_it_raised :: proc(t: ^testing.T) {
-	c, ok := make_context()
-	testing.expect(t, ok, "could not create a JSC global context")
-
-	if !ok {
-		return
-	}
-
-	defer destroy_context(c)
-
-	testing.expect(
-		t,
-		!jsc.host_throw(c.ctx, nil),
-		"host_throw claimed it raised a nil exception — callers would return it as a value",
-	)
 }

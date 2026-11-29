@@ -87,7 +87,9 @@ fetch_decodes_the_response_body :: proc(t: ^testing.T) {
 // the timer expires; decoded on the loop thread, the body would finish first.
 @(test)
 fetch_times_out_while_the_body_decodes :: proc(t: ^testing.T) {
-	TIMEOUT_MS :: 50
+	// 200, not 50: on a 4-core CI runner the one-at-a-time fixture server answering ten
+	// fetches, and the inline decodes behind them, must all land inside it.
+	TIMEOUT_MS :: 200
 
 	server: Fixture_Server
 
@@ -111,6 +113,8 @@ fetch_times_out_while_the_body_decodes :: proc(t: ^testing.T) {
 	state: State
 	loop := eventloop.init(real_time = true)
 	busy_gate_arm(t, &loop, &state.gate)
+	watchdog: Busy_Gate_Watchdog
+	busy_gate_watch(&watchdog, &state.gate)
 	defer {
 		busy_gate_release(&state.gate)
 		eventloop.destroy(&loop)
@@ -126,6 +130,7 @@ fetch_times_out_while_the_body_decodes :: proc(t: ^testing.T) {
 	}
 
 	eventloop.run(&loop)
+	busy_gate_unwatch(t, &watchdog)
 	defer response_destroy(&state.resp)
 	testing.expectf(t, state.resp.error == .Timeout, "want Timeout while the body decodes, got %v", state.resp.error)
 	testing.expectf(t, len(state.resp.body) == 0, "a timed-out fetch kept %d body bytes", len(state.resp.body))
@@ -140,7 +145,9 @@ fetch_times_out_while_the_body_decodes :: proc(t: ^testing.T) {
 // pool, which, once free, still decodes it whole from its original bytes.
 @(test)
 small_single_coding_bodies_decode_on_the_loop_thread :: proc(t: ^testing.T) {
-	TIMEOUT_MS :: 50
+	// 200, not 50: on a 4-core CI runner the one-at-a-time fixture server answering ten
+	// fetches, and the inline decodes behind them, must all land inside it.
+	TIMEOUT_MS :: 200
 
 	server: Fixture_Server
 
@@ -196,6 +203,8 @@ small_single_coding_bodies_decode_on_the_loop_thread :: proc(t: ^testing.T) {
 	slots: [BATCH_LEN]Batch_Slot
 	loop := eventloop.init(real_time = true)
 	busy_gate_arm(t, &loop, &batch.gate)
+	watchdog: Busy_Gate_Watchdog
+	busy_gate_watch(&watchdog, &batch.gate)
 
 	for c, i in busy_cases {
 		slots[i] = {&batch, i}
@@ -214,6 +223,7 @@ small_single_coding_bodies_decode_on_the_loop_thread :: proc(t: ^testing.T) {
 	}
 
 	eventloop.run(&loop)
+	busy_gate_unwatch(t, &watchdog)
 	busy_gate_release(&batch.gate)
 	eventloop.destroy(&loop)
 
@@ -609,6 +619,55 @@ busy_gate_release :: proc(gate: ^Busy_Pool_Gate) {
 			sync.sema_post(&gate.release)
 		}
 	}
+}
+
+// BUSY_GATE_WATCHDOG is how long a test may run with the pool parked before the watchdog
+// calls it a hang: far past the 200 ms timeouts the tests wait on, far short of a CI job's.
+@(private = "file")
+BUSY_GATE_WATCHDOG :: 10 * time.Second
+
+// Busy_Gate_Watchdog guards a test whose Busy_Pool_Gate only on_done releases. Until the
+// release every pool worker is parked, so the decode queued behind them never runs and
+// eventloop.run never returns: a fetch whose on_done does not fire would hang the whole
+// suite instead of failing its test. Past BUSY_GATE_WATCHDOG the watchdog thread releases
+// the gate itself and records that it had to, which busy_gate_unwatch reports.
+@(private = "file")
+Busy_Gate_Watchdog :: struct {
+	gate:  ^Busy_Pool_Gate,
+	// Posted by busy_gate_unwatch once the run returned; the watchdog waits on it.
+	done:  sync.Sema,
+	fired: bool,
+	th:    ^thread.Thread,
+}
+
+@(private = "file")
+busy_gate_watch :: proc(w: ^Busy_Gate_Watchdog, gate: ^Busy_Pool_Gate) {
+	w.gate = gate
+	w.th = thread.create_and_start_with_poly_data(w, proc(w: ^Busy_Gate_Watchdog) {
+		if sync.sema_wait_with_timeout(&w.done, BUSY_GATE_WATCHDOG) {
+			return
+		}
+
+		// Already released is a slow run, not a hang: only an unreleased gate fires.
+		if !sync.atomic_load(&w.gate.released) {
+			sync.atomic_store(&w.fired, true)
+			busy_gate_release(w.gate)
+		}
+	})
+}
+
+@(private = "file")
+busy_gate_unwatch :: proc(t: ^testing.T, w: ^Busy_Gate_Watchdog, loc := #caller_location) {
+	sync.sema_post(&w.done)
+	thread.join(w.th)
+	thread.destroy(w.th)
+	testing.expectf(
+		t,
+		!sync.atomic_load(&w.fired),
+		"on_done never released the busy pool: the watchdog did after %v",
+		BUSY_GATE_WATCHDOG,
+		loc = loc,
+	)
 }
 
 @(private = "file")

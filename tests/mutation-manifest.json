@@ -4128,7 +4128,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tstate.page_origin = origin\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.run_file_threads_origin",
+      "gate": "odin:pkg/runtime:lava_runtime.run_file_threads_origin",
       "expect_detail": "minted blob:null/"
     },
     {
@@ -5283,6 +5283,53 @@
       "gate": "node-test:scripts/run-odin-serial.test.mjs",
       "test": "a serial test that logs a skip fails: the binary was not built single-threaded",
       "expect_detail": "a serial run with a skipped test passed"
+    },
+    {
+      "name": "route-gates tests die when a routed gate is dropped from TIERS",
+      "why": "run-gates --all runs TIERS alone; a target the routing still asks for but TIERS lacks would silently never run in the full pass.",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    'make test-odin',\n    'make test-odin-serial',\n  ],\n  L1: [",
+      "replace": "    'make test-odin',\n  ],\n  L1: [",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "every gate a path or the always-set can route to is in TIERS",
+      "expect_detail": "make test-odin-serial is routed but missing from TIERS"
+    },
+    {
+      "name": "host_native_create_survives_allocation_failure dies when the clone-failure rollback stops unprotecting",
+      "why": "The rollback only runs when the name clone fails, so nothing else in the suite reaches it; without the unprotect every failed injection leaves a GC root behind.",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "\tif clone_err != nil {\n\t\t// Raw unprotect on purpose, unlike the sweep below: a mid-run rollback of\n\t\t// the protect taken above, with the context fully healthy.\n\t\t// unprotect_before_eval_exit's Windows carve-out is about FINAL teardown\n\t\t// racing the VM's GC/JIT workers; using it here would leak a root instead.\n\t\tjsc.JSValueUnprotect(ctx, jsc.JSValueRef(fn))\n",
+      "replace": "\tif clone_err != nil {\n\t\t// Raw unprotect on purpose, unlike the sweep below: a mid-run rollback of\n\t\t// the protect taken above, with the context fully healthy.\n\t\t// unprotect_before_eval_exit's Windows carve-out is about FINAL teardown\n\t\t// racing the VM's GC/JIT workers; using it here would leak a root instead.\n",
+      "gate": "odin:pkg/runtime:lava_runtime.host_native_create_survives_allocation_failure",
+      "expect_detail": "expected after to be 1, got 2"
+    },
+    {
+      "name": "dom_wrapper_identity_and_a_second_page_sees_nothing_of_the_first dies when the pool retires its VM instead of reusing it",
+      "why": "The second page's isolation is only the claimed one if it ran in the SAME VM as the first; a pool that retired after every page would pass the isolation half on a fresh VM.",
+      "source": "pkg/runtime/vm_pool.odin",
+      "find": "\tif pool.retire_after_pages > 0 && vm.pages_hosted >= pool.retire_after_pages {\n",
+      "replace": "\tif pool.retire_after_pages > 0 {\n",
+      "gate": "odin:pkg/runtime:lava_runtime.dom_wrapper_identity_and_a_second_page_sees_nothing_of_the_first",
+      "expect_detail": "expected created_after to be 1, got 2"
+    },
+    {
+      "name": "host_throw_reports_whether_it_raised dies when host_throw loses its nil guard",
+      "why": "Without the guard a nil exception (make_js_error under OOM) reaches the VM throw; the observable effect is the crash, which is the recorded reason.",
+      "source": "pkg/jsc/host_function.odin",
+      "find": "\t\tif !g_host_ok || value == nil {\n",
+      "replace": "\t\tif !g_host_ok {\n",
+      "gate": "odin:pkg/jsc:jsc.host_throw_reports_whether_it_raised",
+      "expect_detail": "Segmentation_Fault"
+    },
+    {
+      "name": "fetch_times_out_while_the_body_decodes fails instead of hanging when on_done never releases the busy pool",
+      "why": "Until the gate is released every pool worker is parked and eventloop.run never returns; without the watchdog this mutation hung the suite (killed at 40 s, one local run).",
+      "source": "pkg/http/transfer_test.odin",
+      "find": "\t\ts.resp = resp\n\t\tbusy_gate_release(&s.gate)\n",
+      "replace": "\t\ts.resp = resp\n",
+      "gate": "odin:pkg/http:larva_http.fetch_times_out_while_the_body_decodes",
+      "expect_detail": "on_done never released the busy pool",
+      "timeout_ms": 60000
     }
   ]
 }
