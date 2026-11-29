@@ -2124,8 +2124,8 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\tdelete(body^)\n",
       "replace": "\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "leak"
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
+      "expect_detail": "Memory failure in `larva_http.decodes_as_chrome_does`"
     },
     {
       "name": "decoded_size_is_capped dies when decode_content trusts a stream that ends as it fills the sink",
@@ -2395,7 +2395,7 @@
       "source": "pkg/http/decode_linux.odin",
       "find": "\tif requester == nil {\n\t\tdelete(body)\n",
       "replace": "\tif requester == nil {\n",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "Memory failure in `larva_http.small_single_coding_bodies_decode_on_the_loop_thread`"
     },
     {
@@ -2478,7 +2478,7 @@
       "source": "pkg/http/decode_linux.odin",
       "find": "\tallocator := job.body.allocator\n\tdelete(job.body)\n",
       "replace": "\tallocator := job.body.allocator\n",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.destroying_the_loop_cancels_a_fetch_in_flight",
       "expect_detail": "destroying_the_loop_cancels_a_fetch_in_flight` with 1 leak"
     },
     {
@@ -6253,14 +6253,14 @@
       "expect_detail": "\"svg foreignObject\": context named \"foreignobject\""
     },
     {
-      "name": "test-html-odin dies when destroy keeps the parser input buffer",
-      "why": "make test-html-odin runs with ODIN_TEST_FAIL_ON_BAD_MEMORY, so a leak in pkg/html fails the target; the corpus test parses 1784 documents through destroy. Without the flag the runner only reports the leak and passes.",
+      "name": "attr_without_a_value_is_present dies when destroy keeps the parser input buffer",
+      "why": "pkg/html is leak-checked (scripts/leak-checked.mk), in its make target and its odin: gates alike, so a parser that keeps its input buffer past destroy fails the first test that parses a document; without the define the runner only reports the leak and passes.",
       "class": "lifetime",
       "source": "pkg/html/parser.odin",
       "find": "\tdelete(p.input.buf)\n",
       "replace": "",
-      "gate": "make:test-html-odin",
-      "expect_detail": "Memory failure in `larva_html."
+      "gate": "odin:pkg/html:larva_html.attr_without_a_value_is_present",
+      "expect_detail": "Memory failure in `larva_html.attr_without_a_value_is_present`"
     },
     {
       "name": "the DOM oracle runner leaves corpus gaps to the corpus test",
@@ -7851,6 +7851,28 @@
       "gate": "node-test:scripts/run-mutations.cap.test.mjs",
       "test": "without a working systemd-run the run goes on uncapped and says so once",
       "expect_detail": "want one line saying the run is uncapped"
+    },
+    {
+      "name": "the runner tests die when an odin: gate stops building a leak-checked package with the leak define",
+      "why": "Without FAIL_ON_BAD_MEMORY core/testing only reports a leak, so every entry pinning a leak in pkg/http or pkg/html would pass its gate and read SURVIVED — or, recorded as WRONG REASON, push it back to a whole make: target.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      ...(LEAK_CHECKED.has(",
+      "replace": "      ...(!LEAK_CHECKED.has(",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate in a leak-checked package fails on a leak; one outside it does not",
+      "expect_detail": "a leak-checked package's gate was built without the leak define"
+    },
+    {
+      "name": "leak-checked.test dies when a leak list without its line reads as no package",
+      "why": "A mangled scripts/leak-checked.mk read as an empty list would silently drop leak checking from every odin: gate while the Makefile (which would fail on it) is never asked.",
+      "class": "gate",
+      "source": "scripts/lib/leak-checked.mjs",
+      "find": "  if (!m) throw new Error(",
+      "replace": "  if (!m) return [];\n  if (!m) throw new Error(",
+      "gate": "node-test:scripts/lib/leak-checked.test.mjs",
+      "test": "a file without the line throws rather than reading as an empty list",
+      "expect_detail": "a malformed leak list read as no package"
     }
   ]
 }

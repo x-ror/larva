@@ -32,6 +32,9 @@ export const MACHINERY = [
   'scripts/lib/mutation-select.mjs',
   'scripts/lib/hang-bound.mjs',
   'scripts/lib/mutation-cap.mjs',
+  // which packages an odin: gate builds with leak checking
+  'scripts/lib/leak-checked.mjs',
+  'scripts/leak-checked.mk',
 ];
 
 // What decides every case's verdict in an oracle suite, beyond the case's own files.

@@ -286,12 +286,9 @@ test-adapters-odin: native-deps
 test-jsc-odin: native-deps
 	$(ODIN) test pkg/jsc -collection:lava=.
 
-# The packages whose Odin tests fail on a leak or a bad free. core/testing only reports
-# one unless ODIN_TEST_FAIL_ON_BAD_MEMORY is set (a #config, so -define, not an
-# environment variable). Their own targets and `make test-one` both read this list, so a
-# test run alone is held to what its package's target holds it to: test-one without it
-# printed "+++ leak 64.00KiB" and then "The test was successful", rc 0.
-LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls pkg/http/proxy
+# LEAK_CHECKED_PKGS: the packages whose Odin tests fail on a leak or a bad free. Kept in
+# its own file because the mutation gate's odin: gates read the same list.
+include scripts/leak-checked.mk
 LEAK_DEFINE := -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 leak_define = $(if $(filter $(1),$(LEAK_CHECKED_PKGS)),$(LEAK_DEFINE))
 

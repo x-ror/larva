@@ -1218,6 +1218,58 @@ test('second is second', () => {
     );
   });
 
+  test('an odin: gate in a leak-checked package fails on a leak; one outside it does not', async () => {
+    // The stand-in compiler builds a test that "leaks" on the mutant and prints what
+    // core/testing prints for it only when built with FAIL_ON_BAD_MEMORY, as the real
+    // runner does. pkg/a is on the tree's leak list, pkg/b is not.
+    const leak = (pkg) =>
+      entry({
+        name: `${pkg} leak entry`,
+        gate: `odin:${pkg}:main.t`,
+        expect_detail: 'Memory failure in `main.t`',
+      });
+    await withTree([leak('pkg/a'), leak('pkg/b')], {}, async (dir) => {
+      mkdirSync(join(dir, 'scripts'), { recursive: true });
+      writeFileSync(
+        join(dir, 'scripts', 'leak-checked.mk'),
+        '# fixture\nLEAK_CHECKED_PKGS := pkg/x pkg/a\n',
+      );
+      execFileSync('git', ['add', '-A'], { cwd: dir });
+      execFileSync('git', ['commit', '-qm', 'leak list'], { cwd: dir });
+      // What core/testing prints for a leak under the define, as the built test.
+      const leaky = join(dir, 'leaky.sh');
+      writeFileSync(
+        leaky,
+        "#!/bin/sh\necho '[ERROR] Memory failure in `main.t` with 1 leak and 0 bad frees.'\nexit 1\n",
+      );
+      const odin = join(dir, 'odin-leak-stub.sh');
+      writeFileSync(
+        odin,
+        '#!/bin/sh\nfail=\nfor a in "$@"; do case "$a" in\n' +
+          '  -out:*) out="${a#-out:}" ;;\n' +
+          '  -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true) fail=1 ;;\n' +
+          'esac; done\nmkdir -p "$(dirname "$out")"\n' +
+          'if [ -n "$fail" ] && grep -q BROKEN fx/src.mjs; then cp "$(dirname "$0")/leaky.sh" "$out"\n' +
+          `else printf '%s\\n' '#!/bin/sh' 'echo "All tests were successful."' > "$out"; fi\n` +
+          'chmod +x "$out"\n',
+      );
+      chmodSync(odin, 0o755);
+      const { status, out } = await runClean(dir, [], { ODIN: odin });
+      assert.match(
+        out,
+        /pkg\/a leak entry\n\s+\.\.\. [\d.]+s killed \(\[ERROR\] Memory failure/,
+        `a leak-checked package's gate was built without the leak define:\n${out}`,
+      );
+      assert.match(
+        out,
+        /pkg\/b leak entry\n\s+\.\.\. [\d.]+s SURVIVED/,
+        `a package off the leak list was built with the leak define:\n${out}`,
+      );
+      assert.equal(status, 1, out);
+      assert.equal(sourceOf(dir), SOURCE);
+    });
+  });
+
   test('an odin: gate links native archives built from the source it is judging', async () => {
     // pkg/html's tests link the C shim's archive, which scripts/build-native-deps.sh
     // rebuilds when the .c is newer. `odin build` never does: without that step first, a

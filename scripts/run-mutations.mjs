@@ -91,6 +91,7 @@ import { join, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VIEWS as DOM_VIEWS } from './lib/dom-oracle.mjs';
 import { entryTimeoutMs as hangBound, hangFloor } from './lib/hang-bound.mjs';
+import { LEAK_DEFINE, leakCheckedPackages } from './lib/leak-checked.mjs';
 import { selectChanged } from './lib/mutation-select.mjs';
 import {
   CAP_KILLED,
@@ -643,6 +644,16 @@ function timedOut(r) {
 // the script is a stat and exits: 0.03 s, one run, 16 cores.
 const NATIVE_DEPS = join(ROOT, 'scripts', 'build-native-deps.sh');
 
+// A package the Makefile leak-checks is leak-checked here too (scripts/lib/leak-checked.mjs):
+// a test that leaks fails with core/testing's "Memory failure in `<pkg>.<test>` …"
+// [ERROR] line, which is what an entry pinning a leak records.
+let LEAK_CHECKED;
+try {
+  LEAK_CHECKED = new Set(leakCheckedPackages(ROOT));
+} catch (err) {
+  die(err.message);
+}
+
 async function gateOdin(pkg, testName, timeout) {
   if (existsSync(NATIVE_DEPS)) {
     const n = await capture(NATIVE_DEPS, [], { cwd: ROOT, timeout: GATE_TIMEOUT_MS });
@@ -665,6 +676,7 @@ async function gateOdin(pkg, testName, timeout) {
       `-collection:lava=${ROOT}`,
       '-define:ODIN_TEST_THREADS=1',
       `-define:ODIN_TEST_NAMES=${testName}`,
+      ...(LEAK_CHECKED.has(pkg.replace(/\/+$/, '')) ? [LEAK_DEFINE] : []),
       `-out:${out}`,
     ],
     { timeout: GATE_TIMEOUT_MS },
