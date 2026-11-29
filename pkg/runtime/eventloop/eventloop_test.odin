@@ -245,7 +245,7 @@ timer_scheduled_by_timer_waits_for_next_turn :: proc(t: ^testing.T) {
 // real time); the virtual clock here moves only through advance_time, which stands in
 // for a callback that spins on the wall clock.
 
-// spin_400_then_zero_timer is A of timers-due-mid-callback: it burns 400 ms, past B's
+// spin_400_then_zero_timer is A of the A,C,B case below: it burns 400 ms, past B's
 // deadline, then creates a 0 ms timer C.
 spin_400_then_zero_timer :: proc(loop: ^Loop, user_data: rawptr) {
 	rec := cast(^Recorder)user_data
@@ -256,9 +256,8 @@ spin_400_then_zero_timer :: proc(loop: ^Loop, user_data: rawptr) {
 
 // A 0 ms timer created while another timer's callback runs fires BEFORE an older timer
 // that fell due during that callback: C is queued when it is created, B only when the
-// loop next looks for a task, after A returns. Chrome prints A,C,B
-// (the timers-due-mid-callback web case, since folded into timers-ready-order, which
-// fails under the same mutants); ordering by deadline gave A,B,C.
+// loop next looks for a task, after A returns. Chrome 158 printed A,C,B (a web case since
+// removed: timers-ready-order fails under the same mutants); ordering by deadline gave A,B,C.
 @(test)
 zero_delay_timer_runs_before_a_timer_that_fell_due_during_its_creator :: proc(t: ^testing.T) {
 	loop := init()

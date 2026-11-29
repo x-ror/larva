@@ -815,6 +815,28 @@
       "expect_detail": "The input did not match the regular expression /1 of 2 mutation\\(s\\) affected/"
     },
     {
+      "name": "the runner's own tests die when an odin: gate stops reporting a [FATAL] assertion line",
+      "why": "An Odin assert that fires prints only a [FATAL] line; without it the detail is the generic 'odin test exited 1', which every failure matches, so an entry pinned on an assert records nothing.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    ) ?? lines.find((l) => l.includes('[FATAL]'));",
+      "replace": "    );",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate reports a runtime assertion by its [FATAL] line",
+      "expect_detail": "the odin: gate did not surface the [FATAL] line"
+    },
+    {
+      "name": "the runner's own tests die when a [FATAL] line shadows an odin: gate's signal summary",
+      "why": "A caught signal prints a [FATAL] line before the 'Signal caught:' summary that entries record; taking the first [FATAL] line turns every recorded crash into WRONG REASON.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      (l) => l.includes('[ERROR]') || l.includes('Error:') || l.includes('Signal caught:'),\n    ) ?? lines.find((l) => l.includes('[FATAL]'));",
+      "replace": "      (l) => l.includes('[ERROR]') || l.includes('[FATAL]') || l.includes('Error:') || l.includes('Signal caught:'),\n    );",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate reports a caught signal by its summary, not the [FATAL] line before it",
+      "expect_detail": "the [FATAL] line shadowed the signal summary"
+    },
+    {
       "name": "the runner's own tests die when --changed stops selecting an entry by its source",
       "why": "The source is the code a mutation patches; an edit to it is the most direct way an entry's verdict can change, and without this line --changed skips it.",
       "class": "gate",
@@ -4815,6 +4837,16 @@
       "expect_detail": "got:  \"createObjectURL({}): no throw \\\"blob:http://127.0.0.1"
     },
     {
+      "name": "blob-errors dies when createObjectURL lets a number or null through its Blob check",
+      "why": "createObjectURL must refuse every non-Blob with Blink's overload error; a check that skips primitives registers a URL for a number, undefined or null.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/blob.js",
+      "find": "    if (!isBlob(obj)) {\n      throw typeError('URL', 'createObjectURL'",
+      "replace": "    if (obj != null && typeof obj !== 'number' && !isBlob(obj)) {\n      throw typeError('URL', 'createObjectURL'",
+      "gate": "web:blob-errors",
+      "expect_detail": "got:  \"createObjectURL(123): no throw"
+    },
+    {
       "name": "blob-object-url dies when object URLs take the node: form",
       "why": "Chrome mints blob:<origin>/<uuid>; blob:nodedata: names the runtime.",
       "class": "parity",
@@ -7118,7 +7150,17 @@
       "find": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n",
       "replace": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n\tset_named(ctx, global, \"__lava_report_uncaught\", cast(jsc.JSValueRef)report)\n",
       "gate": "web:globals-window",
-      "expect_detail": "got:  \"__lava own, top level: [__lava_report_uncaught]\""
+      "expect_detail": "got:  \"__lava on the global chain, top level: [__lava_report_uncaught]\""
+    },
+    {
+      "name": "globals-window dies when a bootstrap script plants a __lava_* name on the global's prototype",
+      "why": "A hook on Window.prototype is no own property of the global yet every page reads it by name; only a walk of the prototype chain sees it.",
+      "class": "security",
+      "source": "pkg/runtime/js/bootstrap/console.js",
+      "find": "(function (out, err) {\n  'use strict';",
+      "replace": "Object.getPrototypeOf(globalThis).__lava_x = 1;\n(function (out, err) {\n  'use strict';",
+      "gate": "web:globals-window",
+      "expect_detail": "got:  \"__lava on the global chain, top level: [__lava_x]\""
     },
     {
       "name": "parse_destroy_churn_keeps_malloc_flat dies when destroy leaves lexbor's document alive",
@@ -7318,7 +7360,7 @@
       "find": "\tfor pool.live > 0 {\n\t\tsync.cond_wait(&pool.drained, &pool.mutex)\n\t}\n\tsync.unlock(&pool.mutex)\n\t// The loop's client",
       "replace": "\tsync.unlock(&pool.mutex)\n\t// The loop's client",
       "gate": "odin:pkg/runtime/eventloop:eventloop.close_begin_cancels_a_running_job_without_waiting_for_it",
-      "expect_detail": "odin test exited 1"
+      "expect_detail": "runtime assertion: a private pool outlived its loop's client"
     },
     {
       "name": "page_network_script_404_fires_error dies when a non-2xx script response is taken as the script",
@@ -7339,6 +7381,16 @@
       "replace": "\t\t\tfor _ in 0 ..< 1024 {\n\t\t\t\talive, _ := page_tick(&page)",
       "gate": "web:timers-long-chain",
       "expect_detail": "got:  \"\""
+    },
+    {
+      "name": "default_path_of_an_empty_or_relative_path_is_the_root dies when default_path drops its relative-path guard",
+      "why": "RFC 6265bis §5.1.4 makes the default path of an empty or non-absolute path the root (parity with the spec, not with a page, which cannot produce such a path); without the guard \"x\" slices to index -1 and panics.",
+      "class": "parity",
+      "source": "pkg/http/cookie/cookie.odin",
+      "find": "\tif path == \"\" || path[0] != '/' {",
+      "replace": "\tif path == \"\" {",
+      "gate": "odin:pkg/http/cookie:larva_cookie.default_path_of_an_empty_or_relative_path_is_the_root",
+      "expect_detail": "Invalid slice indices: 0:-1"
     }
   ]
 }

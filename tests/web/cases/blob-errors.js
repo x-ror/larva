@@ -183,6 +183,10 @@ async function main() {
   // The object-URL statics.
   show('createObjectURL()', () => URL.createObjectURL());
   show('createObjectURL({})', () => URL.createObjectURL({}));
+  show('createObjectURL("str")', () => URL.createObjectURL('str'));
+  show('createObjectURL(123)', () => URL.createObjectURL(123));
+  show('createObjectURL(undefined)', () => URL.createObjectURL(undefined));
+  show('createObjectURL(null)', () => URL.createObjectURL(null));
   show('createObjectURL(blob heir)', () => URL.createObjectURL(Object.create(Blob.prototype)));
   show('revokeObjectURL()', () => URL.revokeObjectURL());
   show('revokeObjectURL(Symbol)', () => URL.revokeObjectURL(Symbol('u')));

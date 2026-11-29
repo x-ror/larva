@@ -1255,6 +1255,65 @@ test('second is second', () => {
     );
   });
 
+  test('an odin: gate reports a runtime assertion by its [FATAL] line', async () => {
+    // An Odin assert that fires in a test prints "[FATAL] … runtime assertion: <message>"
+    // and no [ERROR] line. Without the [FATAL] line the only detail was "odin test exited
+    // 1", which any failure prints, so an entry pinned on an assert recorded nothing.
+    await withTree(
+      [entry({ gate: 'odin:pkg:main.t', expect_detail: 'runtime assertion: stub saw BROKEN' })],
+      {},
+      async (dir) => {
+        const odin = join(dir, 'odin-fatal-stub.sh');
+        writeFileSync(
+          odin,
+          '#!/bin/sh\nfor a in "$@"; do case "$a" in -out:*) out="${a#-out:}" ;; esac; done\n' +
+            'mkdir -p "$(dirname "$out")"\n' +
+            'if grep -q BROKEN "$(dirname "$0")/fx/src.mjs"; then\n' +
+            `  printf '%s\\n' '#!/bin/sh' 'echo "[FATAL] --- [t.odin:1:p()] runtime assertion: stub saw BROKEN"; exit 1' > "$out"\n` +
+            `else printf '%s\\n' '#!/bin/sh' 'echo "All tests were successful."' > "$out"; fi\n` +
+            'chmod +x "$out"\n',
+        );
+        chmodSync(odin, 0o755);
+        const { status, out } = await runClean(dir, [], { ODIN: odin });
+        assert.match(
+          out,
+          /killed \(\[FATAL\].*runtime assertion: stub saw BROKEN\)/,
+          'the odin: gate did not surface the [FATAL] line',
+        );
+        assert.equal(status, 0, out);
+      },
+    );
+  });
+
+  test('an odin: gate reports a caught signal by its summary, not the [FATAL] line before it', async () => {
+    // A caught signal prints "[FATAL] … Caught signal to stop test …" ahead of the summary's
+    // "Signal caught: <signal>", which entries record; [FATAL] is only the fallback.
+    await withTree(
+      [entry({ gate: 'odin:pkg:main.t', expect_detail: 'Signal caught: Segmentation_Fault' })],
+      {},
+      async (dir) => {
+        const odin = join(dir, 'odin-signal-stub.sh');
+        writeFileSync(
+          odin,
+          '#!/bin/sh\nfor a in "$@"; do case "$a" in -out:*) out="${a#-out:}" ;; esac; done\n' +
+            'mkdir -p "$(dirname "$out")"\n' +
+            'if grep -q BROKEN "$(dirname "$0")/fx/src.mjs"; then\n' +
+            `  printf '%s\\n' '#!/bin/sh' 'echo "[FATAL] --- Caught signal to stop test #0"' 'echo " - main.t Signal caught: Segmentation_Fault"; exit 1' > "$out"\n` +
+            `else printf '%s\\n' '#!/bin/sh' 'echo "All tests were successful."' > "$out"; fi\n` +
+            'chmod +x "$out"\n',
+        );
+        chmodSync(odin, 0o755);
+        const { status, out } = await runClean(dir, [], { ODIN: odin });
+        assert.match(
+          out,
+          /killed \(- main\.t Signal caught: Segmentation_Fault\)/,
+          'the [FATAL] line shadowed the signal summary',
+        );
+        assert.equal(status, 0, out);
+      },
+    );
+  });
+
   test('a run that mutated a C source leaves the native archives built from the restored one', async () => {
     // An odin:-only run never builds bin/lava at the end, so nothing else would rebuild
     // the archive the last odin: gate built from a mutant: a bare `odin test pkg/html`

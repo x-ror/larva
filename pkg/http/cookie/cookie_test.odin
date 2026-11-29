@@ -120,6 +120,15 @@ domain_cookies_reach_subdomains :: proc(t: ^testing.T) {
 	}
 }
 
+// default_path's guard for a request path that is empty or not absolute: RFC 6265bis
+// §5.1.4 makes both the root. No page reaches it (a URL's path starts with '/'), so no
+// recording covers it; without the guard "x" slices to index -1.
+@(test)
+default_path_of_an_empty_or_relative_path_is_the_root :: proc(t: ^testing.T) {
+	testing.expect_value(t, default_path(""), "/")
+	testing.expect_value(t, default_path("x"), "/")
+}
+
 // Secure cookies go only to a secure URL, HttpOnly ones only to the HTTP stack, and
 // SameSite decides what a cross-site request carries.
 @(test)
