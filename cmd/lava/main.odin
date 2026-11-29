@@ -225,8 +225,9 @@ print_result :: proc(result: lava_runtime.Result, user_data: rawptr) {
 // --tree prints the parsed tree in html5lib's format instead (html.dump_tree), and
 // --serialize names the default; they are the two views tests/dom compares with
 // Chrome. --fragment CTX parses the input as the innerHTML of a CTX element
-// (html.parse_fragment) and prints the views of its children; no script pauses there,
-// so it takes neither --scripts nor --chunk.
+// (html.parse_fragment; `svg <name>`/`math <name>` for a foreign one, in html5lib's
+// notation) and prints the views of its children; no script pauses there, so it takes
+// neither --scripts nor --chunk.
 //
 // The input is taken as UTF-8, as DOMParser takes a string — what tests/dom's DOMParser
 // cases compare against. --sniff decodes it as a navigation would instead

@@ -6208,23 +6208,63 @@
     },
     {
       "name": "html5lib_corpus_matches_chrome dies when a known gap starts matching Chrome",
-      "why": "Parsing svg path as an HTML <path> happens to print what Chrome prints for text-only foreign fragments; a gap that now matches must fail until its known-gaps.txt entry and lava-pins.jsonl line are removed, or the list rots into a skip list.",
-      "class": "parity",
-      "source": "pkg/html/parser.odin",
-      "find": "\tif strings.contains_rune(context_name, ' ') {",
-      "replace": "\tcontext_name := context_name[strings.index_byte(context_name, ' ') + 1:]\n\tif false {",
+      "why": "A view that matches Chrome while known-gaps.txt still lists it must fail until its entry and lava-pins.jsonl line are removed, or the list rots into a skip list. Listing a view that already passes is the same state a fix leaves behind; the foreign-context gaps that used to stand in for it closed when parse_fragment learned SVG/MathML contexts.",
+      "class": "gate",
+      "source": "tests/dom/known-gaps.txt",
+      "find": "html5lib-tests_innerhtml_1-076.frag-select.serialize unplanned:",
+      "replace": "html5lib-foreign-fragment-001.frag-svg-path.tree 3e: listed while it passes\nhtml5lib-tests_innerhtml_1-076.frag-select.serialize unplanned:",
       "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
       "expect_detail": "FAIL html5lib-foreign-fragment-001.frag-svg-path.tree: matches Chrome but is listed in known-gaps.txt"
     },
     {
       "name": "html5lib_corpus_matches_chrome dies when a known gap drifts from its pin",
-      "why": "A pinned gap is held to its exact Lava output; a refused foreign fragment that starts reporting success with an empty tree is a change nobody looked at, not still known.",
-      "class": "lifetime",
-      "source": "pkg/html/parser.odin",
-      "find": "waits for stage 3e\"\n\t\treturn nil, false",
-      "replace": "waits for stage 3e\"\n\t\treturn nil, true",
+      "why": "A pinned gap is held to its exact Lava output; a gap whose output changed is a change nobody looked at, not still known. The select-context gap is the corpus's last one, so its pin is what moves here.",
+      "class": "gate",
+      "source": "tests/dom/html5lib/lava-pins.jsonl",
+      "find": "\"view\":\"tree\",\"exit\":0,\"stdout\":\"| <option>\\n\"}",
+      "replace": "\"view\":\"tree\",\"exit\":0,\"stdout\":\"| <option>\\n|   <input>\\n\"}",
       "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
-      "expect_detail": "FAIL html5lib-foreign-fragment-001.frag-svg-path.tree: known gap drifted from its pinned Lava output"
+      "expect_detail": "FAIL html5lib-tests_innerhtml_1-076.frag-select.tree: known gap drifted from its pinned Lava output"
+    },
+    {
+      "name": "html5lib_corpus_matches_chrome dies when an svg fragment context is made in the HTML namespace",
+      "why": "`svg path` must make the context element in the SVG namespace: the tree builder's adjusted current node decides whether `<font>` stays foreign. Made as an HTML element, text-only fragments still print what Chrome prints, but `<font></font>X` under `svg path` becomes an HTML font instead of `<svg font>`.",
+      "class": "parity",
+      "source": "pkg/html/parser.odin",
+      "find": "\tcase \"svg\":\n\t\treturn .SVG, rest, true",
+      "replace": "\tcase \"svg\":\n\t\treturn .HTML, rest, true",
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-foreign-fragment-003.frag-svg-path.tree: differs from Chrome"
+    },
+    {
+      "name": "a_malformed_fragment_context_is_refused dies when an empty or spaced foreign name is accepted",
+      "why": "html5lib's foreign context is `svg <name>`/`math <name>` with one space and a name; `svg a b` accepted would make an SVG element whose name holds a space, which no DOM call can create, and print a tree Chrome never could. Parity rather than security: the input is the caller's own argument, and the harm is a confidently wrong tree.",
+      "class": "parity",
+      "source": "pkg/html/parser.odin",
+      "find": "\tif rest == \"\" || strings.contains_rune(rest, ' ') {",
+      "replace": "\tif false {",
+      "gate": "odin:pkg/html:larva_html.a_malformed_fragment_context_is_refused",
+      "expect_detail": "\"svg a b\": accepted as a fragment context"
+    },
+    {
+      "name": "a_malformed_fragment_context_is_refused dies when an unknown context prefix is accepted",
+      "why": "A context like `foo bar` names no namespace html5lib defines; taking it as an HTML element would parse in a namespace the caller never named.",
+      "class": "parity",
+      "source": "pkg/html/parser.odin",
+      "find": "\t\treturn .Math, rest, true\n\t}\n\n\treturn .HTML, \"\", false",
+      "replace": "\t\treturn .Math, rest, true\n\t}\n\n\treturn .HTML, context_name, true",
+      "gate": "odin:pkg/html:larva_html.a_malformed_fragment_context_is_refused",
+      "expect_detail": "\"foo bar\": accepted as a fragment context"
+    },
+    {
+      "name": "a_foreign_fragment_context_is_a_foreign_element dies when the context loses its SVG case",
+      "why": "lexbor keys an element by its lowercased tag, so without the qualified-name step the `svg foreignObject` context reports localName `foreignobject`, which createElementNS(svg, 'foreignObject') never does.",
+      "class": "parity",
+      "source": "pkg/html/shim/larva_html.c",
+      "find": "\tif (q != NULL && qlen == len && memcmp(q, name, len) == 0) {",
+      "replace": "\tif (true) {",
+      "gate": "odin:pkg/html:larva_html.a_foreign_fragment_context_is_a_foreign_element",
+      "expect_detail": "\"svg foreignObject\": context named \"foreignobject\""
     },
     {
       "name": "test-html-odin dies when destroy keeps the parser input buffer",

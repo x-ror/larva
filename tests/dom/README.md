@@ -28,7 +28,7 @@ parses as markup.
 the `innerHTML` of a `<context>` element created in a no-quirks DOMParser document,
 and Lava runs `lava html --fragment <context>`. A foreign context is named
 `frag-svg-<local>` or `frag-math-<local>` (`frag-svg-foreignObject`) and created
-in its namespace; `lava html` refuses those until stage 3e.
+in its namespace; Lava gets it in html5lib's notation, `--fragment "svg foreignObject"`.
 
 `cases/<topic>.nav.html` and `cases/<topic>.nav-<label>.html` are **navigation
 cases** (stage 3c): bytes in any encoding, decoded the way a page load decodes them.
@@ -186,6 +186,7 @@ is the step of the DOM plan that closes it:
 | `unplanned` | no stage closes it (a lexbor parser divergence); needs an issue of its own |
 
 When stage 3b landed, all 120 hand-case views and 3440 of the 3568 html5lib views
-matched Chrome 158 (96.4%). The 128 listed are 126 views of fragments for an SVG or
-MathML context (`3e`) and one `select`-context case where lexbor's parser drops an
-`<input>` Chrome keeps (`unplanned`).
+matched Chrome 158 (96.4%). The 128 listed were 126 views of fragments for an SVG or
+MathML context and one `select`-context case where lexbor's parser drops an `<input>`
+Chrome keeps (`unplanned`). Parsing a fragment into a foreign context element closed the
+126 (3566 of 3568, 99.9%); the `select` case is the corpus's one gap.

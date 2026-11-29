@@ -48,7 +48,14 @@ larva_html_layout :: proc(count: ^c.size_t) -> [^]Layout_Entry {count^ = 0; retu
 larva_html_template_content :: proc(node: Node) -> Node {return nil}
 larva_html_template_host :: proc(node: Node) -> Node {return nil}
 larva_html_doctype_part :: proc(node: Node, part: c.int, len: ^c.size_t) -> [^]u8 {len^ = 0; return nil}
-larva_html_parse_fragment :: proc(doc: lxb_document, ctx: [^]u8, ctx_len: c.size_t, html: [^]u8, len: c.size_t) -> Node {
+larva_html_parse_fragment :: proc(
+	doc: lxb_document,
+	ns: Fragment_Namespace,
+	ctx: [^]u8,
+	ctx_len: c.size_t,
+	html: [^]u8,
+	len: c.size_t,
+) -> Node {
 	return nil
 }
 larva_html_sniff :: proc(

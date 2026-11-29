@@ -2,6 +2,7 @@
 package larva_html
 
 import "base:runtime"
+import "core:mem"
 import "core:strings"
 import "core:testing"
 
@@ -293,6 +294,66 @@ a_fragment_parses_in_its_context :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "fragment parse under a div failed")
 	inner, inner_ok = inner_html(root, context.temp_allocator)
 	testing.expectf(t, inner_ok && inner == "a", "under a div: %q", inner)
+}
+
+// A `svg <name>` / `math <name>` context is an element in that namespace, named as the
+// caller spelled it. The corpus sees only the fragment's nodes, never the context element
+// itself, so its namespace and the case of `foreignObject` are pinned here. `svg` with no
+// space is still an HTML element of that name, as `createElement("svg")` makes one.
+@(test)
+a_foreign_fragment_context_is_a_foreign_element :: proc(t: ^testing.T) {
+	Case :: struct {
+		ctx:   string,
+		ns:    Namespace,
+		local: string,
+	}
+
+	for c in ([]Case {
+			{"svg foreignObject", .SVG, "foreignObject"},
+			{"svg path", .SVG, "path"},
+			{"math mi", .MathML, "mi"},
+			{"math annotation-xml", .MathML, "annotation-xml"},
+			{"svg", .HTML, "svg"},
+		}) {
+		p: Parser
+		root, ok := parse_fragment(&p, c.ctx, transmute([]byte)string("<b>x</b>"))
+		testing.expectf(t, ok, "%q: fragment parse failed: %s", c.ctx, error_message(&p))
+
+		if ok {
+			testing.expectf(t, namespace_of(root) == c.ns, "%q: context in %v", c.ctx, namespace_of(root))
+			testing.expectf(t, local_name(root) == c.local, "%q: context named %q", c.ctx, local_name(root))
+		}
+
+		destroy(&p)
+	}
+}
+
+// html5lib's notation for a foreign context is exactly one space between `svg`/`math`
+// and a non-empty name; anything else with a space is refused, not created as an HTML
+// element whose name holds a space (which no DOM call can make) or parsed in the wrong
+// namespace. The refusal comes before any lexbor document exists: document() stays nil,
+// and the Odin side has nothing left once destroy runs.
+@(test)
+a_malformed_fragment_context_is_refused :: proc(t: ^testing.T) {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+
+	for ctx in ([]string{"svg ", "math ", " path", "foo bar", "svg a b", "svg  path", "html div"}) {
+		p: Parser
+		root, ok := parse_fragment(&p, ctx, transmute([]byte)string("<b>x</b>"), mem.tracking_allocator(&track))
+		testing.expectf(t, !ok && root == nil, "%q: accepted as a fragment context", ctx)
+		testing.expectf(
+			t,
+			strings.contains(error_message(&p), "`svg <name>` or `math <name>`"),
+			"%q: error %q",
+			ctx,
+			error_message(&p),
+		)
+		testing.expectf(t, document(&p) == nil, "%q: a lexbor document was created for a refused context", ctx)
+		destroy(&p)
+		testing.expectf(t, len(track.allocation_map) == 0, "%q: %d allocations left", ctx, len(track.allocation_map))
+	}
 }
 
 @(private)
