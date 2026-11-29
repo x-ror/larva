@@ -5667,8 +5667,8 @@
       "name": "html5lib_corpus_matches_chrome dies when dump_tree walks a template context instead of its content",
       "why": "A template context parses into the element's content; its own child list is empty, so a dump of it prints nothing — which Chrome's dump also printed until the harness walked the content, a vacuous pass.",
       "source": "pkg/html/dump.odin",
-      "find": "\tparent := node\n\n\tif content := template_content(node); content != nil {",
-      "replace": "\tparent := node\n\n\tif content := template_content(node); false && content != nil {",
+      "find": "\tcontainer := node\n\n\tif content := template_content(node); content != nil {",
+      "replace": "\tcontainer := node\n\n\tif content := template_content(node); false && content != nil {",
       "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
       "expect_detail": "FAIL html5lib-template-109.frag-template.tree: differs from Chrome"
     },
