@@ -82,7 +82,7 @@ describe('run-mutations.mjs', { concurrency: availableParallelism() }, () => {
       async (dir) => {
         const report = join(dir, 'report.tsv');
         const { status, out } = await run(dir, [`--report=${report}`]);
-        assert.match(out, /SURVIVED/);
+        assert.match(out, /SURVIVED/, 'a gate that stayed green was not reported SURVIVED');
         assert.doesNotMatch(out, /died as recorded/);
         assert.equal(status, 1);
         assert.equal(sourceOf(dir), SOURCE);
@@ -109,7 +109,11 @@ describe('run-mutations.mjs', { concurrency: availableParallelism() }, () => {
       async (dir) => {
         const report = join(dir, 'report.tsv');
         const { status, out } = await run(dir, [`--report=${report}`]);
-        assert.match(out, /WRONG REASON/);
+        assert.match(
+          out,
+          /WRONG REASON/,
+          'red for an unrecorded reason was not reported WRONG REASON',
+        );
         assert.match(out, /AN-UNRELATED-REASON/, 'must show what it got instead');
         assert.doesNotMatch(out, /died as recorded/);
         assert.equal(status, 1);
@@ -128,7 +132,7 @@ describe('run-mutations.mjs', { concurrency: availableParallelism() }, () => {
       const { status, out } = await run(dir);
       assert.match(out, /STALE/);
       assert.match(out, /does not appear/);
-      assert.equal(status, 1);
+      assert.equal(status, 1, 'a STALE entry did not fail the run');
       assert.equal(sourceOf(dir), SOURCE);
     });
   });
@@ -159,6 +163,28 @@ describe('run-mutations.mjs', { concurrency: availableParallelism() }, () => {
       assert.match(out, /already failing before any mutation/);
       assert.equal(status, 1);
       assert.equal(sourceOf(dir), brokenSrc, 'must not patch after refusing');
+    });
+  });
+
+  test('a journal that cannot be written stops the run, not as a STALE entry', async (t) => {
+    // The journal (the git dir) is what lets the run after a SIGKILL name its leftover.
+    // Unwritable, every entry read as STALE: a fault in the tree, not in the manifest.
+    if (process.getuid?.() === 0) return t.skip('root writes through a read-only directory');
+    await withTree([entry()], {}, async (dir) => {
+      chmodSync(join(dir, '.git'), 0o555);
+      try {
+        const { status, out } = await run(dir);
+        assert.match(
+          out,
+          /cannot write the mutation journal/,
+          `an unwritable journal was not reported:\n${out}`,
+        );
+        assert.doesNotMatch(out, /STALE/);
+        assert.equal(status, 1);
+        assert.equal(sourceOf(dir), SOURCE);
+      } finally {
+        chmodSync(join(dir, '.git'), 0o755);
+      }
     });
   });
 
@@ -252,6 +278,7 @@ describe('run-mutations.mjs', { concurrency: availableParallelism() }, () => {
       {
         name: 'fixture dies when VALUE is broken',
         why: 'the make gate must observe VALUE through the built artifact',
+        class: 'gate',
         source: 'fx/src.mjs',
         find: "export const VALUE = 'expected';",
         replace: "export const VALUE = 'BROKEN';",
@@ -300,7 +327,7 @@ describe('run-mutations.mjs', { concurrency: availableParallelism() }, () => {
 const names = process.argv.slice(2);
 appendFileSync('bin/oracle.log', ${JSON.stringify(suite)} + ' ' + names.join(' ') + '\\n');
 const broken = readFileSync(process.env.LAVA_BIN, 'utf8').includes('BROKEN');
-if (broken) console.log('FAIL ' + names[0]);
+if (broken) console.log('FAIL ' + names[0] + '\\n      got:  "THE-MUTANT-OUTPUT"');
 console.log(${JSON.stringify(suite)} + ' oracle: ' + (${ran === undefined ? 'broken ? 0 : 1' : ran}) + ' pass, 0 known, ' + (broken ? 1 : 0) + ' fail');
 process.exitCode = broken ? 1 : 0;
 `;
@@ -326,7 +353,7 @@ process.exitCode = broken ? 1 : 0;
   test('a web: gate runs the web oracle on its one case, against the mutant build', async () => {
     await withOracleTree(
       'web',
-      [entry({ gate: 'web:the-case', expect_detail: 'FAIL the-case' })],
+      [entry({ gate: 'web:the-case', expect_detail: 'got:  "THE-MUTANT-OUTPUT"' })],
       async (dir, env) => {
         const { status, out } = await runClean(dir, [], env);
         // Baseline and mutant run, each asking for exactly the one case — never the
@@ -353,10 +380,52 @@ process.exitCode = broken ? 1 : 0;
     );
   });
 
+  test('a red web: gate reports the first differing line, not only the case name', async () => {
+    // The runner prints a mismatch as `FAIL <case>` then the first differing line and
+    // the mutant's stderr, then a summary table. The verdict kept `FAIL <case>` and the
+    // table's tail, so an entry could record no more than WHICH case went red — and a
+    // mutant that crashed the case read the same as one that changed its output.
+    const oracle = `import { readFileSync } from 'node:fs';
+const name = process.argv[2];
+const broken = readFileSync(process.env.LAVA_BIN, 'utf8').includes('BROKEN');
+if (broken) {
+  console.log('FAIL ' + name);
+  console.log('    exit code 1 (want 0)');
+  console.log('    first difference at line 2:');
+  console.log('      want: "fine"');
+  console.log('      got:  "THE-MUTANT-LINE"');
+  console.log('    stderr:');
+  console.log('      TypeError: THE-MUTANT-STDERR');
+}
+for (const a of ['area        pass known fail', 'x           1 0 0', 'y           1 0 0', 'z           1 0 0'])
+  console.log(a);
+console.log('web oracle: ' + (broken ? 0 : 1) + ' pass, 0 known, ' + (broken ? 1 : 0) + ' fail');
+process.exitCode = broken ? 1 : 0;
+`;
+    await withOracleTree(
+      'web',
+      [
+        entry({ gate: 'web:the-case', expect_detail: 'got:  "THE-MUTANT-LINE"' }),
+        entry({
+          name: 'the same case, read by its stderr',
+          gate: 'web:the-case',
+          expect_detail: 'TypeError: THE-MUTANT-STDERR',
+        }),
+      ],
+      async (dir, env) => {
+        const { status, out } = await runClean(dir, [], env);
+        assert.doesNotMatch(out, /WRONG REASON/, `the verdict lost the mismatch line:\n${out}`);
+        assert.match(out, /exit code 1 \(want 0\)/, 'the verdict lost the exit code line');
+        assert.equal(status, 0, out);
+      },
+      oracle,
+    );
+  });
+
   test('a dom: gate runs the dom oracle on its one case', async () => {
     await withOracleTree(
       'dom',
-      [entry({ gate: 'dom:a-case.page', expect_detail: 'FAIL a-case.page' })],
+      [entry({ gate: 'dom:a-case.page', expect_detail: 'got:  "THE-MUTANT-OUTPUT"' })],
       async (dir, env) => {
         const { status, out } = await runClean(dir, [], env);
         assert.equal(
@@ -381,7 +450,7 @@ process.exitCode = broken ? 1 : 0;
       'web',
       [
         entry({ name: 'does not compile', replace: "export const VALUE = 'NOCOMPILE';" }),
-        entry({ name: 'compiles', expect_detail: 'FAIL the-case' }),
+        entry({ name: 'compiles', expect_detail: 'got:  "THE-MUTANT-OUTPUT"' }),
       ].map((e) => ({ ...e, gate: 'web:the-case' })),
       async (dir, env) => {
         writeFileSync(
@@ -420,7 +489,7 @@ process.exitCode = broken ? 1 : 0;
     // was ever built into, and every web:/dom: entry would read SURVIVED.
     await withOracleTree(
       'web',
-      [entry({ gate: 'web:the-case', expect_detail: 'FAIL the-case' })],
+      [entry({ gate: 'web:the-case', expect_detail: 'got:  "THE-MUTANT-OUTPUT"' })],
       async (dir) => {
         const decoy = join(dir, 'decoy-lava');
         writeFileSync(decoy, SOURCE);
@@ -441,7 +510,7 @@ process.exitCode = broken ? 1 : 0;
     // ever observed — the node-test: "no such test" hole, in the oracle gates.
     await withOracleTree(
       'web',
-      [entry({ gate: 'web:the-case', expect_detail: 'FAIL the-case' })],
+      [entry({ gate: 'web:the-case', expect_detail: 'got:  "THE-MUTANT-OUTPUT"' })],
       async (dir, env) => {
         const { status, out } = await runClean(dir, [], env);
         assert.match(out, /ran no case/, 'a run of no case must not be a green baseline');
@@ -525,6 +594,93 @@ process.exitCode = broken ? 1 : 0;
       assert.match(out, /no mutation matches/);
       assert.equal(status, 1);
     });
+  });
+
+  test('a mutation whose replace equals its find is refused, not run', async () => {
+    // It patches nothing, so its gate stays green and the run reports SURVIVED about a
+    // break nobody made; refused up front, before any gate runs.
+    const e = entry({ replace: entry().find });
+    await withTree([e], {}, async (dir) => {
+      const { status, out } = await run(dir);
+      assert.match(
+        out,
+        /mutation "fixture dies when VALUE is broken" does not change anything/,
+        'a no-op mutation was not refused',
+      );
+      assert.doesNotMatch(out, /baseline/, 'a no-op mutation reached the baseline');
+      assert.equal(status, 1);
+    });
+  });
+
+  test('an entry without a class, or with one not in the list, is refused', async () => {
+    // The class says what the mutated code protects; the manifest is cut and read by it,
+    // so a missing or misspelt one must not read as "no class, keep it anyway".
+    const bare = entry();
+    delete bare.class;
+    for (const [e, why] of [
+      [bare, /mutation "fixture dies when VALUE is broken" has no "class"/],
+      [
+        entry({ class: 'parity-ish' }),
+        /has class "parity-ish" — one of security, isolation, lifetime, parity, gate/,
+      ],
+    ]) {
+      await withTree([e], {}, async (dir) => {
+        const { status, out } = await run(dir);
+        assert.match(out, why, `a bad class was not refused:\n${out}`);
+        assert.doesNotMatch(out, /baseline/);
+        assert.equal(status, 1);
+      });
+    }
+  });
+
+  test("an expect_detail that is only the test's name is refused", async () => {
+    // node:test prints the failing test's name on its ✖ line, so such an entry matches
+    // whenever that test goes red, for ANY reason: it records which test, never why.
+    // Odin's [ERROR] line names the test too, so the same holds for an odin: gate.
+    for (const e of [
+      entry({ test: 'value is expected', expect_detail: 'value is expected' }),
+      entry({
+        test: 'value is expected',
+        expect_detail: ['THE-RECORDED-REASON', 'value is expected'],
+      }),
+      entry({ gate: 'odin:pkg:main.the_test', expect_detail: 'the_test' }),
+      entry({ gate: 'odin:pkg:main.the_test', expect_detail: 'main.the_test' }),
+    ]) {
+      await withTree([e], {}, async (dir) => {
+        const { status, out } = await run(dir);
+        assert.match(
+          out,
+          /expect_detail is only its test's name — record the assertion message/,
+          `a test-name expect_detail was not refused: ${JSON.stringify(e.expect_detail)}`,
+        );
+        assert.equal(status, 1);
+      });
+    }
+  });
+
+  test("a web:/dom: expect_detail that is only the case's name is refused", async () => {
+    // A red oracle case prints `FAIL <case>` (a dom: case per view, `FAIL <case>.<view>`)
+    // for ANY failure, so an entry recording the case's name or that line records which
+    // case went red, never why — the oracle's form of a test-name expect_detail.
+    for (const e of [
+      entry({ gate: 'web:the-case', expect_detail: 'the-case' }),
+      entry({ gate: 'web:the-case', expect_detail: 'FAIL the-case' }),
+      entry({ gate: 'dom:a-case.page', expect_detail: 'a-case.page.tree' }),
+      entry({
+        gate: 'dom:a-case.page',
+        expect_detail: ['got:  "x"', 'FAIL a-case.page.serialize'],
+      }),
+    ]) {
+      await withTree([e], {}, async (dir) => {
+        const { status, out } = await run(dir);
+        assert.match(
+          out,
+          /expect_detail is only its test's name — record the assertion message/,
+          `a case-name expect_detail was not refused: ${JSON.stringify(e.expect_detail)}`,
+        );
+        assert.equal(status, 1);
+      });
+    }
   });
 
   test('expect_detail is required, so an entry cannot silently opt out of it', async () => {
@@ -677,6 +833,7 @@ test('second is second', () => {
   const otherEntry = (over = {}) => ({
     name: 'second fixture dies when SECOND is broken',
     why: 'the second gate must observe SECOND',
+    class: 'gate',
     source: 'fx/other.mjs',
     find: "export const SECOND = 'second';",
     replace: "export const SECOND = 'BROKEN';",
@@ -1034,7 +1191,7 @@ test('second is second', () => {
     // to take, and "nothing changed" would be a guess that exits 0.
     await withTree([entry()], {}, async (dir) => {
       const { status, out } = await runClean(dir, ['--changed']);
-      assert.equal(status, 1, out);
+      assert.equal(status, 1, `--changed with no base did not fail:\n${out}`);
       assert.match(out, /no merge-base/);
       assert.equal(sourceOf(dir), SOURCE);
     });
@@ -1053,7 +1210,7 @@ test('second is second', () => {
       async (dir) => {
         const odin = odinStub(dir, { mutant: null });
         const { status, out } = await runClean(dir, [], { ODIN: odin });
-        assert.equal(status, 0, out);
+        assert.equal(status, 0, `a stale or missing odin: executable did not read as RED:\n${out}`);
         assert.match(out, /killed \(odin build exited 0\)/);
         assert.equal(sourceOf(dir), SOURCE);
       },
@@ -1223,7 +1380,11 @@ test('second is second', () => {
       "test('abc', () => assert.equal(VALUE, 'expected', 'THE-RECORDED-REASON'));\n";
     await withTree([entry({ test: 'a.c' })], { gate }, async (dir) => {
       const { status, out } = await runClean(dir);
-      assert.equal(status, 1, out);
+      assert.equal(
+        status,
+        1,
+        `a test name matched as a pattern, so another test killed the entry:\n${out}`,
+      );
       assert.match(out, /SURVIVED/);
       assert.doesNotMatch(out, /killed/);
       assert.equal(sourceOf(dir), SOURCE);

@@ -92,8 +92,8 @@ test('an entry without timeout_ms, or with no baseline yet, keeps its own bound'
     DEFAULT_MS,
   );
   assert.equal(entryTimeoutMs(hang(), undefined, { defaultMs: DEFAULT_MS }), 60_000);
-  // spawnSync requires an unsigned integer timeout: a fractional or non-positive
-  // manifest value falls back rather than throwing ERR_OUT_OF_RANGE mid-run.
+  // Only a positive integer is a bound: a fractional or non-positive manifest value
+  // falls back rather than killing the gate at once or never.
   for (const bad of [1.5, 0, -1, '60000']) {
     assert.equal(
       entryTimeoutMs(hang({ timeout_ms: bad }), 30, { defaultMs: DEFAULT_MS }),
@@ -132,8 +132,8 @@ describe('through the runner', { concurrency: true }, () => {
     // — and a SIGKILL under a memory cap produced no error line at all, so the verdict
     // degraded to WRONG REASON naming nothing about memory.
     //
-    // capture() kills the whole process group (spawnSync alone leaves a node --test
-    // worker spinning). Assert no orphan.
+    // capture() kills the whole process group (killing the gate alone leaves a node
+    // --test worker spinning). Assert no orphan.
     //
     // It is also the one case where a NON-odin gate's baseline must reach the bound:
     // node-test reports no run-only time, so the runner falls back to the wall time of

@@ -100,5 +100,9 @@ test('drift: the committed psl.table is the build of the committed .dat', () => 
   assert.deepEqual(driftProblems(), []);
   const bin = Buffer.from(readFileSync(BIN));
   bin[bin.length - 1] ^= 1;
-  assert.equal(driftProblems(readFileSync(DAT), bin).length, 1);
+  assert.equal(
+    driftProblems(readFileSync(DAT), bin).length,
+    1,
+    'a psl.table that is not the build of the .dat passed the drift check',
+  );
 });

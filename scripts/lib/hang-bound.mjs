@@ -50,8 +50,8 @@ export function acceptsTimeout(m) {
  * @returns {number} milliseconds, always a positive integer
  */
 export function entryTimeoutMs(m, baseMs, { defaultMs, floorMs = HANG_FLOOR_MS }) {
-  // spawnSync requires an unsigned integer timeout; a fractional manifest value
-  // throws ERR_OUT_OF_RANGE before any structured gate result exists.
+  // Only a positive integer is a bound: the gate timer (setTimeout) reads 0, a negative
+  // value or NaN as "fire at once", and a fractional one is a typo.
   if (m && typeof m.timeout_ms === 'number' && Number.isInteger(m.timeout_ms) && m.timeout_ms > 0) {
     if (baseMs === undefined || !acceptsTimeout(m)) return m.timeout_ms;
     return Math.min(m.timeout_ms, Math.max(floorMs, Math.ceil(HANG_FACTOR * baseMs)));

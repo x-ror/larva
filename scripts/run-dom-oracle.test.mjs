@@ -52,7 +52,11 @@ test('a recording splits back into the views it was joined from', () => {
 
 test('a recording whose views cannot be told apart is refused, not guessed', () => {
   // A text node whose data holds "\n#serialize\n" puts the opener at a line start twice.
-  assert.throws(() => splitViews('#tree\n| "a\n#serialize\n"\n#serialize\nb\n'), /2 lines/);
+  assert.throws(
+    () => splitViews('#tree\n| "a\n#serialize\n"\n#serialize\nb\n'),
+    /2 lines/,
+    'views that cannot be told apart were guessed',
+  );
   assert.throws(() => splitViews('#tree\n| <html>\n'), /'#serialize' opens 0 lines/);
   assert.throws(() => splitViews('#serialize\nb\n#tree\n'), /starts with '#tree'|out of order/);
   assert.throws(() => splitViews('x\n#tree\n#serialize\n'), /starts with '#tree'/);
@@ -216,6 +220,7 @@ test('dumpTree prints the html5lib format, attributes in element order', () => {
       '|       <svg foreignObject>',
       '',
     ].join('\n'),
+    "dumpTree did not print an adjusted attribute's namespace",
   );
 });
 
@@ -225,6 +230,7 @@ test("dumpTree prints a template's content under it and a doctype's ids when it 
   assert.equal(
     dumpTree([doctype('html', 'pub', ''), tpl]),
     '| <!DOCTYPE html "pub" "">\n| <template>\n|   content\n|     <p>\n|       "in"\n',
+    "dumpTree did not print a template's content under it",
   );
 });
 
@@ -320,7 +326,11 @@ test('the harness page parses a fragment case as its context element innerHTML',
   assert.equal(r.seen.context, 'tr');
   // The context element lives in a no-quirks document.
   assert.equal(r.seen.parsed, '<!DOCTYPE html>');
-  assert.deepEqual(splitViews(r.out), { tree: '| "<td>a"\n', serialize: '[<td>a]\n' });
+  assert.deepEqual(
+    splitViews(r.out),
+    { tree: '| "<td>a"\n', serialize: '[<td>a]\n' },
+    'the fragment case was not parsed as its context element innerHTML',
+  );
 });
 
 // A template's parsed children live in its content: dumping the element's own child
@@ -338,7 +348,11 @@ test('the harness page dumps a template context through its content', () => {
 test('the harness page makes a foreign context element in its namespace', () => {
   const r = runPage('<p>', 'svg foreignObject');
   assert.equal(r.err, '');
-  assert.deepEqual(r.seen.contextNS, ['http://www.w3.org/2000/svg', 'foreignObject']);
+  assert.deepEqual(
+    r.seen.contextNS,
+    ['http://www.w3.org/2000/svg', 'foreignObject'],
+    'the foreign context element was not made in its namespace',
+  );
   assert.equal(r.seen.context, undefined);
 });
 
@@ -606,7 +620,11 @@ test('a corpus gap line naming no recorded case and view fails', () => {
 
 test('a suite below the case-count floor fails before running anything', () => {
   const r = runSuite(REAL_FLOOR - 1, undefined, [], FAKE_LAVA, null);
-  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.equal(
+    r.status,
+    1,
+    `a suite below the case-count floor did not fail:\n${r.stdout + r.stderr}`,
+  );
   assert.match(r.stdout + r.stderr, /case-count/);
   assert.doesNotMatch(r.stdout, /pass, 0 known/);
 });
@@ -620,7 +638,7 @@ test('generated cases do not count toward the floor', () => {
       writeFileSync(join(dir, 'cases', `${n}.expected`), formatExpected(META, RIGHT));
     }
   });
-  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.equal(r.status, 1, `generated cases counted toward the floor:\n${r.stdout + r.stderr}`);
   assert.match(r.stdout + r.stderr, /case-count: .* has \d+ hand-written cases/);
 });
 

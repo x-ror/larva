@@ -59,6 +59,15 @@ Pump_Status :: enum {
 // Script_Proc runs at each parser-blocking script during parse_all. It may call write.
 Script_Proc :: #type proc(p: ^Parser, script: Node, user_data: rawptr)
 
+// Fragment_Namespace is the namespace of a fragment's context element. The values are
+// the shim's LARVA_FRAG_* constants.
+@(private)
+Fragment_Namespace :: enum c.int {
+	HTML = 0,
+	SVG  = 1,
+	Math = 2,
+}
+
 // init creates an empty document and starts parsing it.
 //
 // Returns:
@@ -318,23 +327,36 @@ take_inserted :: proc(p: ^Parser) -> []Node {
 	return nodes[:n]
 }
 
-// parse_fragment parses `data` as the children of an HTML element named `context`
-// (the fragment parsing algorithm, as innerHTML runs it), into a document of its own
-// that `p` owns: destroy frees it, as it frees a parsed document. `p` must not have
-// been init'ed. No script pauses and nothing can be written: the document is done.
+// parse_fragment parses `data` as the children of an element named by `context` (the
+// fragment parsing algorithm, as innerHTML runs it), into a document of its own that `p`
+// owns: destroy frees it, as it frees a parsed document. `p` must not have been init'ed.
+// No script pauses and nothing can be written: the document is done.
 //
+// Params:
+//   context  html5lib's notation: `<name>` for an HTML element, `svg <name>` or
+//            `math <name>` for one in the SVG or MathML namespace, the name spelled as
+//            createElementNS would take it (`svg foreignObject`). Exactly one space;
+//            any other context holding a space, and an empty one, is refused.
 // Returns:
 //   The context element, which holds the fragment's nodes as its children — as its
 //   template content when `context` is `template` — so inner_html serializes them;
-//   ok false when lexbor could not create the document or parse into it, for a
-//   foreign context (`svg desc`, stage 3e), or off Linux (error_message says which).
+//   ok false for a malformed foreign context, when lexbor could not create the document
+//   or parse into it, or off Linux (error_message says which).
 // Chrome:
-//   `doc.createElement(context).innerHTML = data` in a no-quirks document with
-//   scripting off; tests/dom's `*.frag-<context>` cases compare it with Chrome's.
+//   `doc.createElement(name).innerHTML = data` — `createElementNS(svg|mathml, name)`
+//   for a foreign context — in a no-quirks document with scripting off; tests/dom's
+//   `*.frag-<context>` cases (the html5lib corpus, `frag-svg-*`/`frag-math-*` among
+//   them) compare it with Chrome 158's. Known gap (tests/dom/known-gaps.txt,
+//   unplanned, #193): a foreign context spelled other than its element's own case — the
+//   frag-foreign-case.frag-svg-foreignobject, frag-svg-DESC and frag-math-MI cases — is a
+//   plain foreign element in Chrome, whose integration-point checks compare localName
+//   case-sensitively, so `<a>` in it is `svg a`/`math a`. lexbor keys the context by its
+//   lowercased tag, so here it still acts as foreignObject/desc/mi and `<a>` parses as
+//   HTML. The canonical spelling (frag-foreign-canonical, and every html5lib context)
+//   matches; the context element keeps the spelling it was given either way.
 //
-// The context is always an HTML element in a no-quirks document: a fragment for an
-// SVG/MathML context or a quirks-mode page waits for stage 3e, which parses fragments
-// into a live tree with a real context element.
+// The context is always created in a no-quirks document: a quirks-mode page's fragment
+// needs a live tree with the page's mode, which innerHTML (mutate.odin) parses into.
 parse_fragment :: proc(
 	p: ^Parser,
 	context_name: string,
@@ -350,11 +372,13 @@ parse_fragment :: proc(
 	// The parse is over before this returns: pump answers .Done and write refuses.
 	p.ended = true
 
-	if strings.contains_rune(context_name, ' ') {
-		// html5lib's `svg desc` / `math mi` notation, in which tests/dom's corpus cases
-		// name a foreign context: refused rather than taken for an HTML element with a
-		// space in its name.
-		p.err = "pkg/html: a fragment context in the SVG or MathML namespace waits for stage 3e"
+	ns, name, valid := fragment_context(context_name)
+
+	if !valid {
+		// Refused rather than taken for an HTML element with a space in its name, which
+		// no DOM call can create, or parsed in a namespace the caller did not name; an
+		// empty name would crash lexbor (SIGSEGV in lxb_dom_document_create_element).
+		p.err = "pkg/html: a fragment context is `<name>`, `svg <name>` or `math <name>`, the name not empty"
 		return nil, false
 	}
 
@@ -371,8 +395,9 @@ parse_fragment :: proc(
 
 	root = larva_html_parse_fragment(
 		p.doc,
-		raw_data(context_name),
-		c.size_t(len(context_name)),
+		ns,
+		raw_data(name),
+		c.size_t(len(name)),
 		raw_data(data),
 		c.size_t(len(data)),
 	)
@@ -415,4 +440,33 @@ serialize :: proc(p: ^Parser, allocator := context.allocator) -> (markup: string
 fail :: proc(p: ^Parser, why: string) -> Pump_Status {
 	p.err = why
 	return .Failed
+}
+
+// fragment_context splits html5lib's context notation: no space names an HTML element,
+// `svg <name>`/`math <name>` a foreign one; valid false for an empty context and for
+// anything else with a space (an empty name, a second space, another prefix).
+@(private = "file")
+fragment_context :: proc(context_name: string) -> (ns: Fragment_Namespace, name: string, valid: bool) {
+	if context_name == "" {
+		return .HTML, "", false
+	}
+
+	prefix, _, rest := strings.partition(context_name, " ")
+
+	if len(prefix) == len(context_name) {
+		return .HTML, context_name, true
+	}
+
+	if rest == "" || strings.contains_rune(rest, ' ') {
+		return .HTML, "", false
+	}
+
+	switch prefix {
+	case "svg":
+		return .SVG, rest, true
+	case "math":
+		return .Math, rest, true
+	}
+
+	return .HTML, "", false
 }

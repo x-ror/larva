@@ -71,6 +71,9 @@ FIXTURES := [?]struct {
 		`<script>document.body.setAttribute('data-after', document.getElementById('x').textContent);</script></body>`,
 	},
 	{"/ext.js", `document.getElementById('x').textContent = 'external ran';`},
+	// A parser-blocking script the origin writes per request (origin_serve's /whoami.js): #sub
+	// says which cookies the script's request carried.
+	{"/sub", `<!doctype html><body><p id="sub">none</p><script src="whoami.js"></script></body>`},
 	// An SPA: `load` starts a fetch, whose answer starts an XMLHttpRequest, each rendering
 	// what it got. A capture at load has neither; a network-idle wait has both.
 	{
@@ -189,9 +192,9 @@ origin_stop :: proc(o: ^Origin) {
 }
 
 // origin_serve answers one request per connection: /go/<path> redirects to <path>,
-// /login sets cookies, /whoami echoes the Cookie header it got, any other path is a
-// FIXTURES entry or a 404. It allocates nothing: its thread runs in the default context,
-// outside the tests' tracking.
+// /login sets cookies, /whoami echoes the Cookie header it got (/whoami.js as a script that
+// writes it into #sub), any other path is a FIXTURES entry or a 404. It allocates nothing:
+// its thread runs in the default context, outside the tests' tracking.
 @(private = "file")
 origin_serve :: proc(o: ^Origin) {
 	for {
@@ -243,6 +246,14 @@ origin_serve :: proc(o: ^Origin) {
 			response = fmt.bprintf(
 				head[:],
 				"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
+				len(body),
+			)
+		} else if target == "/whoami.js" {
+			// The cookie names and values the tests use need no escaping in a JS string.
+			body = fmt.bprintf(echo[:], `document.getElementById('sub').textContent = 'sub:%s';`, sent_cookie)
+			response = fmt.bprintf(
+				head[:],
+				"HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
 				len(body),
 			)
 		} else if strings.has_prefix(target, "/go/") {

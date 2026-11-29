@@ -428,8 +428,10 @@ behavior is unverified, not passing.
 - A test never reads a source file to assert on its text.
 - A sleep is a last resort, and carries a comment saying what it waits for and why
   no signal exists.
-- A recorded mutation's `expect_detail` is the failing assertion's message, never the
-  test's own name.
+- A recorded mutation's `expect_detail` is the failing assertion's message (or an
+  oracle case's `got:` line), never the test's own name — the runner refuses one that
+  is. Every entry also carries a `class`, what the mutated code protects: `security`,
+  `isolation`, `lifetime`, `parity` or `gate`; a missing or unknown one is refused.
 
 Widening `tests/web/known-gaps.txt` or `tests/dom/known-gaps.txt` is a regression
 and needs an explicit reason; each gap is pinned to its current Lava output, so a
@@ -450,8 +452,10 @@ For anything on a user-visible surface, a security property, or a gate script,
 **record the mutation** in `tests/mutation-manifest.json` instead of only doing it
 once by hand: `make test-mutation` re-applies it in CI and fails if the test
 survives (`CHANGED=1` runs only the entries the diff against `origin/master` can
-affect — the form for iterating and for `/pr-gate`; the bare target is still what
-proves the whole manifest). Doing it by hand depends on remembering to, and that is exactly how the
+affect — the form for iterating, for `/pr-gate`, and what CI runs on a pull request;
+the bare target is still what proves the whole manifest, and CI runs it in shards on
+every push to master). Both CI shapes report but do not block — a survivor is listed
+in the run's summary — until #191 closes (two CI-only intermittent survivors). Doing it by hand depends on remembering to, and that is exactly how the
 three examples below got in — each passed, and each passed just as well with the
 code it claimed to pin deleted. The runner refuses to report unless the tree is
 clean, each `find` is unique, and every gate is green _before_ mutating; a stale
@@ -512,7 +516,11 @@ the gates and the code, and answer in ≤40 lines.
   [report-contract.md](agents/prompts/conductor-reference/report-contract.md).
   `scripts/agents-mirror.test.mjs` enforces both.
 - **Gate integrity:** `runtime/gates/integrity.mjs` is the command and path gate-integrity
-  filter that blocks env/flag/file bypasses turning a gate green without a fix, and
-  `runtime/gates/assert-case-counts.mjs` enforces the Chrome web/DOM oracle and micro-bench
-  case-count floors (`runtime/gates/case-counts.json`).
+  filter that blocks env/flag/file bypasses turning a gate green without a fix. It reads
+  a command as the shell would assign it (quoted or spliced names, `read`/`export`/
+  `printf -v` and the like), and is still a text filter: what it cannot see (a script
+  file, `eval` of computed text) is listed in its `canonical()` comment.
+  `runtime/gates/assert-case-counts.mjs` enforces the Chrome web/DOM oracle, html5lib
+  corpus record and micro-bench floors (`runtime/gates/case-counts.json`); `make check-js`
+  runs it through its own test, the only check of the record and bench floors.
 - **PR only after successful `pr-gate`.** Merge to master is always human.

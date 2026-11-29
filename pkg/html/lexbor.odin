@@ -69,7 +69,7 @@ foreign lexbor {
 	larva_html_template_content :: proc(node: Node) -> Node ---
 	larva_html_template_host :: proc(node: Node) -> Node ---
 	larva_html_doctype_part :: proc(node: Node, part: c.int, len: ^c.size_t) -> [^]u8 ---
-	larva_html_parse_fragment :: proc(doc: lxb_document, ctx: [^]u8, ctx_len: c.size_t, html: [^]u8, len: c.size_t) -> Node ---
+	larva_html_parse_fragment :: proc(doc: lxb_document, ns: Fragment_Namespace, ctx: [^]u8, ctx_len: c.size_t, html: [^]u8, len: c.size_t) -> Node ---
 
 	larva_html_sniff :: proc(data: [^]u8, len: c.size_t, label: [^]u8, label_len: c.size_t, skip: ^c.size_t, source: ^c.int) -> encoding_data ---
 	larva_html_encoding_name :: proc(enc: encoding_data, len: ^c.size_t) -> [^]u8 ---
