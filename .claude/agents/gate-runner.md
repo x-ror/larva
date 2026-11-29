@@ -32,7 +32,7 @@ The brief's `phase:` picks one.
   `make build`. Fast, and the conductor waits on it: reviewers are not spawned
   on code that does not compile. Stop at the first failure of `make check` or
   `make build`.
-- **`suites`** — everything else routed: `make test`, `make test-web`, `make test-dom`, the
+- **`suites`** — everything else routed: `make test-all`, `make test-web`, `make test-dom`, the
   always-block, then the per-path smokes and benches. A failure here is recorded
   and you continue; one red smoke does not hide the next.
 - **`rerun`** — only the targets named in the brief (a fix round).

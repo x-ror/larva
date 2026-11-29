@@ -7609,6 +7609,105 @@
       "gate": "node-test:runtime/gates/route-gates.test.mjs",
       "test": "the mutation manifest, fmt-if and the workflow linter route the gates that run them",
       "expect_detail": "tests/mutation-manifest.json does not route the changed mutation run"
+    },
+    {
+      "name": "ratchet CLI missing-baseline test dies when a missing baseline exits 0",
+      "why": "Deleting tests/pollution-baseline.json would turn the pollution gate green with every floor gone.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  console.error(`No baseline at ${BASELINE}. Run: node scripts/check-primordials.mjs --update`);\n  process.exit(1);",
+      "replace": "  console.error(`No baseline at ${BASELINE}. Run: node scripts/check-primordials.mjs --update`);\n  process.exit(0);",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails when the baseline is missing",
+      "expect_detail": "ratchet CLI exited 0 with no baseline"
+    },
+    {
+      "name": "ratchet CLI corrupt-baseline test dies when a corrupt baseline exits 0",
+      "why": "A baseline left with merge-conflict markers would pass the ratchet with no floor checked at all.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "        'whatever the tree currently is, which is what the ratchet exists to prevent.',\n    );\n    process.exit(1);",
+      "replace": "        'whatever the tree currently is, which is what the ratchet exists to prevent.',\n    );\n    process.exit(0);",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI fails on a baseline that is not valid JSON",
+      "expect_detail": "ratchet CLI exited 0 over a corrupt baseline"
+    },
+    {
+      "name": "ratchet CLI --update test dies when a corrupt baseline reads as a missing one",
+      "why": "Treating a corrupt baseline as absent puts --update outside the refuse-to-raise guard, so it rewrites every floor to the current tree.",
+      "class": "security",
+      "source": "scripts/check-primordials.mjs",
+      "find": "  } catch (err) {\n    console.error(`Baseline at ${BASELINE} is not valid JSON: ${err.message}`);\n    console.error(\n      'Fix the file — do NOT rebaseline. Rewriting it would raise every floor to\\n' +\n        'whatever the tree currently is, which is what the ratchet exists to prevent.',\n    );\n    process.exit(1);\n  }",
+      "replace": "  } catch {\n    haveBaseline = false;\n  }",
+      "gate": "node-test:scripts/check-primordials.test.mjs",
+      "test": "ratchet CLI --update refuses to rewrite a corrupt baseline",
+      "expect_detail": "--update rewrote a corrupt baseline"
+    },
+    {
+      "name": "gateReport --list test dies when --list skips the self-test",
+      "why": "A list from a blind detector is the same reassuring zero the self-test exists to stop; 9d5c55da shipped exactly that.",
+      "class": "gate",
+      "source": "scripts/lib/global-replace-detect.mjs",
+      "find": "  if (selfTestFailures.length > 0) {",
+      "replace": "  if (selfTestFailures.length > 0 && !list) {",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "gateReport --list refuses a failed self-test too, and lists sites otherwise",
+      "expect_detail": "--list over a failed self-test exited 0"
+    },
+    {
+      "name": "global-replace CLI self-test test dies when the CLI hands the verdict no self-test",
+      "why": "A CLI that skips the detector's self-test reports on the tree through a detector that may have gone blind.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "  selfTestFailures: selfTest(),",
+      "replace": "  selfTestFailures: [],",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI refuses on a failed self-test, --list included",
+      "expect_detail": "the check exited 0 with a failing self-test"
+    },
+    {
+      "name": "global-replace CLI parse test dies when a scan that throws reads as an empty tree",
+      "why": "A file the detector cannot parse would hide every site in it behind an OK line.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "  scan: () => scanTree(jsDir),",
+      "replace": "  scan: () => {\n    try {\n      return scanTree(jsDir);\n    } catch {\n      return [];\n    }\n  },",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a file it cannot parse",
+      "expect_detail": "the CLI printed OK over an unparsable file"
+    },
+    {
+      "name": "global-replace CLI parse test dies when an uncaught scan error exits 0",
+      "why": "An exception handler that exits 0 turns a scan crash into a green gate with nothing checked.",
+      "class": "gate",
+      "source": "scripts/check-global-replace.mjs",
+      "find": "const report = gateReport({",
+      "replace": "process.on('uncaughtException', () => process.exit(0));\nconst report = gateReport({",
+      "gate": "node-test:scripts/check-global-replace.test.mjs",
+      "test": "global-replace CLI fails on a file it cannot parse",
+      "expect_detail": "the CLI exited 0 over an unparsable file"
+    },
+    {
+      "name": "route-gates always-set test dies when make check leaves the always-set",
+      "why": "Every routed diff would skip the Odin type-check, including its windows/darwin front-end checks.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "export const ALWAYS = [\n  'make check',\n",
+      "replace": "export const ALWAYS = [\n",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the always-set is routed for any path that is not prose, and for no paths at all",
+      "expect_detail": "[\"pkg/runtime/page.odin\"] lacks make check"
+    },
+    {
+      "name": "route-gates always-set test dies when a JSON or text file counts as prose",
+      "why": "A manifest- or recording-only diff would skip the build and every suite, the fail-open direction of the prose rule.",
+      "class": "gate",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "const PROSE = [/\\.md$/, /^docs\\//, /^LICENSE$/, /^NOTICE$/];",
+      "replace": "const PROSE = [/\\.md$/, /^docs\\//, /^LICENSE$/, /^NOTICE$/, /\\.json$/, /\\.txt$/];",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the always-set is routed for any path that is not prose, and for no paths at all",
+      "expect_detail": "[\"tests/mutation-manifest.json\"] lacks make check"
     }
   ]
 }

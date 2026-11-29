@@ -159,12 +159,12 @@ export function scanTree(jsDir = JS_DIR) {
  * mutants that disabled it, because the real tree is clean and nothing ran the CLI on
  * one that is not.
  *
- * @param {{selfTestFailures: string[], scan: () => object[], allowed?: Map<string, string>}} input
+ * @param {{selfTestFailures: string[], scan: () => object[], allowed?: Map<string, string>, list?: boolean}} input
  *   `scan` is called only once the self-test passed: a blind detector must not get to
- *   print a reassuring count.
+ *   print a reassuring count, and that holds for `list` (every site, exit 0) too.
  * @returns {{code: 0 | 1, out: string[], err: string[]}}
  */
-export function gateReport({ selfTestFailures, scan, allowed = ALLOWED }) {
+export function gateReport({ selfTestFailures, scan, allowed = ALLOWED, list = false }) {
   const out = [];
   const err = [];
   // The detector checks itself before it reports on the tree. A blind detector printing a
@@ -182,6 +182,16 @@ export function gateReport({ selfTestFailures, scan, allowed = ALLOWED }) {
   }
 
   const hits = scan();
+  if (list) {
+    for (const h of hits) {
+      const key = allowKey(h);
+      out.push(
+        `${key.padEnd(40)} L${String(h.line).padStart(4)} ${h.how.padEnd(14)} ${h.what}  [${h.via}]${allowed.has(key) ? '  ALLOWED' : ''}`,
+      );
+    }
+    out.push(`\n${hits.length} site(s); ${allowed.size} allowed.`);
+    return { code: 0, out, err };
+  }
   // Stable keys (file:binding), not file:line — see #337 / allowKey above.
   const unexpected = hits.filter((h) => !allowed.has(allowKey(h)));
   const stale = [...allowed.keys()].filter((key) => !hits.some((h) => allowKey(h) === key));

@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scanSource, ALLOWED, gateReport } from './lib/global-replace-detect.mjs';
@@ -63,6 +63,18 @@ test('allowKey prefers binding name over line (#337)', async () => {
   });
   assert.equal(key, 'node/util.js:ansiRegex');
 });
+
+// Every CLI spawn: bounded, so a hung CLI fails its own test by name, and SIGKILL so a
+// child cannot outlive the bound (as in check-primordials.test.mjs).
+function spawnCli(args) {
+  const r = spawnSync(process.execPath, args, {
+    encoding: 'utf8',
+    timeout: 60_000,
+    killSignal: 'SIGKILL',
+  });
+  assert.equal(r.error, undefined, `the CLI did not run: ${r.error?.code}`);
+  return r;
+}
 
 // The gate's three refusals, decided by gateReport so they are pinned in-process. Each
 // test feeds one condition and nothing else: a report that skipped the check would
@@ -127,22 +139,87 @@ test('global-replace CLI fails on a tree with one unallowed site and names it', 
       join(root, 'pkg/runtime/js/internal/a.js'),
       `var RE = /x/g;\nfunction f(s) {\n  return s.replace(RE, '');\n}\n`,
     );
-    const r = spawnSync(
-      process.execPath,
-      [join(import.meta.dirname, 'check-global-replace.mjs'), root],
-      {
-        encoding: 'utf8',
-        timeout: 60_000,
-        killSignal: 'SIGKILL',
-      },
-    );
-    assert.equal(r.error, undefined, `the CLI did not run: ${r.error?.code}`);
+    const r = spawnCli([join(import.meta.dirname, 'check-global-replace.mjs'), root]);
     assert.doesNotMatch(r.stdout, /^OK:/m, `the CLI printed OK over a site: ${r.stdout}`);
     assert.equal(r.status, 1, `the CLI exited ${r.status}: ${r.stderr}`);
     assert.match(
       r.stderr,
       /^ {2}internal\/a\.js:3 {2}\.replace\(\) {2}RE = \/x\/g {2}\[binding\]$/m,
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('gateReport --list refuses a failed self-test too, and lists sites otherwise', () => {
+  let scanned = false;
+  const blind = gateReport({
+    selfTestFailures: ['literal regex: expected 1 hit(s), got 0'],
+    scan: () => {
+      scanned = true;
+      return [];
+    },
+    allowed: new Map(),
+    list: true,
+  });
+  assert.equal(blind.code, 1, `--list over a failed self-test exited ${blind.code}`);
+  assert.equal(scanned, false, '--list scanned the tree behind a blind detector');
+  const r = gateReport({
+    selfTestFailures: [],
+    scan: () => [SITE],
+    allowed: new Map(),
+    list: true,
+  });
+  assert.equal(r.code, 0);
+  assert.match(r.out.join('\n'), /^internal\/a\.js:RE .* \[binding\]$/m);
+});
+
+// The CLI must hand the detector's REAL self-test to the verdict, in every mode. Only a
+// failing self-test shows it, and the fixtures are code, so this runs a copy of the CLI
+// and its lib/ whose fixtures module fails (as the ratchet's CLI test does); the copy's
+// embedded-JS directory exists and is empty, so a CLI that skipped the self-test would
+// scan it and report 0 sites, exit 0.
+test('global-replace CLI refuses on a failed self-test, --list included', () => {
+  const repo = join(import.meta.dirname, '..');
+  const root = mkdtempSync(join(tmpdir(), 'global-replace-sandbox-'));
+  try {
+    cpSync(
+      join(repo, 'scripts', 'check-global-replace.mjs'),
+      join(root, 'scripts', 'check-global-replace.mjs'),
+    );
+    cpSync(join(repo, 'scripts', 'lib'), join(root, 'scripts', 'lib'), { recursive: true });
+    writeFileSync(
+      join(root, 'scripts', 'lib', 'global-replace-fixtures.mjs'),
+      "export const FIXTURES = [];\nexport function selfTest() { return ['injected detector failure']; }\n",
+    );
+    mkdirSync(join(root, 'pkg', 'runtime', 'js'), { recursive: true });
+    symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'));
+    for (const args of [[], ['--list']]) {
+      const r = spawnCli([join(root, 'scripts', 'check-global-replace.mjs'), ...args]);
+      const how = args.length ? '--list' : 'the check';
+      assert.equal(r.status, 1, `${how} exited ${r.status} with a failing self-test: ${r.stdout}`);
+      assert.match(r.stderr, /SELF-TEST FAILED/, `${how}: ${r.stderr}`);
+      assert.match(r.stderr, /injected detector failure/, `${how}: ${r.stderr}`);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// A tree the detector cannot read is not a clean tree: a file that does not parse must
+// fail the gate, not report 0 sites.
+test('global-replace CLI fails on a file it cannot parse', () => {
+  const root = mkdtempSync(join(tmpdir(), 'global-replace-'));
+  try {
+    mkdirSync(join(root, 'pkg/runtime/js/internal'), { recursive: true });
+    writeFileSync(join(root, 'pkg/runtime/js/internal/a.js'), 'function (\n');
+    const r = spawnCli([join(import.meta.dirname, 'check-global-replace.mjs'), root]);
+    assert.doesNotMatch(
+      r.stdout,
+      /^OK:/m,
+      `the CLI printed OK over an unparsable file: ${r.stdout}`,
+    );
+    assert.notEqual(r.status, 0, 'the CLI exited 0 over an unparsable file');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

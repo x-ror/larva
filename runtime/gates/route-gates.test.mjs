@@ -8,10 +8,27 @@ import { routePaths, ALWAYS, TIERS } from './route-gates.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-test('ALWAYS is included for any path that is not prose, and for no paths at all', () => {
-  for (const paths of [['pkg/runtime/page.odin'], ['README.md', 'scripts/ci-scope.mjs'], []]) {
-    const r = routePaths(paths);
-    for (const t of ALWAYS) assert.ok(r.targets.includes(t), `${JSON.stringify(paths)} lacks ${t}`);
+// The always-set by name, not by the imported ALWAYS: a loop over the table restates it,
+// so a target dropped from it would pass. A data file (the manifest, a gap list) is not
+// prose either, and must not skip the set.
+const ALWAYS_LITERAL = [
+  'make check',
+  'make build',
+  'make test-odin',
+  'make test-odin-serial',
+  'make test-web',
+];
+
+test('the always-set is routed for any path that is not prose, and for no paths at all', () => {
+  for (const paths of [
+    ['pkg/runtime/page.odin'],
+    ['README.md', 'scripts/ci-scope.mjs'],
+    ['tests/mutation-manifest.json'],
+    ['tests/web/known-gaps.txt'],
+    [],
+  ]) {
+    const t = routePaths(paths).targets;
+    for (const g of ALWAYS_LITERAL) assert.ok(t.includes(g), `${JSON.stringify(paths)} lacks ${g}`);
   }
 });
 

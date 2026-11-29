@@ -510,9 +510,9 @@ the gates and the code, and answer in ≤40 lines.
   volume work at the conductor's rate — and carries the reply contract from
   [report-contract.md](agents/prompts/conductor-reference/report-contract.md).
   `scripts/agents-mirror.test.mjs` enforces both.
-- **Gate integrity:** nothing blocks an edit to a gate, its baseline or the manifest,
-  nor an env var that turns a gate green: those files are edited deliberately and
-  reviewed (the unwired command filter went per #178).
+- **Gate integrity:** no tool blocks an edit to a gate, its baseline or the manifest,
+  or an env var that turns a gate green. What protects them is CI (which runs the gates
+  from a clean checkout), `/pr-gate`'s review of every such edit, and the human merge.
   `runtime/gates/assert-case-counts.mjs` enforces the Chrome web/DOM oracle, html5lib
   corpus record and micro-bench floors (`runtime/gates/case-counts.json`); `make check-js`
   runs it through its own test, the only check of the record and bench floors.

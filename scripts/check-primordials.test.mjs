@@ -368,3 +368,53 @@ test('ratchet CLI fails until an improvement is committed to the baseline', () =
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// A missing or unreadable baseline must fail, never pass: deleting
+// tests/pollution-baseline.json must not turn the pollution gate green. And a corrupt
+// one is not a missing one — `--update` over it would rewrite every floor to whatever
+// the tree is now, past the refuse-to-raise guard (the comment above `haveBaseline` in
+// the CLI says how that shipped once).
+test('ratchet CLI fails when the baseline is missing', () => {
+  const { root, cli } = ratchetSandbox();
+  try {
+    rmSync(sandboxBaseline(root));
+    const r = run('ratchet CLI (sandbox, no baseline)', process.execPath, [cli]);
+    assert.equal(r.status, 1, `ratchet CLI exited ${r.status} with no baseline`);
+    assert.match(r.stderr, /^No baseline at /m, `stderr: ${JSON.stringify(r.stderr)}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const CORRUPT = '{\n<<<<<<< ours\n  "internal/url.js": {}\n';
+
+test('ratchet CLI fails on a baseline that is not valid JSON', () => {
+  const { root, cli } = ratchetSandbox();
+  try {
+    writeFileSync(sandboxBaseline(root), CORRUPT);
+    const r = run('ratchet CLI (sandbox, corrupt baseline)', process.execPath, [cli]);
+    assert.equal(r.status, 1, `ratchet CLI exited ${r.status} over a corrupt baseline`);
+    assert.match(r.stderr, /is not valid JSON/, `stderr: ${JSON.stringify(r.stderr)}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('ratchet CLI --update refuses to rewrite a corrupt baseline', () => {
+  const { root, cli } = ratchetSandbox();
+  try {
+    writeFileSync(sandboxBaseline(root), CORRUPT);
+    const r = run('ratchet CLI (sandbox, --update over a corrupt baseline)', process.execPath, [
+      cli,
+      '--update',
+    ]);
+    assert.equal(
+      readFileSync(sandboxBaseline(root), 'utf8'),
+      CORRUPT,
+      '--update rewrote a corrupt baseline',
+    );
+    assert.equal(r.status, 1, `ratchet CLI --update exited ${r.status} over a corrupt baseline`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
