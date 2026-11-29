@@ -9,6 +9,7 @@ suite ([tests/web](../web/README.md)); what is specific to it lives in
 
 ```sh
 make test-dom                         # every hand case under bin/lava vs its recording
+DOM_ORACLE_JOBS=1 make test-dom       # one case at a time (default: every core at once)
 make test-html-odin                   # pkg/html's tests, incl. the html5lib corpus vs Chrome
 make record-dom CASES="void-elements" # re-record (needs google-chrome; CHROME_BIN overrides)
 node scripts/run-dom-oracle.mjs --update-known <case>   # re-pin a known gap's views

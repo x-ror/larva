@@ -358,7 +358,9 @@
   // getters — read live, a forged trio selected a window across a neighbouring
   // allocation. Chrome reads the slots too: tests/web/cases/blob-pristine-reads "view
   // windows" forges the accessors. The copy goes through ArrayBufferPrototypeSlice,
-  // which reads the source's `constructor` / Symbol.species, as node's does.
+  // which reads the source's `constructor` / Symbol.species as the spec's slice does;
+  // Blink copies the bytes in C++ without that read, so a getter there is observable
+  // in Lava only. No case pins it either way.
   function buildChunks(parts, nativeEndings) {
     var chunks = [];
     for (var i = 0; i < parts.length; i++) {
