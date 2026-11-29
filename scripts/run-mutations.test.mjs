@@ -803,6 +803,66 @@ process.exitCode = broken ? 1 : 0;
     });
   });
 
+  // A gate that never goes red: every mutation of the fixture survives it.
+  const BLIND = 'node-test:fx/blind.test.mjs';
+  const blindTree = (mutations, fn) =>
+    withTree(mutations, {}, async (dir) => {
+      writeFileSync(
+        join(dir, 'fx', 'blind.test.mjs'),
+        "import test from 'node:test';\ntest('blind', () => {});\n",
+      );
+      execFileSync('git', ['add', '-A'], { cwd: dir });
+      execFileSync('git', ['commit', '-qm', 'blind gate'], { cwd: dir });
+      return fn(dir);
+    });
+
+  test('a quarantined survivor is printed and counted apart, and does not fail the run', async () => {
+    const q = entry({ gate: BLIND, quarantine: '#191 — survives on 4 cores only' });
+    await blindTree([q], async (dir) => {
+      const { status, out } = await runClean(dir);
+      assert.match(out, /\.\.\. [\d.]+s SURVIVED \[quarantined #191\]/, 'no quarantine tag');
+      assert.match(
+        out,
+        /1 quarantined mutation\(s\) not killed, not counted as failures \(#191\):\n {2}fixture dies/,
+        `the summary did not count the quarantined survivor apart:\n${out}`,
+      );
+      assert.match(out, /mutation gate ok: 0\/0 test\(s\) died as recorded; 1 quarantined/);
+      assert.equal(status, 0, `a quarantined survivor failed the run:\n${out}`);
+      assert.equal(sourceOf(dir), SOURCE);
+    });
+  });
+
+  test('a quarantine covers only its own entry: another survivor still fails the run', async () => {
+    const q = entry({ name: 'quarantined one', gate: BLIND, quarantine: '#191 — flaky' });
+    const plain = entry({ name: 'plain one', gate: BLIND });
+    await blindTree([q, plain], async (dir) => {
+      const { status, out } = await runClean(dir);
+      assert.match(out, /mutation gate FAILED: 1\/1 mutation/, `wrong failure count:\n${out}`);
+      assert.match(out, /1 quarantined mutation\(s\) not killed/);
+      assert.equal(status, 1, `a plain survivor beside a quarantined one passed:\n${out}`);
+    });
+  });
+
+  test('a quarantined entry that is killed reads as killed, tagged', async () => {
+    await withTree([entry({ quarantine: 'x-ror/larva/issues/191 — flaky' })], {}, async (dir) => {
+      const { status, out } = await runClean(dir);
+      assert.match(out, /killed \[quarantined #191\] \(/);
+      assert.match(out, /mutation gate ok: 1\/1 test\(s\) died as recorded\./);
+      assert.equal(status, 0, out);
+    });
+  });
+
+  test('a quarantine with no issue reference is refused', async () => {
+    for (const quarantine of ['flaky on CI', '', 'see 191', 42]) {
+      await withTree([entry({ quarantine })], {}, async (dir) => {
+        const { status, out } = await runClean(dir);
+        assert.equal(status, 1, `quarantine ${JSON.stringify(quarantine)} was accepted:\n${out}`);
+        assert.match(out, /quarantine/);
+        assert.doesNotMatch(out, /baseline/, 'a refused quarantine still ran a gate');
+      });
+    }
+  });
+
   test('every mutation runs — one failure does not abort the rest', async () => {
     await withTree(
       [entry({ name: 'first' }), entry({ name: 'second', find: 'NOPE' })],

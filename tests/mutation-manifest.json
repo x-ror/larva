@@ -2896,7 +2896,8 @@
       "find": "\t\t\tif !eventloop.timer_is_live(loop, wake) {\n",
       "replace": "\t\t\tif wake == 0 {\n",
       "gate": "odin:pkg/runtime:lava_runtime.page_run_until_deadline_survives_a_native_clear_of_its_wake",
-      "expect_detail": "the cleared wake-up was not re-armed"
+      "expect_detail": "the cleared wake-up was not re-armed",
+      "quarantine": "#191 — survived once on CI (PR run 46274782992) while killed in every local run; timing-dependent"
     },
     {
       "name": "page_run_script_runs_once dies when a second top-level script is accepted",
@@ -4938,7 +4939,8 @@
         "Signal caught: Segmentation_Fault",
         "Signal caught: Unhandled_Trap",
         "odin test exited -1"
-      ]
+      ],
+      "quarantine": "#191 — survived 1 of 3 full CI runs (run 46267081161) while killed in every local run; the test detects the use-after-free probabilistically"
     },
     {
       "name": "storage-named dies when the named setter ignores the receiver",
@@ -7873,6 +7875,42 @@
       "gate": "node-test:scripts/lib/leak-checked.test.mjs",
       "test": "a file without the line throws rather than reading as an empty list",
       "expect_detail": "a malformed leak list read as no package"
+    },
+    {
+      "name": "the runner tests die when a quarantined survivor counts as a failure",
+      "why": "Quarantine exists so two flaky entries stop holding the whole mutation job non-blocking; counted as failures they fail every run they flake in, and the summary no longer names them apart.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (m.quarantine) quarantinedMisses.push(m);\n  else failures++;",
+      "replace": "  failures++;",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a quarantined survivor is printed and counted apart, and does not fail the run",
+      "expect_detail": "the summary did not count the quarantined survivor apart"
+    },
+    {
+      "name": "the runner tests die when quarantine shelters every survivor",
+      "why": "A quarantine is per entry; one that swallowed any non-kill would make the whole gate as non-blocking as continue-on-error did.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (m.quarantine) quarantinedMisses.push(m);",
+      "replace": "  if (true) quarantinedMisses.push(m);",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a quarantine covers only its own entry: another survivor still fails the run",
+      "expect_detail": "wrong failure count"
+    },
+    {
+      "name": "the runner tests die when a quarantine without an issue reference is accepted",
+      "why": "A quarantine nothing tracks is a silent deletion of the entry from the gate.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    if (why) die(`mutation \"${m.name}\": ${why}`);",
+      "replace": "    if (false) die(`mutation \"${m.name}\": ${why}`);",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a quarantine with no issue reference is refused",
+      "expect_detail": [
+        "was accepted",
+        "a refused quarantine still ran a gate"
+      ]
     }
   ]
 }

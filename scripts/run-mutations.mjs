@@ -92,6 +92,7 @@ import { fileURLToPath } from 'node:url';
 import { VIEWS as DOM_VIEWS } from './lib/dom-oracle.mjs';
 import { entryTimeoutMs as hangBound, hangFloor } from './lib/hang-bound.mjs';
 import { LEAK_DEFINE, leakCheckedPackages } from './lib/leak-checked.mjs';
+import { quarantineError, quarantineIssue } from './lib/mutation-quarantine.mjs';
 import { selectChanged } from './lib/mutation-select.mjs';
 import {
   CAP_KILLED,
@@ -264,6 +265,11 @@ for (const [i, m] of manifest.mutations.entries()) {
       die(`mutation "${m.name}" names a "test" but its gate is not node-test:`);
     }
   }
+  // Optional `quarantine`: "<issue ref> — <reason>" (scripts/lib/mutation-quarantine.mjs).
+  if (m.quarantine !== undefined) {
+    const why = quarantineError(m.quarantine);
+    if (why) die(`mutation "${m.name}": ${why}`);
+  }
   // Both oracle runners read an empty argv as "every case", so a web:/dom: gate with
   // no case would silently widen back to the whole suite it exists to narrow.
   if (/^(?:web|dom):$/.test(m.gate)) {
@@ -431,8 +437,11 @@ if (shardArg !== undefined) {
   }
 }
 
+// " [quarantined #N]" after a quarantined entry's verdict, "" otherwise.
+const qTag = (m) => (m.quarantine ? ` [quarantined ${quarantineIssue(m.quarantine)}]` : '');
+
 if (listOnly) {
-  for (const m of selected) console.log(`${m.gate}\n  ${m.name}\n  ${m.why}\n`);
+  for (const m of selected) console.log(`${m.gate}${qTag(m)}\n  ${m.name}\n  ${m.why}\n`);
   process.exit(0);
 }
 
@@ -1142,6 +1151,13 @@ function charge(m, ms) {
 
 let failures = 0;
 let checked = 0;
+// Quarantined entries that were not killed: printed and counted, never failures.
+const quarantinedMisses = [];
+// A non-kill: a failure of the run, or a quarantined entry's miss.
+function missed(m) {
+  if (m.quarantine) quarantinedMisses.push(m);
+  else failures++;
+}
 // Two different questions, previously conflated into one flag:
 //   needsBuild    — must bin/lava be built BEFORE the gate runs? `web:`/`dom:`
 //                   need that (the oracle runner only runs the binary), and so does
@@ -1195,7 +1211,7 @@ try {
       // skip: silently passing over it would quietly drop the coverage this gate
       // exists to guarantee, which is the same shape as the defects it catches.
       failures++;
-      console.log('STALE');
+      console.log(`STALE${qTag(m)}`);
       console.log(`           ${err.message}`);
       reportRow(m, 'STALE', 0, err.message);
       continue;
@@ -1207,9 +1223,9 @@ try {
       const ms = Date.now() - t0;
       process.stdout.write(`${secs(ms)} `);
       if (r.ok) {
-        failures++;
-        console.log('SURVIVED');
-        reportRow(m, 'SURVIVED', ms, r.detail);
+        missed(m);
+        console.log(`SURVIVED${qTag(m)}`);
+        reportRow(m, `SURVIVED${qTag(m)}`, ms, r.detail);
         console.log(`           the gate still passes with this code broken.`);
         console.log(`           expected to catch: ${m.why}`);
         console.log(`           gate: ${m.gate}`);
@@ -1223,16 +1239,16 @@ try {
         // something unrelated proves nothing about the test it names. A cap kill
         // counts only for an entry that records the cap (capKillRecorded): it says
         // the mutant grew, not which assertion caught it.
-        failures++;
-        console.log('WRONG REASON');
-        reportRow(m, 'WRONG REASON', ms, r.detail);
+        missed(m);
+        console.log(`WRONG REASON${qTag(m)}`);
+        reportRow(m, `WRONG REASON${qTag(m)}`, ms, r.detail);
         console.log(
           `           expected the failure to mention: ${formatExpectDetail(m.expect_detail)}`,
         );
         console.log(`           got: ${r.detail.split('\n')[0]}`);
       } else {
-        reportRow(m, 'killed', ms, r.detail);
-        console.log(`killed (${r.detail.split('\n')[0]})`);
+        reportRow(m, `killed${qTag(m)}`, ms, r.detail);
+        console.log(`killed${qTag(m)} (${r.detail.split('\n')[0]})`);
       }
     } finally {
       charge(m, Date.now() - t0);
@@ -1290,12 +1306,25 @@ if (checked > 0) {
   for (const s of top) console.log(`  slowest: ${secs(s.ms)}  ${s.name}`);
   console.log('');
 }
+// Quarantined misses are named and counted on their own line, before the verdict, so
+// neither form of the verdict line can hide them.
+const qCount = quarantinedMisses.length;
+if (qCount > 0) {
+  const issues = [...new Set(quarantinedMisses.map((m) => quarantineIssue(m.quarantine)))];
+  console.log(
+    `mutation gate: ${qCount} quarantined mutation(s) not killed, not counted as failures (${issues.join(', ')}):\n` +
+      quarantinedMisses.map((m) => `  ${m.name}\n`).join(''),
+  );
+}
 if (failures > 0) {
   console.error(
-    `mutation gate FAILED: ${failures}/${checked} mutation(s) did not do their job —\n` +
+    `mutation gate FAILED: ${failures}/${checked - qCount} mutation(s) did not do their job —\n` +
       `either the test survived the break (it is asserting something else), or the\n` +
       `manifest entry no longer matches the code it describes.`,
   );
   process.exit(1);
 }
-console.log(`mutation gate ok: ${checked}/${checked} test(s) died as recorded.`);
+console.log(
+  `mutation gate ok: ${checked - qCount}/${checked - qCount} test(s) died as recorded` +
+    (qCount > 0 ? `; ${qCount} quarantined not killed.` : '.'),
+);
