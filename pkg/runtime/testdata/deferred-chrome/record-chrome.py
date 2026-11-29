@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Records Chrome's answer to case.js into expected.txt (the Window profile's oracle for
-pkg/runtime/runloop_drive_test.odin, web_page_sees_finalization_and_wasm_as_chrome_does).
+pkg/runtime/runloop_drive_test.odin, page_sees_finalization_cleanups_as_chrome_does).
 
 A local page loads case.js after defining `collect()` as V8's own full GC (`gc()`, which
 --js-flags=--expose-gc exposes) followed by a 50 ms turn, and prints `report` into the
