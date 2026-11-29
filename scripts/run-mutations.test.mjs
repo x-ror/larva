@@ -20,7 +20,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -34,6 +42,15 @@ import {
   withTree,
   odinStub,
 } from './lib/run-mutations-fixture.mjs';
+
+// --report's rows, split into fields; [] when the file was never written.
+const reportRows = (path) =>
+  existsSync(path)
+    ? readFileSync(path, 'utf8')
+        .trimEnd()
+        .split('\n')
+        .map((l) => l.split('\t'))
+    : [];
 
 test('a mutation that kills its gate for the recorded reason passes', () => {
   withTree([entry()], {}, (dir) => {
@@ -58,11 +75,15 @@ test('a mutation the gate does not notice is reported SURVIVED, exit 1', () => {
     ],
     {},
     (dir) => {
-      const { status, out } = run(dir);
+      const report = join(dir, 'report.tsv');
+      const { status, out } = run(dir, [`--report=${report}`]);
       assert.match(out, /SURVIVED/);
       assert.doesNotMatch(out, /died as recorded/);
       assert.equal(status, 1);
       assert.equal(sourceOf(dir), SOURCE);
+      // The verdict a baseline is compared on: a row missing here reads as an entry
+      // that never ran, not as one that survived.
+      assert.equal(reportRows(report)[1]?.[3], 'SURVIVED', 'the report must record SURVIVED');
     },
   );
 });
@@ -81,12 +102,18 @@ test('red for an UNRECORDED reason is WRONG REASON, not a kill', () => {
     ],
     {},
     (dir) => {
-      const { status, out } = run(dir);
+      const report = join(dir, 'report.tsv');
+      const { status, out } = run(dir, [`--report=${report}`]);
       assert.match(out, /WRONG REASON/);
       assert.match(out, /AN-UNRELATED-REASON/, 'must show what it got instead');
       assert.doesNotMatch(out, /died as recorded/);
       assert.equal(status, 1);
       assert.equal(sourceOf(dir), SOURCE);
+      assert.equal(
+        reportRows(report)[1]?.[3],
+        'WRONG REASON',
+        'the report must record WRONG REASON',
+      );
     },
   );
 });
@@ -241,6 +268,196 @@ test('a make: gate leaves the binary rebuilt from RESTORED source', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// --- web:<case> / dom:<case> ----------------------------------------------------
+//
+// One oracle case instead of the whole suite: `make test-web` per entry was 71% of a
+// full run (94 entries, 16.4 s each). The fixture stands in for the oracle runner at
+// the path the gate spawns (scripts/run-<suite>-oracle.mjs) and for `make build`, so
+// a case can see which cases the gate asked for and which binary it judged.
+//
+// The stand-in logs `<suite> <argv…>` per run, fails the case it was given when
+// LAVA_BIN carries the mutation, and prints the runner's summary line. `ran` overrides
+// the summary's pass count, for the zero-case refusal.
+const fakeOracle = (suite, { ran } = {}) => `import { appendFileSync, readFileSync } from 'node:fs';
+const names = process.argv.slice(2);
+appendFileSync('bin/oracle.log', ${JSON.stringify(suite)} + ' ' + names.join(' ') + '\\n');
+const broken = readFileSync(process.env.LAVA_BIN, 'utf8').includes('BROKEN');
+if (broken) console.log('FAIL ' + names[0]);
+console.log(${JSON.stringify(suite)} + ' oracle: ' + (${ran === undefined ? 'broken ? 0 : 1' : ran}) + ' pass, 0 known, ' + (broken ? 1 : 0) + ' fail');
+process.exitCode = broken ? 1 : 0;
+`;
+
+function withOracleTree(suite, mutations, fn, oracle = fakeOracle(suite)) {
+  const dir = makeTree(mutations);
+  try {
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    mkdirSync(join(dir, 'bin'), { recursive: true });
+    writeFileSync(join(dir, 'scripts', `run-${suite}-oracle.mjs`), oracle);
+    writeFileSync(join(dir, 'Makefile'), 'build:\n\t@mkdir -p bin && cp fx/src.mjs bin/lava\n');
+    return fn(dir, { LAVA_BIN: join(dir, 'bin', 'lava') });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+// '' when the stand-in never ran, so that reads as the assertion's own message.
+const oracleLog = (dir) => {
+  const log = join(dir, 'bin', 'oracle.log');
+  return existsSync(log) ? readFileSync(log, 'utf8') : '';
+};
+
+test('a web: gate runs the web oracle on its one case, against the mutant build', () => {
+  withOracleTree(
+    'web',
+    [entry({ gate: 'web:the-case', expect_detail: 'FAIL the-case' })],
+    (dir, env) => {
+      const { status, out } = runClean(dir, [], env);
+      // Baseline and mutant run, each asking for exactly the one case — never the
+      // whole suite (no argument) and never more than the case.
+      assert.equal(
+        oracleLog(dir),
+        'web the-case\nweb the-case\n',
+        'the oracle must get the case alone',
+      );
+      // Killed BY the case: the stand-in fails only when the binary it judged was
+      // built from the mutated source, so a gate that skipped the mutant build would
+      // read SURVIVED here.
+      assert.doesNotMatch(out, /SURVIVED/, 'the gate must judge the mutant build');
+      assert.match(out, /killed \(FAIL the-case/);
+      assert.equal(status, 0, out);
+      // Like a make: gate, the mutant build is left on disk until the restore build.
+      assert.equal(
+        readFileSync(join(dir, 'bin', 'lava'), 'utf8'),
+        SOURCE,
+        'binary must be rebuilt',
+      );
+      assert.equal(sourceOf(dir), SOURCE);
+    },
+  );
+});
+
+test('a dom: gate runs the dom oracle on its one case', () => {
+  withOracleTree(
+    'dom',
+    [entry({ gate: 'dom:a-case.page', expect_detail: 'FAIL a-case.page' })],
+    (dir, env) => {
+      const { status, out } = runClean(dir, [], env);
+      assert.equal(oracleLog(dir), 'dom a-case.page\ndom a-case.page\n', 'the dom oracle must run');
+      assert.match(out, /killed \(FAIL a-case\.page/);
+      assert.equal(status, 0, out);
+      assert.equal(sourceOf(dir), SOURCE);
+    },
+  );
+});
+
+test('a web: mutant that does not build is scored, and the run goes on', () => {
+  // build() throws on a failed `make build`. Thrown inside the loop, one entry whose
+  // replacement does not compile ended the run with no verdict, no report row, and
+  // every later entry unrun — where its make:test-web form got a verdict from the red
+  // make and the run continued. Scored like that make: gate: red, with the build's
+  // own diagnosis as the detail, so the recorded reason decides KILLED or WRONG REASON.
+  withOracleTree(
+    'web',
+    [
+      entry({ name: 'does not compile', replace: "export const VALUE = 'NOCOMPILE';" }),
+      entry({ name: 'compiles', expect_detail: 'FAIL the-case' }),
+    ].map((e) => ({ ...e, gate: 'web:the-case' })),
+    (dir, env) => {
+      writeFileSync(
+        join(dir, 'Makefile'),
+        'build:\n\t@mkdir -p bin && if grep -q NOCOMPILE fx/src.mjs; then echo "Error: the mutant does not compile"; exit 1; fi; cp fx/src.mjs bin/lava\n',
+      );
+      const report = join(dir, 'report.tsv');
+      const { status, out } = runClean(dir, [`--report=${report}`], env);
+      assert.match(out, /\[2\/2\] compiles/, 'a build failure must not abort the run');
+      const rows = reportRows(report);
+      assert.deepEqual(rows[1]?.slice(1, 4), ['does not compile', 'web:the-case', 'WRONG REASON']);
+      assert.match(
+        rows[1][5],
+        /the mutant does not compile/,
+        'the build failure must be the detail',
+      );
+      assert.equal(rows[2]?.[3], 'killed');
+      assert.equal(status, 1, out);
+      assert.equal(
+        readFileSync(join(dir, 'bin', 'lava'), 'utf8'),
+        SOURCE,
+        'binary must be rebuilt',
+      );
+      assert.equal(sourceOf(dir), SOURCE);
+    },
+  );
+});
+
+test('a web: gate judges the tree’s bin/lava, never an inherited LAVA_BIN', () => {
+  // build() always writes <root>/bin/lava. `make test-web` set LAVA_BIN to that path
+  // itself; a gate that passed the caller's LAVA_BIN on would judge a binary no mutant
+  // was ever built into, and every web:/dom: entry would read SURVIVED.
+  withOracleTree(
+    'web',
+    [entry({ gate: 'web:the-case', expect_detail: 'FAIL the-case' })],
+    (dir) => {
+      const decoy = join(dir, 'decoy-lava');
+      writeFileSync(decoy, SOURCE);
+      const { status, out } = runClean(dir, [], { LAVA_BIN: decoy });
+      assert.doesNotMatch(
+        out,
+        /SURVIVED/,
+        'the oracle must judge the tree’s bin/lava, not an inherited LAVA_BIN',
+      );
+      assert.equal(status, 0, out);
+    },
+  );
+});
+
+test('an oracle run that reports no case is a red baseline, not a pass', () => {
+  // A selection that runs nothing exits 0 with "0 pass, 0 known, 0 fail". Read by
+  // status alone that is a green baseline, and then SURVIVED for a mutation no case
+  // ever observed — the node-test: "no such test" hole, in the oracle gates.
+  withOracleTree(
+    'web',
+    [entry({ gate: 'web:the-case', expect_detail: 'FAIL the-case' })],
+    (dir, env) => {
+      const { status, out } = runClean(dir, [], env);
+      assert.match(out, /ran no case/, 'a run of no case must not be a green baseline');
+      assert.match(out, /already failing before any mutation/);
+      assert.equal(status, 1, out);
+      assert.doesNotMatch(out, /killed|SURVIVED/);
+      assert.equal(sourceOf(dir), SOURCE);
+    },
+    fakeOracle('web', { ran: 0 }),
+  );
+});
+
+test('a web: or dom: gate that names no case is refused', () => {
+  // The oracle runners treat an empty argv as "every case", so an entry whose case
+  // is missing would quietly widen back to the whole suite.
+  for (const gate of ['web:', 'dom:']) {
+    withTree([entry({ gate })], {}, (dir) => {
+      const { status, out } = runClean(dir);
+      assert.match(out, /names no case/, `${gate} with no case must be refused before it runs`);
+      assert.equal(status, 1, out);
+      assert.equal(sourceOf(dir), SOURCE);
+    });
+  }
+});
+
+test('--report writes one TSV row per entry with its verdict and seconds', () => {
+  withTree([entry({ name: 'first' }), entry({ name: 'second', find: 'NOPE' })], {}, (dir) => {
+    const path = join(dir, 'report.tsv');
+    const { status, out } = runClean(dir, [`--report=${path}`]);
+    assert.equal(status, 1, out);
+    const rows = reportRows(path);
+    assert.deepEqual(rows[0], ['index', 'name', 'gate', 'verdict', 'seconds', 'detail']);
+    assert.equal(rows.length, 3, 'one row per entry');
+    const [i1, n1, g1, v1, s1, d1] = rows[1];
+    assert.deepEqual([i1, n1, g1, v1], ['1', 'first', 'node-test:fx/gate.test.mjs', 'killed']);
+    assert.match(s1, /^\d+\.\d$/);
+    assert.match(d1, /THE-RECORDED-REASON/);
+    assert.deepEqual(rows[2].slice(0, 4), ['2', 'second', 'node-test:fx/gate.test.mjs', 'STALE']);
+    assert.match(rows[2][5], /does not appear/);
+  });
 });
 
 test('a replacement containing $-substitution patterns is written literally', () => {
@@ -521,18 +738,130 @@ test('--changed sees a renamed gate file under its OLD name', () => {
 });
 
 test('--changed runs everything when the build machinery changed', () => {
-  // A changed Makefile, build script or runner means no entry's earlier verdict is
-  // evidence; the promise route-gates and gates.md both make on --changed's behalf.
+  // A changed build script or runner means no entry's earlier verdict is evidence;
+  // the promise route-gates and gates.md both make on --changed's behalf.
   const { dir, git, base } = makeTwoSourceTree([entry(), otherEntry()]);
+  try {
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    writeFileSync(join(dir, 'scripts', 'build.sh'), '#!/bin/sh\n');
+    git('add', 'scripts/build.sh');
+    git('commit', '-qm', 'touch the build script');
+    const { status, out } = listChanged(dir, base);
+    assert.equal(status, 0, out);
+    assert.match(
+      out,
+      /scripts\/build\.sh changed — running all 2/,
+      'a build-script change must select every entry',
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--changed: a Makefile change adds only the make: entries', () => {
+  // A make: gate runs a Makefile recipe, so a Makefile edit can change its answer.
+  // No other kind reads the Makefile beyond `make build`, whose recipe is one call
+  // into scripts/build.sh — machinery in its own right — so a Makefile edit used to
+  // re-run all ~540 entries for the ~75 it can reach.
+  const { dir, git, base } = makeTwoSourceTree([
+    entry(),
+    otherEntry({ name: 'an oracle entry', gate: 'web:some-case' }),
+    otherEntry({ name: 'a make entry', gate: 'make:gate' }),
+  ]);
   try {
     writeFileSync(join(dir, 'Makefile'), 'build:\n\ttrue\n');
     git('add', 'Makefile');
     git('commit', '-qm', 'touch the Makefile');
     const { status, out } = listChanged(dir, base);
+    assert.doesNotMatch(
+      out,
+      /an oracle entry|fixture dies when VALUE/,
+      'a Makefile change must not select non-make: entries',
+    );
+    assert.match(out, /a make entry/, 'a Makefile change must select the make: entry');
+    assert.match(out, /1 of 3 mutation\(s\) affected/);
     assert.equal(status, 0, out);
-    assert.match(out, /Makefile changed — running all 2/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// An oracle entry's own files: its case and recording under cases/, and its pinned
+// Lava output under known/ when it is a known gap. Written and committed after the
+// base, so only the diff's paths decide.
+function changeAfterBase(dir, git, files) {
+  for (const f of files) {
+    mkdirSync(join(dir, f, '..'), { recursive: true });
+    writeFileSync(join(dir, f), 'changed\n');
+  }
+  git('add', '-A');
+  git('commit', '-qm', 'change oracle files');
+}
+
+test('--changed keeps a web: entry when its own case changed, and no other', () => {
+  const { dir, git, base } = makeTwoSourceTree([
+    otherEntry({ name: 'case a entry', gate: 'web:a' }),
+    otherEntry({ name: 'case b entry', gate: 'web:b' }),
+  ]);
+  try {
+    changeAfterBase(dir, git, ['tests/web/cases/a.expected']);
+    const { status, out } = listChanged(dir, base);
+    assert.match(out, /case a entry/, 'a web: entry must be selected when its case changed');
+    assert.doesNotMatch(out, /case b entry/, 'another case must not select it');
+    assert.equal(status, 0, out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--changed keeps a dom: entry when its view pin changed, matching the case exactly', () => {
+  // A dom case is pinned per view, <case>.<view>.lava, and case names carry dots
+  // themselves (x.page, x.frag-tr): x.page.tree.lava belongs to x.page, never to x.
+  const { dir, git, base } = makeTwoSourceTree([
+    otherEntry({ name: 'page case entry', gate: 'dom:x.page' }),
+    otherEntry({ name: 'bare case entry', gate: 'dom:x' }),
+  ]);
+  try {
+    changeAfterBase(dir, git, ['tests/dom/known/x.page.tree.lava']);
+    const { status, out } = listChanged(dir, base);
+    assert.match(out, /page case entry/, 'a dom: entry must be selected when its view pin changed');
+    assert.doesNotMatch(
+      out,
+      /bare case entry/,
+      'a case whose name is a prefix must not be selected',
+    );
+    assert.equal(status, 0, out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--changed keeps every entry of a suite whose runner, libs or known-gaps changed', () => {
+  // These decide every case's verdict in their suite. The DOM runner imports
+  // web-oracle.mjs as well (judge, parseKnown), so that lib selects both suites.
+  const SELECTS = [
+    ['scripts/run-web-oracle.mjs', ['web a', 'web b']],
+    ['tests/web/known-gaps.txt', ['web a', 'web b']],
+    ['scripts/lib/web-oracle.mjs', ['web a', 'web b', 'dom c']],
+    ['scripts/run-dom-oracle.mjs', ['dom c']],
+    ['scripts/lib/dom-oracle.mjs', ['dom c']],
+    ['tests/dom/known-gaps.txt', ['dom c']],
+  ];
+  for (const [file, want] of SELECTS) {
+    const { dir, git, base } = makeTwoSourceTree([
+      otherEntry({ name: 'web a', gate: 'web:a' }),
+      otherEntry({ name: 'web b', gate: 'web:b' }),
+      otherEntry({ name: 'dom c', gate: 'dom:c' }),
+    ]);
+    try {
+      changeAfterBase(dir, git, [file]);
+      const { status, out } = listChanged(dir, base);
+      const got = ['web a', 'web b', 'dom c'].filter((n) => out.includes(`  ${n}\n`));
+      assert.deepEqual(got, want, `${file} must select exactly its suite's entries`);
+      assert.equal(status, 0, out);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 });
 

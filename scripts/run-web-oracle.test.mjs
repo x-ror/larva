@@ -5,7 +5,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
@@ -24,6 +32,7 @@ import {
   recordVerdict,
   suiteProblems,
 } from './lib/web-oracle.mjs';
+import { runStalled } from './lib/stalled-pipe.mjs';
 
 const ok = (stdout) => ({ stdout, stderr: '', code: 0 });
 const KNOWN = { stage: 'S4a', reason: 'node-shaped errors' };
@@ -305,26 +314,32 @@ const FLOOR = JSON.parse(readFileSync(join(ROOT, 'runtime/gates/case-counts.json
 
 // A throwaway suite of `count` cases whose recording is 'x\n', and a stand-in lava
 // that prints exactly that: every case passes, so only suite-level rules can fail.
-function runSuite(count, extra, lava = "#!/bin/sh\nprintf 'x\\n'\n") {
+// Returns the suite's directory and the runner's environment; the caller removes it.
+function makeSuite(count, extra, lava = "#!/bin/sh\nprintf 'x\\n'\n") {
   const dir = mkdtempSync(join(tmpdir(), 'web-oracle-suite-'));
+  const cases = join(dir, 'cases');
+  mkdirSync(cases);
+  mkdirSync(join(dir, 'known'));
+  writeFileSync(join(dir, 'known-gaps.txt'), '# none\n');
+  const meta = { chrome: 'Google Chrome 0', date: 'd', runs: 3, command: 'c' };
+  for (let i = 0; i < count; i++) {
+    writeFileSync(join(cases, `t-${i}.js`), "print('x');\n");
+    writeFileSync(join(cases, `t-${i}.expected`), formatExpected(meta, 'x\n'));
+  }
+  if (extra) extra(dir);
+  const fake = join(dir, 'lava');
+  writeFileSync(fake, lava);
+  chmodSync(fake, 0o755);
+  return { dir, env: { ...process.env, LAVA_BIN: fake, WEB_ORACLE_SUITE: dir } };
+}
+
+function runSuite(count, extra, lava) {
+  const { dir, env } = makeSuite(count, extra, lava);
   try {
-    const cases = join(dir, 'cases');
-    mkdirSync(cases);
-    mkdirSync(join(dir, 'known'));
-    writeFileSync(join(dir, 'known-gaps.txt'), '# none\n');
-    const meta = { chrome: 'Google Chrome 0', date: 'd', runs: 3, command: 'c' };
-    for (let i = 0; i < count; i++) {
-      writeFileSync(join(cases, `t-${i}.js`), "print('x');\n");
-      writeFileSync(join(cases, `t-${i}.expected`), formatExpected(meta, 'x\n'));
-    }
-    if (extra) extra(dir);
-    const fake = join(dir, 'lava');
-    writeFileSync(fake, lava);
-    chmodSync(fake, 0o755);
     return spawnSync(process.execPath, [join(ROOT, 'scripts/run-web-oracle.mjs')], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: { ...process.env, LAVA_BIN: fake, WEB_ORACLE_SUITE: dir },
+      env,
       timeout: 60_000,
     });
   } finally {
@@ -339,11 +354,33 @@ test('a clean throwaway suite at the floor passes', () => {
 });
 
 // The mutation gate reads the report through a pipe; process.exit() used to drop the
-// part still queued on it (see the same test in run-dom-oracle.test.mjs).
-test('a long failing run reaches a pipe whole: every FAIL line and the summary', () => {
+// part still queued on it (see the same test in run-dom-oracle.test.mjs). Read through
+// a stalled reader (lib/stalled-pipe.mjs), so the queue is certain rather than likely:
+// through spawnSync this test was a coin toss (#177).
+test('a long failing run reaches a pipe whole: every FAIL line and the summary', async () => {
   // Each run prints 4 KiB of stderr, which lands in its failure's detail.
-  const noisy = "#!/bin/sh\nhead -c 4096 /dev/zero | tr '\\0' x >&2\nprintf 'y\\n'\n";
-  const r = runSuite(FLOOR, null, noisy);
+  // Each run also appends a byte to PIPE_TEST_RUNS, so the test can see how many runs
+  // had finished when the report's first byte arrived.
+  const noisy =
+    "#!/bin/sh\nprintf x >> \"$PIPE_TEST_RUNS\"\nhead -c 4096 /dev/zero | tr '\\0' x >&2\nprintf 'y\\n'\n";
+  const { dir, env } = makeSuite(FLOOR, null, noisy);
+  const runs = join(dir, 'runs');
+  let r;
+  try {
+    r = await runStalled([join(ROOT, 'scripts/run-web-oracle.mjs')], {
+      cwd: ROOT,
+      env: { ...env, PIPE_TEST_RUNS: runs },
+      stallMs: 500,
+      atFirstChunk: () => (existsSync(runs) ? readFileSync(runs).length : 0),
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(
+    r.atFirstChunk,
+    FLOOR,
+    `the stalled-reader premise broke: the runner printed before all ${FLOOR} lava runs finished, so the stall no longer guarantees a queue`,
+  );
   assert.equal(r.status, 1, r.stderr);
   for (let i = 0; i < FLOOR; i++) {
     assert.match(r.stdout, new RegExp(`^FAIL t-${i}$`, 'm'));
