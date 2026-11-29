@@ -698,7 +698,7 @@ set_interval_cb :: proc "c" (
 //   number" (also for a BigInt wrapper), "… a Symbol value …", "… Cannot convert object
 //   to primitive value". An error the argument's own valueOf/toString/toPrimitive
 //   throws propagates unchanged. Recorded on Chrome 158.0.8127.88; pinned by
-//   js_clear_globals_read_an_id_like_chrome.
+//   tests/web/cases/timers-clear-id-forms.
 // Deviates:
 //   A Lava id of 2^31 or more cannot be cleared, since a `long` cannot name it; Chrome's
 //   ids are `long`s and never get there, and a loop issuing two billion handles is not a
