@@ -116,7 +116,7 @@ The strongest part of the system, and the right thing to have gotten right first
 Thin, per-platform `foreign` declarations of JSC's C API. Highlights:
 
 - The global object is created from a custom `LavaGlobal` JSClass whose private
-  slot stores `Runtime_State` (`make_global_class`, `runtime_state.odin`), so the loop pointer and module
+  slot stores `Runtime_State` (`g_global_class`, `runtime_state.odin`), so the loop pointer and module
   cache are **unreachable from user JavaScript** — no writable `__loop_ptr__`.
 - `jsc_init.odin` carries a Windows-only bring-up shim (`JSC::initialize` +
   disabling a broken baseline-JIT tier in the bun-webkit build) and a

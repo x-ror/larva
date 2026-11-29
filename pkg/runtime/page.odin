@@ -76,7 +76,6 @@ HEAP_CHECK_FIRST_RATE :: 1.0
 Page :: struct {
 	vm:           ^VM,
 	ctx:          jsc.JSGlobalContextRef,
-	global_class: jsc.JSClassRef,
 	state:        ^Runtime_State,
 	// The page's loop: &own_loop, or nil for a page without one (Page_Clock.None). Made
 	// by page_create, closed by page_close.
@@ -233,12 +232,10 @@ page_create :: proc(
 
 	// A custom global class gives the global object a private-data slot, where we
 	// stash Runtime_State out of reach of page JavaScript.
-	global_class := make_global_class()
-	vm, ctx, vm_err := create_eval_context(global_class, pool)
+	vm, ctx, vm_err := create_eval_context(pool)
 
 	if ctx == nil {
 		vm_release(vm)
-		jsc.JSClassRelease(global_class)
 		// A pool error means JSC is present but this thread has no VM to give: saying
 		// "install JavaScriptCoreGTK" there would send the user after the wrong cause.
 		switch vm_err {
@@ -262,7 +259,6 @@ page_create :: proc(
 	// Windows, which CI does not run, so this path has no test.
 	if limits != {} && vm == nil {
 		release_global_context_after_eval(ctx)
-		jsc.JSClassRelease(global_class)
 		return page_finish_early(
 			page,
 			Result {
@@ -275,7 +271,6 @@ page_create :: proc(
 
 	page.vm = vm
 	page.ctx = ctx
-	page.global_class = global_class
 
 	// The collection JSC's GC activity timers used to be able to schedule, now that they
 	// are off (pkg/jsc/runloop_linux.odin): a VM whose last sampled heap was large is
@@ -741,8 +736,7 @@ page_tick :: proc(page: ^Page) -> (alive: bool, did_work: bool) {
 //      several on this page's own context, and after those they never run again
 //      (pinned by vm_watchdog_cut_job_chain_does_not_outlive_the_next_api_exits and
 //      runner_second_page_in_a_reused_vm_sees_nothing_of_a_killed_first);
-//   5. release the global class;
-//   6. eventloop.close_finish: it waits out a private pool and closes the loop's last
+//   5. eventloop.close_finish: it waits out a private pool and closes the loop's last
 //      descriptor, its wakeup pipe. A shared pool is not waited on at all.
 page_close :: proc(
 	page: ^Page,
@@ -847,10 +841,6 @@ page_close :: proc(
 	}
 
 	vm_release(page.vm)
-
-	if page.global_class != nil {
-		jsc.JSClassRelease(page.global_class)
-	}
 
 	if page.loop != nil {
 		eventloop.close_finish(page.loop)

@@ -78,29 +78,25 @@ eval_text :: proc(ctx: jsc.JSContextRef, source: string) -> (string, bool) {
 	return copied, true
 }
 
-// Context is a bare JSC global context plus the JSClass it needs for the private
-// slot. Both must outlive the Runtime_State that points into them.
+// Context is a bare JSC global context. It must outlive the Runtime_State that points
+// into it.
 Context :: struct {
-	class: jsc.JSClassRef,
 	gctx:  jsc.JSGlobalContextRef,
 	ctx:   jsc.JSContextRef,
 }
 
 make_context :: proc() -> (Context, bool) {
-	class := make_global_class()
-	gctx := jsc.JSGlobalContextCreate(class)
+	gctx := jsc.JSGlobalContextCreate(g_global_class())
 
 	if gctx == nil {
-		jsc.JSClassRelease(class)
 		return {}, false
 	}
 
-	return Context{class = class, gctx = gctx, ctx = cast(jsc.JSContextRef)gctx}, true
+	return Context{gctx = gctx, ctx = cast(jsc.JSContextRef)gctx}, true
 }
 
 destroy_context :: proc(c: Context) {
 	jsc.JSGlobalContextRelease(c.gctx)
-	jsc.JSClassRelease(c.class)
 }
 
 // host_path_active reports whether the private-ABI path resolved. Every test in

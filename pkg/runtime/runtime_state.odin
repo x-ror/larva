@@ -1,6 +1,7 @@
 package lava_runtime
 
 import "base:runtime"
+import "core:sync"
 import "core:time"
 import eventloop "lava:pkg/eventloop"
 import proxy "lava:pkg/http/proxy"
@@ -8,7 +9,7 @@ import jsc "lava:pkg/jsc"
 import net_session "lava:pkg/session"
 
 // Runtime_State holds per-context state. A pointer to it lives in the global
-// object's private data slot (see make_global_class) instead of being exposed
+// object's private data slot (see g_global_class) instead of being exposed
 // to JavaScript, so user code can neither read nor corrupt the loop pointer.
 Runtime_State :: struct {
 	loop:              ^eventloop.Loop,
@@ -87,6 +88,11 @@ Runtime_State :: struct {
 	perf_origin:         time.Tick,
 	perf_time_origin_ms: f64,
 }
+
+@(private = "file")
+g_lava_global_class: jsc.JSClassRef
+@(private = "file")
+g_lava_global_once: sync.Once
 
 new_runtime_state :: proc(loop: ^eventloop.Loop, network: Page_Network = {}) -> ^Runtime_State {
 	state := new(Runtime_State)
@@ -194,11 +200,18 @@ get_loop_from_ctx :: proc(ctx: jsc.JSContextRef) -> ^eventloop.Loop {
 	return state.loop
 }
 
-// make_global_class creates a JSClass whose instances support a private-data
-// slot. We use it for the global object so we can stash Runtime_State on it.
-make_global_class :: proc() -> jsc.JSClassRef {
+// g_global_class is the JSClass of every page's global object: its instances have the
+// private-data slot Runtime_State is stashed in. One for the process, never released: a
+// JSClassRef belongs to no context group, and this one carries a name only.
+g_global_class :: proc() -> jsc.JSClassRef {
+	sync.once_do(&g_lava_global_once, init_global_class)
+	return g_lava_global_class
+}
+
+@(private = "file")
+init_global_class :: proc() {
 	def := jsc.JSClassDefinition {
 		class_name = "LavaGlobal",
 	}
-	return jsc.JSClassCreate(&def)
+	g_lava_global_class = jsc.JSClassCreate(&def)
 }

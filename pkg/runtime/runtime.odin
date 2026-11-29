@@ -59,7 +59,6 @@ result_destroy :: proc(res: ^Result) {
 //   until the pool is destroyed, where VM destruction used to hide it — or until the
 //   pool retires the VM (VM_RETIRE_AFTER_PAGES, which eval's thread pool applies too).
 create_eval_context :: proc(
-	global_class: jsc.JSClassRef,
 	pool: ^VM_Pool = nil,
 ) -> (
 	vm: ^VM,
@@ -67,7 +66,7 @@ create_eval_context :: proc(
 	err: VM_Pool_Error,
 ) {
 	when ODIN_OS == .Windows {
-		return nil, jsc.JSGlobalContextCreate(global_class), .None
+		return nil, jsc.JSGlobalContextCreate(g_global_class()), .None
 	} else {
 		vm, err = vm_acquire(pool != nil ? pool : thread_vm_pool())
 
@@ -75,7 +74,7 @@ create_eval_context :: proc(
 			return nil, nil, err
 		}
 
-		return vm, vm_create_context(vm, global_class), .None
+		return vm, vm_create_context(vm, g_global_class()), .None
 	}
 }
 
