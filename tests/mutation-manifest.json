@@ -1815,6 +1815,57 @@
       "expect_detail": "outer_html returned"
     },
     {
+      "name": "deep_trees_serialize_without_recursion dies when write_children recurses into a template's content",
+      "why": "One stack frame per nesting level of templates overflows the stack at `<template>`x200000 and SIGSEGVs the process — every page in it (#183). The crash is either caught by the Odin runner and named, or kills it (status -1).",
+      "source": "pkg/html/serialize.odin",
+      "find": "\t\t\t\tif inside := first_child(template_content(n)); inside != nil {\n\t\t\t\t\tn = inside\n\t\t\t\t\tcontinue\n\t\t\t\t}\n",
+      "replace": "\t\t\t\twrite_children(o, n)\n",
+      "gate": "odin:pkg/html:larva_html.deep_trees_serialize_without_recursion",
+      "expect_detail": [
+        "Signal caught:",
+        "odin test exited -1"
+      ]
+    },
+    {
+      "name": "deep_trees_dump_without_recursion dies when the dump walk recurses into an element's children",
+      "why": "The pre-#183 dump took a stack frame per level and crashed `lava html --tree` at 50000 nested <div>; the capped allocator does not save it, because a recursion keeps descending after the first refused write.",
+      "source": "pkg/html/dump.odin",
+      "find": "\t\tif first := first_child(n); first != nil {\n\t\t\tn = first\n\t\t\tdepth += 1\n\t\t\tcontinue\n\t\t}\n",
+      "replace": "\t\tif first_child(n) != nil {\n\t\t\twalk(d, n) or_return\n\t\t}\n",
+      "gate": "odin:pkg/html:larva_html.deep_trees_dump_without_recursion",
+      "expect_detail": [
+        "Signal caught:",
+        "odin test exited -1"
+      ]
+    },
+    {
+      "name": "test-dom dies when the serializer does not climb from a template's content to the template",
+      "why": "The content fragment has no parent; a walk that treats it as an ancestor writes an end tag with no name and stops, truncating everything after the first template with content.",
+      "source": "pkg/html/serialize.odin",
+      "find": "\t\t\tif node_type(n) == .Document_Fragment {\n\t\t\t\tn = template_host(n)\n",
+      "replace": "\t\t\tif false {\n\t\t\t\tn = template_host(n)\n",
+      "gate": "dom:dom-deep-nesting.page",
+      "expect_detail": "FAIL dom-deep-nesting.page"
+    },
+    {
+      "name": "test-dom dies when the dump does not climb from a template's content to the template",
+      "why": "Same parentless fragment in the tree view: without the turn to template_host the dump ends after the first template's content.",
+      "source": "pkg/html/dump.odin",
+      "find": "\t\t\tif host := template_host(up); host != nil {\n",
+      "replace": "\t\t\tif host := Node(nil); host != nil {\n",
+      "gate": "dom:dom-deep-nesting.page",
+      "expect_detail": "FAIL dom-deep-nesting.page.tree"
+    },
+    {
+      "name": "test-dom dies when the dump skips a template's own children after its content",
+      "why": "Chrome's tree view lists a template's content and then the children appended to the element itself; leaving the content straight for the next sibling drops the latter.",
+      "source": "pkg/html/dump.odin",
+      "find": "\t\t\t\tif first := first_child(host); first != nil {\n",
+      "replace": "\t\t\t\tif first := Node(nil); first != nil {\n",
+      "gate": "dom:dom-deep-nesting.page",
+      "expect_detail": "FAIL dom-deep-nesting.page.tree"
+    },
+    {
       "name": "decodes_as_chrome_does dies when parse_chain stops refusing a coding the URL was not offered",
       "why": "Chrome fails a br or zstd body from a host it offered only gzip and deflate; decoding it anyway answers where Chrome shows an error page.",
       "source": "pkg/http/content_coding.odin",
