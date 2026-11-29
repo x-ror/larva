@@ -1049,8 +1049,8 @@
       "name": "the runner's own tests die when --changed matches an oracle case's files by prefix",
       "why": "dom case names carry dots, so a prefix match hands x.page's pin to a case named x and selects entries the diff cannot affect.",
       "source": "scripts/run-mutations.mjs",
-      "find": "      return oracleCaseFiles(kind, rest.join(':')).some((p) => changed.has(p));",
-      "replace": "      return [...changed].some((p) => p.startsWith(`tests/${kind}/known/${rest.join(':')}.`) || oracleCaseFiles(kind, rest.join(':')).includes(p));",
+      "find": "      if (oracleCaseFiles(kind, name).some((p) => changed.has(p))) return true;",
+      "replace": "      if ([...changed].some((p) => p.startsWith(`tests/${kind}/known/${name}.`) || oracleCaseFiles(kind, name).includes(p))) return true;",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed keeps a dom: entry when its view pin changed, matching the case exactly",
       "expect_detail": "a case whose name is a prefix must not be selected"
@@ -3716,32 +3716,32 @@
       "expect_detail": "a refused serialize left"
     },
     {
-      "name": "test-dom dies when a fragment parse leaves its nodes under lexbor's html root",
-      "why": "innerHTML's raw-text rule looks at the text's parent: under lexbor's root `html`, a `<style>` context's text is escaped where Chrome writes it raw.",
+      "name": "html5lib_corpus_matches_chrome dies when a fragment parse leaves its nodes under lexbor's html root",
+      "why": "A fragment's nodes belong to its context element; under lexbor's root `html` every fragment case's views change, and innerHTML's raw-text rule sees `html` instead of a `<style>` context, so its text is escaped where Chrome writes it raw. A C change: gateOdin brings the shim archive up to date before it builds, so the test links the mutant's.",
       "source": "pkg/html/shim/larva_html.c",
       "find": "\treturn lxb_dom_interface_node(ctx);\n}",
       "replace": "\treturn root;\n}",
-      "gate": "dom:html5lib-tests4-004.frag-style",
-      "expect_detail": "html5lib-tests4-004.frag-style.serialize"
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-adoption01-018.frag-div.tree: differs from Chrome"
     },
     {
-      "name": "test-dom dies when lava html takes a foreign fragment context for an HTML element",
+      "name": "html5lib_corpus_matches_chrome dies when a foreign fragment context is taken for an HTML element",
       "why": "`svg desc` is html5lib's notation for a context in another namespace; parsed as an HTML element named that, the output silently answers a different question than Chrome recorded.",
       "source": "pkg/html/parser.odin",
       "find": "\tif strings.contains_rune(context_name, ' ') {",
       "replace": "\tif false {",
-      "gate": "dom:html5lib-foreign-fragment-001.frag-svg-path",
-      "expect_detail": "frag-svg-"
+      "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
+      "expect_detail": "FAIL html5lib-foreign-fragment-001.frag-svg-path.tree: matches Chrome but is listed in known-gaps.txt"
     },
     {
-      "name": "the generator drift check fails when the generated input keeps the newline before #errors",
+      "name": "the .dat reader fails when the input keeps the newline before #errors",
       "why": "The data loses its final newline; a generator that keeps it records a different input than html5lib wrote, and the drift test is what notices.",
       "source": "scripts/gen-html5lib-cases.mjs",
       "find": "      data: cur.data.join('\\n'),",
       "replace": "      data: cur.data.join('\\n') + '\\n',",
       "gate": "node-test:scripts/gen-html5lib-cases.test.mjs",
-      "test": "the committed corpus cases are exactly what the vendored .dat files generate",
-      "expect_detail": "the committed corpus cases are exactly what the vendored .dat files generate"
+      "test": "a .dat file reads into its tests, the data without its final newline",
+      "expect_detail": "the data kept the newline before #errors"
     },
     {
       "name": "the DOM oracle floor does not count generated cases",
@@ -5531,6 +5531,46 @@
       "replace": "",
       "gate": "make:test-html-odin",
       "expect_detail": "Memory failure in `larva_html."
+    },
+    {
+      "name": "the DOM oracle runner leaves corpus gaps to the corpus test",
+      "why": "The html5lib cases are no longer files in tests/dom/cases; held to that directory, their 128 known-gaps.txt entries would each fail as an orphan and make test-dom could never pass.",
+      "source": "scripts/run-dom-oracle.mjs",
+      "find": "const handKnown = new Map([...known].filter(([unit]) => !unit.startsWith(GENERATED_PREFIX)));",
+      "replace": "const handKnown = known;",
+      "gate": "node-test:scripts/run-dom-oracle.test.mjs",
+      "test": "a corpus gap in known-gaps.txt is the corpus test's, not an orphan here",
+      "expect_detail": "a corpus gap was reported as an orphan"
+    },
+    {
+      "name": "--changed dies when a page case sidecar script stops selecting its dom: entry",
+      "why": "A page case runs its cases/<case>.<x>.js scripts; a diff that changes only one of them changes the case, and --changed must still run its entries (carry-in from #179).",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      if (kind === 'dom') for (const f of changed) if (isDomSidecar(name, f)) return true;\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed keeps a dom: page case's entry when its sidecar script changed",
+      "expect_detail": "a page case was not selected when its sidecar script changed"
+    },
+    {
+      "name": "--changed dies when the corpus data stops selecting the corpus test",
+      "why": "pkg/html html5lib_corpus_matches_chrome reads the .dat inputs, chrome.jsonl, lava-pins.jsonl and known-gaps.txt at run time; a re-recording or a .dat update is exactly the diff that can flip it, and no *_test.odin changes with it.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "d.endsWith('/') ? f.startsWith(d) : f === d",
+      "replace": "false",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed keeps the html5lib corpus test's entries when the corpus data changed",
+      "expect_detail": "tests/dom/html5lib/chrome.jsonl did not select exactly the entries that read it"
+    },
+    {
+      "name": "an odin: gate dies when it stops bringing the native archives up to date",
+      "why": "odin build links the C shim archive as it is on disk; without build-native-deps.sh first, a mutated shim is judged against the clean archive and every later odin: entry against a mutant one.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (existsSync(NATIVE_DEPS)) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate links native archives built from the source it is judging",
+      "expect_detail": "the odin: gate linked a stale native archive"
     }
   ]
 }

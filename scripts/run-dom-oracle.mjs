@@ -16,17 +16,21 @@
 //
 // Cases run DOM_ORACLE_JOBS at a time (default: the machine's parallelism). Each run
 // is its own `lava html` process reading its own file, so they share nothing; the
-// report is in case order whatever order they finish in. With the html5lib corpus
-// (~1800 cases, two runs each) one at a time took ~18 s on 16 cores.
+// report is in case order whatever order they finish in.
+//
+// The cases here are the hand-written ones. The html5lib corpus (tests/dom/html5lib)
+// is judged in-process by pkg/html's html5lib_corpus_matches_chrome (make
+// test-html-odin), against the same kind of Chrome recording, one JSON line per case.
 
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import {
   CASES_DIR,
   DOM_SUITE,
   FLOOR_KEY,
+  GENERATED_PREFIX,
   KNOWN_DIR,
   KNOWN_FILE,
   STAGES,
@@ -80,7 +84,12 @@ if (update) {
     }
   }
 }
-const problems = suiteProblems(all, known, CASES_DIR, KNOWN_DIR, {
+// The html5lib corpus's gaps are listed here too, but its cases are not files in
+// CASES_DIR: pkg/html's html5lib_corpus_matches_chrome judges them, pinned in
+// tests/dom/html5lib/lava-pins.jsonl, and fails an entry naming no generated case.
+// The whole file is still parsed above, so a corpus entry needs a stage and a reason.
+const handKnown = new Map([...known].filter(([unit]) => !unit.startsWith(GENERATED_PREFIX)));
+const problems = suiteProblems(all, handKnown, CASES_DIR, KNOWN_DIR, {
   units: unitsOf(all),
   label: 'tests/dom',
 });
@@ -152,6 +161,8 @@ async function runCase(name) {
     if (update && known.has(unit)) {
       // A killed run (exit null) is a hang; pinned, it would cost CASE_TIMEOUT_SEC every run.
       if (actual.code === null) die(`${unit} did not finish; a hang is not pinned as a known gap`);
+      // The corpus's pins left with its cases; the first hand-case pin recreates the directory.
+      mkdirSync(KNOWN_DIR, { recursive: true });
       writeFileSync(join(KNOWN_DIR, `${unit}.lava`), formatSnapshot(actual));
       console.log(`pinned ${unit} (exit ${actual.code})`);
     }

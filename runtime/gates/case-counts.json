@@ -7,14 +7,20 @@
     },
     "tests/dom/cases": {
       "globs": ["*.html"],
-      "min": 119
+      "min": 121
     },
     "tests/dom/html5lib": {
       "globs": ["*.dat"],
       "min": 57
     }
   },
-  "//dom": "tests/dom/cases: run-dom-oracle.mjs holds the 119 to the hand-written cases only (scripts/lib/dom-oracle.mjs FLOOR_KEY). The 1784 generated html5lib-* cases are held to exactly what the vendored tests/dom/html5lib/*.dat generate by scripts/gen-html5lib-cases.test.mjs, which also holds those inputs to the tests/dom/html5lib floor.",
+  "records": {
+    "tests/dom/html5lib/chrome.jsonl": {
+      "min_records": 1784,
+      "header": true
+    }
+  },
+  "//dom": "tests/dom/cases holds the hand-written cases only (121, measured): run-dom-oracle.mjs holds them to this floor (scripts/lib/dom-oracle.mjs FLOOR_KEY). The html5lib corpus moved out of it: its 1784 cases are derived from the vendored tests/dom/html5lib/*.dat (floor 57) and Chrome recorded them one line each in tests/dom/html5lib/chrome.jsonl, held to 1784 records below; scripts/gen-html5lib-cases.test.mjs and pkg/html html5lib_corpus_matches_chrome both require the recorded names to equal the generated ones exactly.",
   "//removed": "S3 of the Node-profile removal (docs/LARVA.md decision 1) deleted node:fs and node:sqlite outright, so tests/std/fs/cases (min 4) and tests/std/sqlite/cases (min 8) went with their runners, and bench/macro/fs.js went with node:fs, lowering bench min_files 6 -> 5 (buffer, encoding, json, require, url in bench/micro); the Window re-base of bench/micro (S5b) dropped buffer and require and added blob, events, fetch and structured-clone, raising it to 7. S5b made the Window surface the only one and deleted the node-vs-Lava suites with it: tests/node-compat/cases (min 70) and tests/runtime/eventloop/cases (min 12) went with their runners; their Web API halves had already been re-recorded against Chrome in tests/web.",
   "bench": {
     "dirs": ["bench/micro"],

@@ -230,8 +230,10 @@ if (selected.length === 0) die(`no mutation matches --filter=${filter}`);
 //     `*_test.odin` in the gate's package
 //   * the entry itself (new, or edited, relative to the manifest at the base)
 //   * for a `make:` gate, the Makefile — its recipe IS the gate
+//   * for an `odin:` test that reads data at run time, that data (ODIN_TEST_DATA)
 //   * for a `web:<case>`/`dom:<case>` gate, the case's own files (oracleCaseFiles:
-//     the case, its Chrome recording, its pinned Lava output), and every file of
+//     the case, its Chrome recording, its pinned Lava output, a page case's sidecar
+//     scripts), and every file of
 //     that suite that decides each case's verdict (ORACLE_SUITE_FILES: the runner,
 //     the libs it imports, known-gaps.txt)
 // and keeps EVERYTHING when the machinery changed (this runner, the build script),
@@ -292,6 +294,19 @@ const ORACLE_SUITE_FILES = {
   ],
 };
 
+// The files an `odin:` test reads at run time (through #directory paths), beyond its
+// package's sources, keyed '<pkg>:<test>' as the gate names it. A path ending in '/'
+// claims everything under it. pkg/html's corpus test judges the html5lib corpus from
+// the .dat inputs, Chrome's recordings, the Lava pins and known-gaps.txt: a change to
+// any of them can flip its verdict while no *_test.odin changed.
+const ODIN_TEST_DATA = {
+  __proto__: null,
+  'pkg/html:larva_html.html5lib_corpus_matches_chrome': [
+    'tests/dom/html5lib/',
+    'tests/dom/known-gaps.txt',
+  ],
+};
+
 // A case's own files, named as its runner names them: run-web-oracle.mjs reads
 // cases/<case>.js and .expected and pins known/<case>.lava; run-dom-oracle.mjs reads
 // cases/<case>.html and .expected and pins one known/<case>.<view>.lava per view, with
@@ -310,6 +325,16 @@ function oracleCaseFiles(suite, name) {
     `tests/dom/cases/${name}.expected`,
     ...DOM_VIEWS.map((v) => `tests/dom/known/${name}.${v}.lava`),
   ];
+}
+
+// A page case's sidecar scripts, cases/<case>.<x>.js (tests/dom/README.md: pageScript
+// serves them to Chrome, `lava page` reads them beside the case). <x> holds no dot, so
+// x.page.1.js is x.page's and never x's.
+function isDomSidecar(name, path) {
+  const prefix = `tests/dom/cases/${name}.`;
+  if (!path.startsWith(prefix) || !path.endsWith('.js')) return false;
+  const x = path.slice(prefix.length, -'.js'.length);
+  return x !== '' && !x.includes('.') && !x.includes('/');
 }
 
 function selectChanged(entries) {
@@ -365,12 +390,18 @@ function selectChanged(entries) {
     if (kind === 'make') return makefileChanged;
     if (kind === 'web' || kind === 'dom') {
       if (suiteChanged[kind]) return true;
-      return oracleCaseFiles(kind, rest.join(':')).some((p) => changed.has(p));
+      const name = rest.join(':');
+      if (oracleCaseFiles(kind, name).some((p) => changed.has(p))) return true;
+      if (kind === 'dom') for (const f of changed) if (isDomSidecar(name, f)) return true;
+      return false;
     }
     if (kind === 'node-test') return changed.has(norm(rest.join(':')));
     if (kind === 'odin') {
       const pkg = norm(rest[0]) + '/';
       for (const f of changed) if (f.startsWith(pkg) && f.endsWith('_test.odin')) return true;
+      for (const d of ODIN_TEST_DATA[`${norm(rest[0])}:${rest.slice(1).join(':')}`] ?? []) {
+        for (const f of changed) if (d.endsWith('/') ? f.startsWith(d) : f === d) return true;
+      }
     }
     return false;
   };
@@ -589,7 +620,24 @@ function timedOut(r) {
 // scale with. `odin build -build-mode:test` produces the same test executable
 // without running it. The build keeps the default bound: a mutant can make the
 // compiler slow, but it cannot make it spin.
+//
+// Native archives first. pkg/html's tests link the C shim's archive, which
+// scripts/build-native-deps.sh rebuilds when the .c is newer than it; `odin build`
+// never does. Without this step a mutated shim was judged against the clean archive,
+// and once a web:/dom: entry's build had rebuilt it from a mutant, every later odin:
+// entry linked that mutant's (restoring the .c does not rebuild anything). Up to date,
+// the script is a stat and exits: 0.03 s, one run, 16 cores.
+const NATIVE_DEPS = join(ROOT, 'scripts', 'build-native-deps.sh');
+
 function gateOdin(pkg, testName) {
+  if (existsSync(NATIVE_DEPS)) {
+    const n = capture(NATIVE_DEPS, [], { cwd: ROOT, timeout: GATE_TIMEOUT_MS });
+    const nTo = timedOut(n);
+    if (nTo) return nTo;
+    if (n.status !== 0) {
+      return { ok: false, detail: failDetail(n, `build-native-deps.sh exited ${n.status}`) };
+    }
+  }
   const out = join(ROOT, 'bin', '.mutation-odin.bin');
   // Remove the previous entry's executable first. If a build ever fails without a
   // non-zero status, the old binary must not be there to run and answer for it.

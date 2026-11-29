@@ -525,6 +525,20 @@ test('orphans fail: a gap for a view that does not exist, a recording or pin wit
   assert.match(r.stdout, /FAIL tests\/dom\/known\/zzz\.tree\.lava has no known-gaps\.txt entry/);
 });
 
+// The html5lib corpus's gaps stay in known-gaps.txt, beside the hand cases', but its
+// cases are not files here: pkg/html's html5lib_corpus_matches_chrome judges them and
+// fails an entry naming no generated case. To this runner they are someone else's.
+test("a corpus gap in known-gaps.txt is the corpus test's, not an orphan here", () => {
+  const r = runSuite(FLOOR, (dir) =>
+    writeFileSync(
+      join(dir, 'known-gaps.txt'),
+      'html5lib-x-001.frag-svg-desc.tree 3e: a foreign context\n',
+    ),
+  );
+  assert.doesNotMatch(r.stdout, /lists html5lib-x-001/, 'a corpus gap was reported as an orphan');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
 test('a suite below the case-count floor fails before running anything', () => {
   const r = runSuite(FLOOR - 1);
   assert.equal(r.status, 1, r.stdout + r.stderr);

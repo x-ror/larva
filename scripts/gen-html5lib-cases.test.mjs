@@ -1,25 +1,26 @@
 // Tests for the html5lib corpus generator (scripts/gen-html5lib-cases.mjs): the .dat
 // reader, the case names it gives, what it leaves out and why, the drift check that
-// keeps tests/dom/cases in step with the vendored inputs, and the cross-check's
-// normalisation of html5lib's sorted attributes. A gate script: the drift check is what
-// stops a hand edit to a generated case — or a .dat update nobody regenerated — from
-// being recorded and passed as if it were the corpus.
+// keeps tests/dom/html5lib/chrome.jsonl in step with the vendored inputs, and the
+// cross-check's normalisation of html5lib's sorted attributes. A gate script: the drift
+// check is what stops a .dat update nobody recorded — or a recording no test generates —
+// from passing as if it were the corpus.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CASE_PREFIX,
+  DAT_DIR,
   caseName,
   crossCheck,
   driftProblems,
   generate,
   parseDat,
   readDats,
+  readRecordings,
   sortAttributes,
 } from './gen-html5lib-cases.mjs';
-import { CASES_DIR, fragmentContext } from './lib/dom-oracle.mjs';
+import { fragmentContext } from './lib/dom-oracle.mjs';
 import { caseFloor } from './lib/web-oracle.mjs';
 
 const DAT = [
@@ -61,7 +62,7 @@ const DAT = [
 test('a .dat file reads into its tests, the data without its final newline', () => {
   const tests = parseDat(DAT);
   assert.equal(tests.length, 3);
-  assert.equal(tests[0].data, '<p>One<p>Two');
+  assert.equal(tests[0].data, '<p>One<p>Two', 'the data kept the newline before #errors');
   assert.equal(tests[0].fragment, null);
   assert.equal(tests[0].script, null);
   assert.equal(tests[0].document, '| <html>\n|   <head>\n|   <body>\n|     <p>\n|       "One"\n');
@@ -111,37 +112,30 @@ test('an input the recorder cannot hand Chrome unchanged is left out with the re
   assert.match(skipped[0].reason, /BOM/);
 });
 
-test('drift: a missing, an extra and a changed case are each reported', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'larva-html5lib-drift-'));
-  try {
-    const gen = new Map([
-      [`${CASE_PREFIX}x-001`, Buffer.from('<p>')],
-      [`${CASE_PREFIX}x-002`, Buffer.from('<b>')],
-    ]);
-    writeFileSync(join(dir, `${CASE_PREFIX}x-002.html`), '<i>');
-    writeFileSync(join(dir, `${CASE_PREFIX}x-009.html`), '<u>');
-    writeFileSync(join(dir, `${CASE_PREFIX}x-009.expected`), 'orphan');
-    writeFileSync(join(dir, 'hand-case.html'), 'not ours');
-    const problems = driftProblems(gen, dir).join('\n');
-    assert.match(problems, /x-001\.html is missing/);
-    assert.match(problems, /x-002\.html differs/);
-    assert.match(problems, /x-009\.html is not generated/);
-    assert.doesNotMatch(problems, /hand-case/);
-    // The orphan x-009 is reported once for its input and once for its recording.
-    assert.deepEqual(
-      driftProblems(new Map([[`${CASE_PREFIX}x-002`, Buffer.from('<i>')]]), dir).length,
-      2,
-    );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test('drift: an unrecorded case and a recording of no case are each reported', () => {
+  const gen = new Map([
+    [`${CASE_PREFIX}x-001`, Buffer.from('<p>')],
+    [`${CASE_PREFIX}x-002`, Buffer.from('<b>')],
+  ]);
+  const recorded = readRecordings(
+    [
+      '{"chrome":"c","date":"d","runs":3}',
+      `{"name":"${CASE_PREFIX}x-002","tree":"","serialize":""}`,
+      `{"name":"${CASE_PREFIX}x-009","tree":"","serialize":""}`,
+    ].join('\n') + '\n',
+  );
+  assert.deepEqual(driftProblems(gen, recorded), [
+    `${CASE_PREFIX}x-001 has no recording in chrome.jsonl`,
+    `chrome.jsonl records ${CASE_PREFIX}x-009, which no vendored test generates`,
+  ]);
+  assert.throws(() => readRecordings('{}\n{"name":"x"}\n'), /chrome\.jsonl:2: not a/);
 });
 
-test('the committed corpus cases are exactly what the vendored .dat files generate', () => {
-  const problems = driftProblems(generate().cases, CASES_DIR);
-  assert.deepEqual(problems, [], 'run: node scripts/gen-html5lib-cases.mjs');
-  // The exact set protects the cases; this floor protects the inputs, without which an
-  // emptied tests/dom/html5lib would generate, and so expect, nothing.
+test('the recorded corpus is exactly what the vendored .dat files generate', () => {
+  const problems = driftProblems(generate().cases, readRecordings());
+  assert.deepEqual(problems, [], 'chrome.jsonl and the .dat files name different cases');
+  // The exact set protects the recordings; this floor protects the inputs, without which
+  // an emptied tests/dom/html5lib would generate, and so expect, nothing.
   const floor = caseFloor('tests/dom/html5lib');
   assert.ok(
     readDats().size >= floor,
@@ -190,7 +184,7 @@ test("the cross-check sorts our element-order attributes as html5lib's format do
 
 test('the vendored inputs carry their MIT licence', () => {
   assert.match(
-    readFileSync(join(CASES_DIR, '../html5lib/LICENSE'), 'utf8'),
+    readFileSync(join(DAT_DIR, 'LICENSE'), 'utf8'),
     /Permission is hereby granted, free of charge/,
   );
 });

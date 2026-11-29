@@ -21,6 +21,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -836,6 +837,62 @@ test('--changed keeps a dom: entry when its view pin changed, matching the case 
   }
 });
 
+test("--changed keeps a dom: page case's entry when its sidecar script changed", () => {
+  // A page case loads its external scripts from cases/<case>.<x>.js; they decide its
+  // views as much as its HTML does. x.page.1.js belongs to x.page, never to x.
+  const { dir, git, base } = makeTwoSourceTree([
+    otherEntry({ name: 'page case entry', gate: 'dom:x.page' }),
+    otherEntry({ name: 'bare case entry', gate: 'dom:x' }),
+  ]);
+  try {
+    changeAfterBase(dir, git, ['tests/dom/cases/x.page.1.js']);
+    const { status, out } = listChanged(dir, base);
+    assert.match(
+      out,
+      /page case entry/,
+      'a page case was not selected when its sidecar script changed',
+    );
+    assert.doesNotMatch(
+      out,
+      /bare case entry/,
+      'a sidecar script selected a case whose name is a prefix',
+    );
+    assert.equal(status, 0, out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--changed keeps the html5lib corpus test's entries when the corpus data changed", () => {
+  // pkg/html's corpus test reads the .dat inputs, Chrome's recordings, the Lava pins
+  // and known-gaps.txt at run time: data, not *_test.odin, so the package rule alone
+  // never sees them. Another test of the same package reads none of them.
+  const CORPUS = 'odin:pkg/html:larva_html.html5lib_corpus_matches_chrome';
+  const SELECTS = [
+    ['tests/dom/html5lib/chrome.jsonl', ['corpus']],
+    ['tests/dom/html5lib/lava-pins.jsonl', ['corpus']],
+    ['tests/dom/html5lib/tests1.dat', ['corpus']],
+    ['tests/dom/known-gaps.txt', ['corpus', 'dom c']],
+    ['tests/dom/cases/c.html', ['dom c']],
+  ];
+  for (const [file, want] of SELECTS) {
+    const { dir, git, base } = makeTwoSourceTree([
+      otherEntry({ name: 'corpus', gate: CORPUS }),
+      otherEntry({ name: 'html other', gate: 'odin:pkg/html:larva_html.other' }),
+      otherEntry({ name: 'dom c', gate: 'dom:c' }),
+    ]);
+    try {
+      changeAfterBase(dir, git, [file]);
+      const { status, out } = listChanged(dir, base);
+      const got = ['corpus', 'html other', 'dom c'].filter((n) => out.includes(`  ${n}\n`));
+      assert.deepEqual(got, want, `${file} did not select exactly the entries that read it`);
+      assert.equal(status, 0, out);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test('--changed keeps every entry of a suite whose runner, libs or known-gaps changed', () => {
   // These decide every case's verdict in their suite. The DOM runner imports
   // web-oracle.mjs as well (judge, parseKnown), so that lib selects both suites.
@@ -948,6 +1005,40 @@ test('an odin: build that leaves no executable is RED, never a stale one answeri
       assert.equal(sourceOf(dir), SOURCE);
     },
   );
+});
+
+test('an odin: gate links native archives built from the source it is judging', () => {
+  // pkg/html's tests link the C shim's archive, which scripts/build-native-deps.sh
+  // rebuilds when the .c is newer. `odin build` never does: without that step first, a
+  // mutated shim is judged against the archive of the clean one (SURVIVED), and every
+  // later odin: entry in the run against the mutant's. Here the "archive" is a copy of
+  // the source the stand-in compiler reads.
+  withTree([entry({ gate: 'odin:pkg:main.t', expect_detail: 'stub saw BROKEN' })], {}, (dir) => {
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    writeFileSync(
+      join(dir, 'scripts', 'build-native-deps.sh'),
+      '#!/bin/sh\ncp "$(dirname "$0")/../fx/src.mjs" "$(dirname "$0")/../native.a"\n',
+    );
+    chmodSync(join(dir, 'scripts', 'build-native-deps.sh'), 0o755);
+    const odin = join(dir, 'odin-archive-stub.sh');
+    writeFileSync(
+      odin,
+      '#!/bin/sh\nfor a in "$@"; do case "$a" in -out:*) out="${a#-out:}" ;; esac; done\n' +
+        'mkdir -p "$(dirname "$out")"\n' +
+        'if grep -q BROKEN "$(dirname "$0")/native.a"; then\n' +
+        `  printf '%s\\n' '#!/bin/sh' 'echo "[ERROR] stub saw BROKEN"; exit 1' > "$out"\n` +
+        `else printf '%s\\n' '#!/bin/sh' 'echo "All tests were successful."' > "$out"; fi\n` +
+        'chmod +x "$out"\n',
+    );
+    chmodSync(odin, 0o755);
+    const { status, out } = runClean(dir, [], { ODIN: odin });
+    assert.match(
+      out,
+      /killed \(\[ERROR\] stub saw BROKEN\)/,
+      'the odin: gate linked a stale native archive',
+    );
+    assert.equal(status, 0, out);
+  });
 });
 
 test('mutant builds get MUTATION_OPT; the restore build gets the caller’s level', () => {
