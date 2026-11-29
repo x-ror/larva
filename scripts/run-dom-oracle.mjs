@@ -48,7 +48,7 @@ import {
   unitsOf,
 } from './lib/dom-oracle.mjs';
 import {
-  ROOT,
+  LAVA,
   caseFloor,
   formatSnapshot,
   jobsFrom,
@@ -66,7 +66,6 @@ const names = update ? args.slice(1) : args;
 if (update && names.length === 0) die('--update-known wants the case names to re-pin');
 for (const a of names) if (a.startsWith('-')) die(`unknown option ${a}`);
 
-const LAVA = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
 const TIMEOUT_MS = Number(process.env.CASE_TIMEOUT_SEC || 30) * 1000;
 if (!existsSync(LAVA)) die(`${LAVA} does not exist; run make build`);
 

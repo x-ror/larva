@@ -9,10 +9,7 @@
 
 import { spawn } from 'node:child_process';
 import { createServer, get } from 'node:http';
-import { join } from 'node:path';
-import { ROOT } from './lib/web-oracle.mjs';
-
-const LAVA = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
+import { LAVA, listen } from './lib/smoke.mjs';
 
 const PAGES = {
   '/a': '<!doctype html><p id="x">static</p><script>document.getElementById("x").textContent = "js ran";</script>',
@@ -29,8 +26,7 @@ const origin = createServer((req, res) => {
   res.writeHead(body ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end(body ?? '');
 });
-await new Promise((r) => origin.listen(0, '127.0.0.1', r));
-const originUrl = `http://127.0.0.1:${origin.address().port}`;
+const originUrl = `http://127.0.0.1:${await listen(origin)}`;
 
 let failed = 0;
 const check = (ok, what, detail = '') => {

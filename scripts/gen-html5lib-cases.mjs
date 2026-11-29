@@ -48,7 +48,7 @@ import {
   readRecordings,
   writeAtomic,
 } from './lib/html5lib-corpus.mjs';
-import { ROOT, parseKnown } from './lib/web-oracle.mjs';
+import { LAVA, parseKnown } from './lib/web-oracle.mjs';
 
 /**
  * How chrome.jsonl differs from what the vendored .dat files generate (`cases` and
@@ -168,7 +168,7 @@ function updateKnown(names, cases) {
   }
   const known = parseKnown(readFileSync(KNOWN_FILE, 'utf8'), STAGES);
   const pins = parsePins(readFileSync(PINS_JSONL, 'utf8'));
-  const lava = process.env.LAVA_BIN || join(ROOT, 'bin/lava');
+  const lava = LAVA;
   const dir = mkdtempSync(join(tmpdir(), 'larva-html5lib-pin-'));
   try {
     for (const name of names) {

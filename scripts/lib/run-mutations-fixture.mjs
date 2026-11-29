@@ -7,7 +7,7 @@
 // whole file once (plus once for its baseline), so every second in it is paid per
 // entry. See run-mutations.hang.test.mjs for what the split measured.
 
-import { spawnSync, execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -52,13 +52,30 @@ export function makeTree(mutations, { source = SOURCE, gate = GATE } = {}) {
   return dir;
 }
 
+// Asynchronous, so the cases of one file can run at once (each test file runs them
+// under describe({ concurrency })): the runner is a subprocess that waits on further
+// subprocesses, so a case is almost all waiting. Resolves with the exit status and
+// stdout then stderr, as spawnSync gave them.
+function spawnRunner(dir, extra, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      [RUNNER, `--root=${dir}`, `--manifest=${join(dir, 'manifest.json')}`, ...extra],
+      { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, out: stdout + stderr }));
+  });
+}
+
 export function run(dir, extra = [], env = {}) {
-  const r = spawnSync(
-    process.execPath,
-    [RUNNER, `--root=${dir}`, `--manifest=${join(dir, 'manifest.json')}`, ...extra],
-    { encoding: 'utf8', cwd: dir, env: { ...process.env, ...env } },
-  );
-  return { status: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
+  return spawnRunner(dir, extra, { ...process.env, ...env });
 }
 
 export const entry = (over = {}) => ({
@@ -74,10 +91,10 @@ export const entry = (over = {}) => ({
 
 export const sourceOf = (dir) => readFileSync(join(dir, 'fx', 'src.mjs'), 'utf8');
 
-export function withTree(mutations, opts, fn) {
+export async function withTree(mutations, opts, fn) {
   const dir = makeTree(mutations, opts);
   try {
-    return fn(dir);
+    return await fn(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -111,17 +128,13 @@ export function odinStub(dir, { green = ODIN_PASS, mutant, buildDelay = 0 }) {
 }
 const shq = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-// MUTATION_BASE and MUTATION_OPT are set explicitly per case and stripped
+// MUTATION_BASE, MUTATION_OPT and MUTATION_HANG_FLOOR_MS are set explicitly per case and stripped
 // otherwise, so a value in the developer's shell cannot decide a verdict here.
 export function runClean(dir, extra = [], env = {}) {
   const base = { ...process.env };
   delete base.MUTATION_BASE;
   delete base.MUTATION_OPT;
   delete base.LAVA_OPT;
-  const r = spawnSync(
-    process.execPath,
-    [RUNNER, `--root=${dir}`, `--manifest=${join(dir, 'manifest.json')}`, ...extra],
-    { encoding: 'utf8', cwd: dir, env: { ...base, ...env } },
-  );
-  return { status: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
+  delete base.MUTATION_HANG_FLOOR_MS;
+  return spawnRunner(dir, extra, { ...base, ...env });
 }

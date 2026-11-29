@@ -63,7 +63,9 @@
 //   node scripts/run-mutations.mjs --report=x.tsv  # also write one TSV row per entry
 //   MUTATION_OPT=none|minimal|speed                # opt level of mutant builds (default none)
 //   MUTATION_TIMEOUT_MS=N                          # default per-gate bound (default 120000)
-//   manifest timeout_ms                            # per-entry override (hang pins use 30000)
+//   manifest timeout_ms                            # per-entry override (hang pins use 30000;
+//                                                  # cut at a baseline-scaled bound, lib/hang-bound.mjs)
+//   MUTATION_HANG_FLOOR_MS=N                       # the runner's own tests only (lib/hang-bound.mjs)
 
 import {
   appendFileSync,
@@ -77,6 +79,7 @@ import { spawnSync } from 'node:child_process';
 import { join, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VIEWS as DOM_VIEWS } from './lib/dom-oracle.mjs';
+import { entryTimeoutMs as hangBound, hangFloor } from './lib/hang-bound.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (name) => {
@@ -511,7 +514,9 @@ function runGate(gate, test) {
 // Default 120s so make:test-http-smoke (~40s both backends) still baselines green.
 // Hang pins set `timeout_ms: 30000` in the manifest — the spin is immediate under
 // forged exec, and three 120s hangs were burning CI budget and killing the job
-// mid-suite. MUTATION_TIMEOUT_MS overrides the default only (not per-entry).
+// mid-suite — and are cut sooner still, at a bound scaled from their gate's green
+// baseline (scripts/lib/hang-bound.mjs). MUTATION_TIMEOUT_MS overrides the default
+// only (not per-entry).
 // Empty / non-numeric / non-positive env values fall back rather than producing
 // NaN or 0, which Node treats as "no timeout" / immediate kill respectively.
 function positiveIntMs(raw, fallback) {
@@ -523,36 +528,19 @@ function positiveIntMs(raw, fallback) {
 const GATE_TIMEOUT_MS = positiveIntMs(process.env.MUTATION_TIMEOUT_MS, 120_000);
 let activeTimeoutMs = GATE_TIMEOUT_MS;
 
-// A hang pin is killed BY its timeout, so its timeout is its cost: eleven of them
-// waited out 30 s each, about half of a full run (measured: 656 s for 134 entries,
-// 4 cores). The gate's own green baseline says how long a healthy run takes, so a
-// mutant that has not finished in HANG_FACTOR times that is spinning, and waiting
-// the rest of the recorded bound proves nothing more.
-//
-// Only for entries that RECORD a timeout as their reason (`expect_detail` accepts
-// "timed out"). An entry with `timeout_ms` and some other recorded reason is a slow
-// kill, not a hang — cutting it short would turn its assertion into a timeout and
-// the verdict into WRONG REASON. And never below HANG_FLOOR_MS: a bound close to
-// the baseline would time out a mutant that was about to PASS, and report a test
-// that pins nothing as killed. Neither constant is configurable for that reason.
-const HANG_FACTOR = 20;
-const HANG_FLOOR_MS = 5_000;
+// Hang pins are cut at a bound scaled from their gate's green baseline; the rule,
+// its constants and why a real run must not change them live in
+// scripts/lib/hang-bound.mjs.
+// MUTATION_HANG_FLOOR_MS lowers the floor for the runner's own tests only, whose
+// fixture gates baseline in milliseconds; the header line states the floor in force.
+const HANG_FLOOR = hangFloor(process.env);
 const baselineMs = new Map(); // gate -> ms its green baseline took (run phase only)
 
-function acceptsTimeout(m) {
-  const alts = typeof m.expect_detail === 'string' ? [m.expect_detail] : m.expect_detail;
-  return alts.some((s) => s.includes('timed out'));
-}
-
 function entryTimeoutMs(m) {
-  // spawnSync requires an unsigned integer timeout; a fractional manifest value
-  // throws ERR_OUT_OF_RANGE before any structured gate result exists.
-  if (m && typeof m.timeout_ms === 'number' && Number.isInteger(m.timeout_ms) && m.timeout_ms > 0) {
-    const base = baselineMs.get(gateKey(m));
-    if (base === undefined || !acceptsTimeout(m)) return m.timeout_ms;
-    return Math.min(m.timeout_ms, Math.max(HANG_FLOOR_MS, Math.ceil(HANG_FACTOR * base)));
-  }
-  return GATE_TIMEOUT_MS;
+  return hangBound(m, baselineMs.get(gateKey(m)), {
+    defaultMs: GATE_TIMEOUT_MS,
+    floorMs: HANG_FLOOR,
+  });
 }
 
 function withTimeout(ms, fn) {
@@ -917,7 +905,9 @@ if (dirty) {
   );
 }
 
-console.log(`mutation gate: ${selected.length} mutation(s), mutant builds at -o:${MUTATION_OPT}\n`);
+console.log(
+  `mutation gate: ${selected.length} mutation(s), mutant builds at -o:${MUTATION_OPT}, hang floor ${HANG_FLOOR}ms\n`,
+);
 
 // Where the minutes go, by gate kind — printed at the end. A run that got slow
 // should say which kind did it without anyone bisecting the manifest by hand.

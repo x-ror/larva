@@ -168,6 +168,15 @@ const ROUTES = [
     targets: ['make test-page-fetch-h2-smoke'],
   },
   {
+    re: globToRe('scripts/run-fetch-html-smoke.mjs'),
+    targets: ['make test-fetch-html-smoke'],
+  },
+  // The smokes' shared plumbing: a change there is a change to every smoke importing it.
+  {
+    re: globToRe('scripts/lib/smoke.mjs'),
+    targets: ['make test-fetch-html-smoke', 'make test-page-fetch-h2-smoke', 'make test-serve-smoke'],
+  },
+  {
     re: globToRe('pkg/runtime/eventloop/**'),
     targets: ['make test-eventloop-odin', 'make test-web'],
   },

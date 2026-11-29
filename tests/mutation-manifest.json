@@ -175,7 +175,7 @@
       "name": "gate-integrity dies when the NODE_BIN rule is removed",
       "why": "Without this rule agents set NODE_BIN=./bin/lava and every oracle becomes lava-vs-lava green.",
       "source": "runtime/gates/integrity.mjs",
-      "find": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /\\bNODE_BIN\\s*=/,\n  },",
+      "find": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /\\bNODE_BIN\\s*\\+?=/,\n  },",
       "replace": "    id: 'node-bin-override',\n    reason: 'NODE_BIN= overrides the Node runtime used by gate/oracle tooling',\n    re: /(?!)/,\n  },",
       "gate": "node-test:runtime/gates/integrity.test.mjs",
       "expect_detail": "blocks: node-bin-override"
@@ -679,22 +679,22 @@
     {
       "name": "the runner's own tests die when a slow kill is given a hang pin's shortened bound",
       "why": "An entry with timeout_ms and a non-timeout reason is a slow kill; cutting it at the baseline-scaled bound replaces its assertion with a timeout and reports WRONG REASON for a mutation that works.",
-      "source": "scripts/run-mutations.mjs",
-      "find": "    if (base === undefined || !acceptsTimeout(m)) return m.timeout_ms;",
-      "replace": "    if (base === undefined) return m.timeout_ms;",
+      "source": "scripts/lib/hang-bound.mjs",
+      "find": "    if (baseMs === undefined || !acceptsTimeout(m)) return m.timeout_ms;",
+      "replace": "    if (baseMs === undefined) return m.timeout_ms;",
       "gate": "node-test:scripts/run-mutations.hang.test.mjs",
       "test": "an entry with timeout_ms but a non-timeout reason keeps its full bound",
-      "expect_detail": "an entry with timeout_ms but a non-timeout reason keeps its full bound"
+      "expect_detail": "a slow kill was given the shortened hang bound"
     },
     {
       "name": "the runner's own tests die when the hang floor drops near the baseline",
       "why": "A bound close to the baseline times out a mutant that was about to pass, so a test that pins nothing is reported killed; the 5 s floor is what keeps the shortcut from manufacturing kills.",
-      "source": "scripts/run-mutations.mjs",
-      "find": "const HANG_FLOOR_MS = 5_000;",
-      "replace": "const HANG_FLOOR_MS = 50;",
+      "source": "scripts/lib/hang-bound.mjs",
+      "find": "export const HANG_FLOOR_MS = 5_000;",
+      "replace": "export const HANG_FLOOR_MS = 50;",
       "gate": "node-test:scripts/run-mutations.hang.test.mjs",
-      "test": "a hang pin is cut at the baseline-scaled bound, not its full timeout_ms",
-      "expect_detail": "a hang pin is cut at the baseline-scaled bound, not its full timeout_ms"
+      "test": "a hang pin is cut at the floor when its baseline is fast, not at its full timeout_ms",
+      "expect_detail": "a fast-baseline hang pin was not cut at the 5 s floor"
     },
     {
       "name": "the runner's own tests die when --changed lets git fold a rename into its new path",
@@ -790,10 +790,19 @@
       "name": "gate-integrity dies when MUTATION_BASE stops being blocked",
       "why": "MUTATION_BASE=HEAD makes --changed diff against nothing, select nothing and exit 0; an agent must not be able to set it.",
       "source": "runtime/gates/integrity.mjs",
-      "find": "MUTATION_(?:MANIFEST|ROOT|BASE)\\s*=",
-      "replace": "MUTATION_(?:MANIFEST|ROOT)\\s*=",
+      "find": "MUTATION_(?:MANIFEST|ROOT|BASE|HANG_FLOOR_MS)\\s*\\+?=",
+      "replace": "MUTATION_(?:MANIFEST|ROOT)\\s*\\+?=",
       "gate": "node-test:runtime/gates/integrity.test.mjs",
       "expect_detail": "blocks: mutation-override — MUTATION_BASE=HEAD"
+    },
+    {
+      "name": "gate-integrity dies when MUTATION_HANG_FLOOR_MS stops being blocked",
+      "why": "A hang floor near the baseline times out a mutant that was about to pass and reports a test that pins nothing as killed; only the runner's own tests may lower it.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "|ROOT|BASE|HANG_FLOOR_MS)",
+      "replace": "|ROOT|BASE)",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "expect_detail": "expected block for: MUTATION_HANG_FLOOR_MS=50 make test-mutation"
     },
     {
       "name": "the runner's own tests die when an odin: gate stops removing the previous executable",
@@ -818,12 +827,12 @@
     {
       "name": "the runner's own tests die when the hang bound stops scaling with the baseline",
       "why": "With a factor of 1 every hang pin is cut at the floor whatever its baseline, so a gate whose healthy run is slow times out a mutant that was about to pass and reports a kill.",
-      "source": "scripts/run-mutations.mjs",
-      "find": "const HANG_FACTOR = 20;",
-      "replace": "const HANG_FACTOR = 1;",
+      "source": "scripts/lib/hang-bound.mjs",
+      "find": "export const HANG_FACTOR = 20;",
+      "replace": "export const HANG_FACTOR = 1;",
       "gate": "node-test:scripts/run-mutations.hang.test.mjs",
       "test": "a hang pin whose baseline is slow is cut at HANG_FACTOR times it, not the floor",
-      "expect_detail": "a hang pin whose baseline is slow is cut at HANG_FACTOR times it, not the floor"
+      "expect_detail": "a 400 ms baseline did not scale the hang bound to 20x"
     },
     {
       "name": "the runner's own tests die when an odin: baseline charges the compile to the hang bound",
@@ -833,7 +842,17 @@
       "replace": "    baselineMs.set(gate, Date.now() - b0);",
       "gate": "node-test:scripts/run-mutations.hang.test.mjs",
       "test": "an odin: hang bound scales with the test run, not with the compile",
-      "expect_detail": "an odin: hang bound scales with the test run, not with the compile"
+      "expect_detail": "the compile was charged to the baseline"
+    },
+    {
+      "name": "the runner's own tests die when a timed-out gate leaves its process group running",
+      "why": "spawnSync's timeout SIGKILLs only the child it spawned; a node --test worker spinning in a reintroduced for(;;) survives in the same process group and keeps burning a core for the rest of the run.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      process.kill(-r.pid, 'SIGKILL');",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "a gate that hangs is RED with a timeout verdict, not a hang",
+      "expect_detail": "orphan hang process(es)"
     },
     {
       "name": "the runner's own tests die when a named test that never ran counts as a green baseline",
@@ -5894,6 +5913,213 @@
       "gate": "node-test:scripts/ci-scope.test.mjs",
       "test": "the DOM oracle's runner and tree walker are code, its recorder tooling",
       "expect_detail": "the corpus library the DOM runner imports classified as tooling"
+    },
+    {
+      "name": "caseFloor dies when ORACLE_CASE_FLOOR lowers the real suite's floor",
+      "why": "The floor is what stops a deleted case from turning test-web or test-dom green by vanishing; an env that lowers it outside a throwaway suite would take that away from the real run.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "  if (redirected && /^[1-9]\\d*$/.test(own ?? '')) {",
+      "replace": "  if (/^[1-9]\\d*$/.test(own ?? '')) {",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
+      "expect_detail": "ORACLE_CASE_FLOOR lowered the floor of the real suite"
+    },
+    {
+      "name": "caseFloor dies when a malformed ORACLE_CASE_FLOOR is taken as a floor",
+      "why": "An empty or non-numeric value read as Number() is 0 or NaN, and a floor of 0 or NaN passes every suite however few cases it has.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "redirected && /^[1-9]\\d*$/.test(own ?? '')",
+      "replace": "redirected && own !== undefined",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
+      "expect_detail": "ORACLE_CASE_FLOOR=\"\" was taken"
+    },
+    {
+      "name": "gate-integrity dies when ORACLE_CASE_FLOOR stops being blocked",
+      "why": "With a suite override on the command line, ORACLE_CASE_FLOOR lowers the case floor; only the oracle runners' own tests may set it.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)",
+      "replace": "|DOM_ORACLE_SUITE)",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "expect_detail": "expected block for: ORACLE_CASE_FLOOR=1 make test-web"
+    },
+    {
+      "name": "gate-integrity dies when WEB_ORACLE_SUITE stops being blocked",
+      "why": "WEB_ORACLE_SUITE points the web oracle runner at a suite of the caller's choosing, which makes test-web pass without a single real case.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|",
+      "replace": "(?:DOM_ORACLE_SUITE|",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "expect_detail": "expected block for: WEB_ORACLE_SUITE=/tmp/s make test-web"
+    },
+    {
+      "name": "the smoke helper dies when its h2 origin also answers HTTP/1.1",
+      "why": "The fetch-html and page-fetch-h2 smokes count a pass as an HTTP/2 pass only because their origin refuses a client that did not negotiate h2.",
+      "source": "scripts/lib/smoke.mjs",
+      "find": "      allowHTTP1: false,",
+      "replace": "      allowHTTP1: true,",
+      "gate": "node-test:scripts/lib/smoke.test.mjs",
+      "test": "h2Origin speaks HTTP/2 over TLS with the test certificate, and only HTTP/2",
+      "expect_detail": "an HTTP/1.1 client reached the handler"
+    },
+    {
+      "name": "the smoke helper dies when run stops killing a command at its timeout",
+      "why": "A lava that hangs must fail its smoke at the bound, not hold the CI job until the runner's own timeout.",
+      "source": "scripts/lib/smoke.mjs",
+      "find": "      timedOut = true;\n      child.kill('SIGKILL');",
+      "replace": "      timedOut = true;",
+      "gate": "node-test:scripts/lib/smoke.test.mjs",
+      "test": "run kills a command that outlives its timeout and says so",
+      "expect_detail": "for a command it should have killed at 200 ms"
+    },
+    {
+      "name": "the smoke helper dies when listen binds beyond loopback",
+      "why": "The smokes serve test pages and accept /render requests; bound to every interface they are reachable from the network for the run.",
+      "source": "scripts/lib/smoke.mjs",
+      "find": "server.listen(0, '127.0.0.1',",
+      "replace": "server.listen(0,",
+      "gate": "node-test:scripts/lib/smoke.test.mjs",
+      "test": "listen binds loopback on a free port and resolves with it",
+      "expect_detail": "listen bound beyond loopback"
+    },
+    {
+      "name": "the smoke helper dies when trustTestCA stops pointing lava at the test CA",
+      "why": "Without SSL_CERT_FILE lava refuses the h2 origin's certificate and both h2 smokes fail on TLS, not on what they check.",
+      "source": "scripts/lib/smoke.mjs",
+      "find": "  return { ...env, SSL_CERT_FILE: join(H2_TESTDATA, 'ca.pem') };",
+      "replace": "  return { ...env };",
+      "gate": "node-test:scripts/lib/smoke.test.mjs",
+      "test": "trustTestCA points SSL_CERT_FILE at the h2 test CA and keeps the rest",
+      "expect_detail": "SSL_CERT_FILE is not the test CA"
+    },
+    {
+      "name": "the smoke helper dies when run reports a fixed exit status",
+      "why": "Every smoke reads lava's exit status from run; a constant 0 turns a crashing lava into a pass wherever the output happens to match.",
+      "source": "scripts/lib/smoke.mjs",
+      "find": "      resolve({ status, timedOut,",
+      "replace": "      resolve({ status: 0, timedOut,",
+      "gate": "node-test:scripts/lib/smoke.test.mjs",
+      "test": "run collects the exit status and both streams as bytes",
+      "expect_detail": "run lost the exit status"
+    },
+    {
+      "name": "route-gates dies when the smoke helper stops routing the smokes",
+      "why": "scripts/lib/smoke.mjs is imported by three smokes; unrouted, a change to it is gated by node:test alone and a broken smoke ships green.",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('scripts/lib/smoke.mjs'),",
+      "replace": "    re: globToRe('scripts/lib/smoke.mjs.unrouted'),",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the smoke helper routes every smoke that imports it",
+      "expect_detail": "scripts/lib/smoke.mjs does not route make test-fetch-html-smoke"
+    },
+    {
+      "name": "the runner own tests die when the measured baseline stops reaching the hang bound",
+      "why": "A baseline recorded as 0 leaves every hang pin at the floor, so a slow mutant that was about to pass is cut and reported killed.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    baselineMs.set(gate, r.runMs ?? Date.now() - b0);",
+      "replace": "    baselineMs.set(gate, 0);",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "an odin: hang bound is 20x the measured run, not the floor",
+      "expect_detail": "not 20x the measured 100 ms run"
+    },
+    {
+      "name": "the runner own tests die when a gate without a run-only time records no baseline",
+      "why": "node-test, web, dom and make gates report no run-only time; without the wall-time fallback their hang pins wait the whole recorded timeout_ms, the cost the scaled bound exists to remove.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    baselineMs.set(gate, r.runMs ?? Date.now() - b0);",
+      "replace": "    if (r.runMs !== undefined) baselineMs.set(gate, r.runMs);",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "a gate that hangs is RED with a timeout verdict, not a hang",
+      "expect_detail": "its baseline did not reach the bound"
+    },
+    {
+      "name": "the runner own tests die when the runner stops taking its hang floor from the lib",
+      "why": "A floor copied into the runner drifts from the one hang-bound.mjs documents and tests, and a lower one manufactures kills.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "const HANG_FLOOR = hangFloor(process.env);",
+      "replace": "const HANG_FLOOR = 1_500;",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "the runner states the hang floor it applies, the 5 s default unless injected",
+      "expect_detail": "the runner did not apply the 5 s hang floor"
+    },
+    {
+      "name": "hangFloor dies when its default stops being HANG_FLOOR_MS",
+      "why": "The default is the floor every real run applies; a lower one cuts mutants that were about to pass and reports them killed.",
+      "source": "scripts/lib/hang-bound.mjs",
+      "find": "? Number(raw) : HANG_FLOOR_MS;",
+      "replace": "? Number(raw) : 1_500;",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "hangFloor is the 5 s default unless MUTATION_HANG_FLOOR_MS is a positive integer",
+      "expect_detail": "an unset MUTATION_HANG_FLOOR_MS is not the 5 s floor"
+    },
+    {
+      "name": "hangFloor dies when a malformed MUTATION_HANG_FLOOR_MS is taken as a floor",
+      "why": "An empty value read as Number() is 0, which spawnSync treats as an immediate kill: every hang pin would read killed.",
+      "source": "scripts/lib/hang-bound.mjs",
+      "find": "  return /^[1-9]\\d*$/.test(raw ?? '')",
+      "replace": "  return raw !== undefined",
+      "gate": "node-test:scripts/run-mutations.hang.test.mjs",
+      "test": "hangFloor is the 5 s default unless MUTATION_HANG_FLOOR_MS is a positive integer",
+      "expect_detail": "MUTATION_HANG_FLOOR_MS=\"\" was taken as a floor"
+    },
+    {
+      "name": "caseFloor dies when the other runner's suite variable unlocks this runner's floor",
+      "why": "With DOM_ORACLE_SUITE set the web runner still reads the real tests/web/cases; honouring ORACLE_CASE_FLOOR there lets deleted web cases go unnoticed.",
+      "source": "scripts/lib/web-oracle.mjs",
+      "find": "key === 'tests/dom/cases' ? process.env.DOM_ORACLE_SUITE : process.env.WEB_ORACLE_SUITE;",
+      "replace": "process.env.DOM_ORACLE_SUITE || process.env.WEB_ORACLE_SUITE;",
+      "gate": "node-test:scripts/run-web-oracle.test.mjs",
+      "test": "ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite",
+      "expect_detail": "DOM_ORACLE_SUITE lowered the floor of the real web suite"
+    },
+    {
+      "name": "gate-integrity dies when a += prefix assignment slips past the env rules",
+      "why": "bash takes X+=v cmd as a prefix assignment, which on an unset variable is X=v; matching only = let ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x through.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "    re: /\\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\\s*\\+?=/,",
+      "replace": "    re: /\\b(?:WEB_ORACLE_SUITE|DOM_ORACLE_SUITE|ORACLE_CASE_FLOOR)\\s*=/,",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "expect_detail": "expected block for: ORACLE_CASE_FLOOR+=1 DOM_ORACLE_SUITE+=/x make test-web"
+    },
+    {
+      "name": "gate-integrity dies when the hang bound loses its write protection",
+      "why": "Lowering HANG_FLOOR_MS or HANG_FACTOR turns a surviving hang pin into killed (timed out): a green mutation gate without a fix.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  'scripts/lib/hang-bound.mjs',\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks write of the hang bound and the test that pins its constants",
+      "expect_detail": "Edit/Write of scripts/lib/hang-bound.mjs was allowed"
+    },
+    {
+      "name": "gate-integrity dies when the hang-constant test loses its write protection",
+      "why": "run-mutations.hang.test.mjs is the backstop that pins the hang constants; editable, it can be bent along with them.",
+      "source": "runtime/gates/integrity.mjs",
+      "find": "  'scripts/run-mutations.hang.test.mjs',\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/integrity.test.mjs",
+      "test": "blocks write of the hang bound and the test that pins its constants",
+      "expect_detail": "Edit/Write of scripts/run-mutations.hang.test.mjs was allowed"
+    },
+    {
+      "name": "ci-scope tests die when the smoke helper is classified as tooling",
+      "why": "CI runs the smokes only for code; as tooling, a PR touching only scripts/lib/smoke.mjs ran no smoke at all.",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/lib\\/smoke\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the process smokes and their shared helper are code",
+      "expect_detail": "scripts/lib/smoke.mjs classified as tooling: no smoke would run"
+    },
+    {
+      "name": "ci-scope tests die when a smoke script is classified as tooling",
+      "why": "A PR touching only a smoke script would run no smoke in CI, the one place its change is exercised.",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/run-[\\w-]+-smoke\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the process smokes and their shared helper are code",
+      "expect_detail": "scripts/run-fetch-html-smoke.mjs classified as tooling: no smoke would run"
     }
   ]
 }

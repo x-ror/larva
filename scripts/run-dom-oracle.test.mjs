@@ -344,9 +344,18 @@ test('the harness page makes a foreign context element in its namespace', () => 
 
 // --- the runner, through the CLI ------------------------------------------------------
 
-const FLOOR = JSON.parse(readFileSync(join(ROOT, 'runtime/gates/case-counts.json'), 'utf8')).suites[
-  'tests/dom/cases'
-].min;
+const REAL_FLOOR = JSON.parse(readFileSync(join(ROOT, 'runtime/gates/case-counts.json'), 'utf8'))
+  .suites['tests/dom/cases'].min;
+// The floor every verdict case runs at: the real one is 121 cases, 242 stand-in lava
+// runs, per test. The throwaway suite lowers it through ORACLE_CASE_FLOOR (lib
+// caseFloor, tested in run-web-oracle.test.mjs); the two cases about the floor run
+// without it.
+const FLOOR = 6;
+// The pipe case keeps the real floor's count: lib/stalled-pipe.mjs resolves on the
+// child's close, and a report small enough to fit the pipe and the stream's buffer lets
+// the runner exit while the reader is stalled — the DOM case failed that way at 40
+// cases (160 KiB) and passed at 60 (one run each, 16 cores). Not worth shaving.
+const PIPE_CASES = REAL_FLOOR;
 const META = { chrome: 'Google Chrome 0', date: 'd', runs: 3, command: 'c' };
 
 // A stand-in lava: prints the view's flag, and the context after it for a fragment,
@@ -358,7 +367,8 @@ const RIGHT = joinViews({ tree: '--tree\n', serialize: '--serialize\n' });
 
 // A throwaway suite of `count` document cases recorded as RIGHT; `extra(dir)` edits it.
 // Returns the suite's directory and the runner's environment; the caller removes it.
-function makeSuite(count, extra, lava = FAKE_LAVA) {
+// `floor` is the suite's ORACLE_CASE_FLOOR; null runs it at the real one.
+function makeSuite(count, extra, lava = FAKE_LAVA, floor = FLOOR) {
   const dir = mkdtempSync(join(tmpdir(), 'dom-oracle-suite-'));
   const cases = join(dir, 'cases');
   mkdirSync(cases);
@@ -372,11 +382,14 @@ function makeSuite(count, extra, lava = FAKE_LAVA) {
   const fake = join(dir, 'lava');
   writeFileSync(fake, lava);
   chmodSync(fake, 0o755);
-  return { dir, env: { ...process.env, LAVA_BIN: fake, DOM_ORACLE_SUITE: dir } };
+  const env = { ...process.env, LAVA_BIN: fake, DOM_ORACLE_SUITE: dir };
+  delete env.ORACLE_CASE_FLOOR;
+  if (floor !== null) env.ORACLE_CASE_FLOOR = String(floor);
+  return { dir, env };
 }
 
-function runSuite(count, extra, argv = [], lava = FAKE_LAVA) {
-  const { dir, env } = makeSuite(count, extra, lava);
+function runSuite(count, extra, argv = [], lava = FAKE_LAVA, floor = FLOOR) {
+  const { dir, env } = makeSuite(count, extra, lava, floor);
   try {
     const r = spawnSync(process.execPath, [join(ROOT, 'scripts/run-dom-oracle.mjs'), ...argv], {
       cwd: ROOT,
@@ -396,9 +409,9 @@ const recordAs = (dir, name, views) =>
   writeFileSync(join(dir, 'cases', `${name}.expected`), formatExpected(META, joinViews(views)));
 
 test('a clean throwaway suite at the floor passes, two views per case', () => {
-  const r = runSuite(FLOOR);
+  const r = runSuite(REAL_FLOOR, undefined, [], FAKE_LAVA, null);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, new RegExp(`${FLOOR * 2} pass, 0 known, 0 fail`));
+  assert.match(r.stdout, new RegExp(`${REAL_FLOOR * 2} pass, 0 known, 0 fail`));
 });
 
 test('a view that differs from its recording fails alone, naming the view', () => {
@@ -430,9 +443,9 @@ test('a long failing run reaches a pipe whole: every FAIL line and the summary',
     '#!/bin/sh\nprintf x >> "$PIPE_TEST_RUNS"\nhead -c 4096 /dev/zero | tr "\\0" x >&2\n',
   );
   const { dir, env } = makeSuite(
-    FLOOR,
+    PIPE_CASES,
     (d) => {
-      for (let i = 0; i < FLOOR; i++) {
+      for (let i = 0; i < PIPE_CASES; i++) {
         recordAs(d, `t-${i}`, { tree: '--tree\n', serialize: 'chrome\n' });
       }
     },
@@ -452,14 +465,17 @@ test('a long failing run reaches a pipe whole: every FAIL line and the summary',
   }
   assert.equal(
     r.atFirstChunk,
-    FLOOR * 2,
-    `the stalled-reader premise broke: the runner printed before all ${FLOOR * 2} lava runs finished, so the stall no longer guarantees a queue`,
+    PIPE_CASES * 2,
+    `the stalled-reader premise broke: the runner printed before all ${PIPE_CASES * 2} lava runs finished, so the stall no longer guarantees a queue`,
   );
   assert.equal(r.status, 1, r.stderr);
-  for (let i = 0; i < FLOOR; i++) {
+  for (let i = 0; i < PIPE_CASES; i++) {
     assert.match(r.stdout, new RegExp(`^FAIL t-${i}\\.serialize$`, 'm'));
   }
-  assert.match(r.stdout, new RegExp(`dom oracle: ${FLOOR} pass, 0 known, ${FLOOR} fail\\n$`));
+  assert.match(
+    r.stdout,
+    new RegExp(`dom oracle: ${PIPE_CASES} pass, 0 known, ${PIPE_CASES} fail\\n$`),
+  );
 });
 
 test('a fragment case runs lava with --fragment and its context', () => {
@@ -589,7 +605,7 @@ test('a corpus gap line naming no recorded case and view fails', () => {
 });
 
 test('a suite below the case-count floor fails before running anything', () => {
-  const r = runSuite(FLOOR - 1);
+  const r = runSuite(REAL_FLOOR - 1, undefined, [], FAKE_LAVA, null);
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout + r.stderr, /case-count/);
   assert.doesNotMatch(r.stdout, /pass, 0 known/);

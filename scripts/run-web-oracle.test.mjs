@@ -20,6 +20,7 @@ import vm from 'node:vm';
 import {
   HEADER_END,
   ROOT,
+  caseFloor,
   caseOptions,
   chromePage,
   formatExpected,
@@ -370,14 +371,80 @@ test('the Chrome shim records a page error and an unhandled rejection in #err', 
 
 // --- the runner's whole-suite rules, through the CLI ---------------------------------
 
-const FLOOR = JSON.parse(readFileSync(join(ROOT, 'runtime/gates/case-counts.json'), 'utf8')).suites[
-  'tests/web/cases'
-].min;
+const REAL_FLOOR = JSON.parse(readFileSync(join(ROOT, 'runtime/gates/case-counts.json'), 'utf8'))
+  .suites['tests/web/cases'].min;
+// The floor every verdict case runs at. A suite at the real floor is 118 stand-in lava
+// runs per case; the rules below need a handful, so the throwaway suite lowers the
+// floor through ORACLE_CASE_FLOOR (lib caseFloor), and the two cases that ARE about
+// the floor run without it.
+const FLOOR = 6;
+// The pipe case keeps the real floor's count: lib/stalled-pipe.mjs resolves on the
+// child's close, and a report small enough to fit the pipe and the stream's buffer lets
+// the runner exit while the reader is stalled — the DOM case failed that way at 40
+// cases (160 KiB) and passed at 60 (one run each, 16 cores). Not worth shaving.
+const PIPE_CASES = REAL_FLOOR;
+
+// caseFloor reads its env at call time, so the cases can set and restore it.
+function withEnv(vars, fn) {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  for (const [k, v] of Object.entries(vars)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+test('ORACLE_CASE_FLOOR lowers the floor only for a throwaway suite', () => {
+  const real = { WEB_ORACLE_SUITE: undefined, DOM_ORACLE_SUITE: undefined };
+  withEnv({ ...real, ORACLE_CASE_FLOOR: '3' }, () => {
+    assert.equal(caseFloor(), REAL_FLOOR, 'ORACLE_CASE_FLOOR lowered the floor of the real suite');
+  });
+  withEnv({ ...real, WEB_ORACLE_SUITE: '/nonexistent', ORACLE_CASE_FLOOR: '3' }, () => {
+    assert.equal(caseFloor(), 3, 'a throwaway web suite did not take its own floor');
+  });
+  withEnv({ ...real, DOM_ORACLE_SUITE: '/nonexistent', ORACLE_CASE_FLOOR: '3' }, () => {
+    assert.equal(
+      caseFloor('tests/dom/cases'),
+      3,
+      'a throwaway dom suite did not take its own floor',
+    );
+  });
+  // Only a runner's OWN suite override unlocks its floor: with the other suite's
+  // variable set, the runner still reads the real cases and must keep the real floor.
+  withEnv({ ...real, DOM_ORACLE_SUITE: '/nonexistent', ORACLE_CASE_FLOOR: '3' }, () => {
+    assert.equal(
+      caseFloor(),
+      REAL_FLOOR,
+      'DOM_ORACLE_SUITE lowered the floor of the real web suite',
+    );
+  });
+  withEnv({ ...real, WEB_ORACLE_SUITE: '/nonexistent', ORACLE_CASE_FLOOR: '3' }, () => {
+    assert.notEqual(
+      caseFloor('tests/dom/cases'),
+      3,
+      'WEB_ORACLE_SUITE lowered the floor of the real dom suite',
+    );
+  });
+  // Anything but a positive integer keeps the real floor rather than reading as 0.
+  for (const bad of ['', '0', '-1', '2.5', 'x']) {
+    withEnv({ ...real, WEB_ORACLE_SUITE: '/nonexistent', ORACLE_CASE_FLOOR: bad }, () => {
+      assert.equal(caseFloor(), REAL_FLOOR, `ORACLE_CASE_FLOOR=${JSON.stringify(bad)} was taken`);
+    });
+  }
+});
 
 // A throwaway suite of `count` cases whose recording is 'x\n', and a stand-in lava
 // that prints exactly that: every case passes, so only suite-level rules can fail.
 // Returns the suite's directory and the runner's environment; the caller removes it.
-function makeSuite(count, extra, lava = "#!/bin/sh\nprintf 'x\\n'\n") {
+// `floor` is the suite's ORACLE_CASE_FLOOR; null runs it at the real one.
+function makeSuite(count, extra, lava = "#!/bin/sh\nprintf 'x\\n'\n", floor = FLOOR) {
   const dir = mkdtempSync(join(tmpdir(), 'web-oracle-suite-'));
   const cases = join(dir, 'cases');
   mkdirSync(cases);
@@ -392,11 +459,14 @@ function makeSuite(count, extra, lava = "#!/bin/sh\nprintf 'x\\n'\n") {
   const fake = join(dir, 'lava');
   writeFileSync(fake, lava);
   chmodSync(fake, 0o755);
-  return { dir, env: { ...process.env, LAVA_BIN: fake, WEB_ORACLE_SUITE: dir } };
+  const env = { ...process.env, LAVA_BIN: fake, WEB_ORACLE_SUITE: dir };
+  delete env.ORACLE_CASE_FLOOR;
+  if (floor !== null) env.ORACLE_CASE_FLOOR = String(floor);
+  return { dir, env };
 }
 
-function runSuite(count, extra, lava) {
-  const { dir, env } = makeSuite(count, extra, lava);
+function runSuite(count, extra, lava, floor) {
+  const { dir, env } = makeSuite(count, extra, lava, floor);
   try {
     return spawnSync(process.execPath, [join(ROOT, 'scripts/run-web-oracle.mjs')], {
       cwd: ROOT,
@@ -410,9 +480,9 @@ function runSuite(count, extra, lava) {
 }
 
 test('a clean throwaway suite at the floor passes', () => {
-  const r = runSuite(FLOOR);
+  const r = runSuite(REAL_FLOOR, null, undefined, null);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, new RegExp(`${FLOOR} pass, 0 known, 0 fail`));
+  assert.match(r.stdout, new RegExp(`${REAL_FLOOR} pass, 0 known, 0 fail`));
 });
 
 // The mutation gate reads the report through a pipe; process.exit() used to drop the
@@ -425,7 +495,7 @@ test('a long failing run reaches a pipe whole: every FAIL line and the summary',
   // had finished when the report's first byte arrived.
   const noisy =
     "#!/bin/sh\nprintf x >> \"$PIPE_TEST_RUNS\"\nhead -c 4096 /dev/zero | tr '\\0' x >&2\nprintf 'y\\n'\n";
-  const { dir, env } = makeSuite(FLOOR, null, noisy);
+  const { dir, env } = makeSuite(PIPE_CASES, null, noisy);
   const runs = join(dir, 'runs');
   let r;
   try {
@@ -440,14 +510,14 @@ test('a long failing run reaches a pipe whole: every FAIL line and the summary',
   }
   assert.equal(
     r.atFirstChunk,
-    FLOOR,
-    `the stalled-reader premise broke: the runner printed before all ${FLOOR} lava runs finished, so the stall no longer guarantees a queue`,
+    PIPE_CASES,
+    `the stalled-reader premise broke: the runner printed before all ${PIPE_CASES} lava runs finished, so the stall no longer guarantees a queue`,
   );
   assert.equal(r.status, 1, r.stderr);
-  for (let i = 0; i < FLOOR; i++) {
+  for (let i = 0; i < PIPE_CASES; i++) {
     assert.match(r.stdout, new RegExp(`^FAIL t-${i}$`, 'm'));
   }
-  assert.match(r.stdout, new RegExp(`web oracle: 0 pass, 0 known, ${FLOOR} fail\\n$`));
+  assert.match(r.stdout, new RegExp(`web oracle: 0 pass, 0 known, ${PIPE_CASES} fail\\n$`));
 });
 
 // WEB_ORACLE_JOBS reaches the runner, and the report stays in case order: each run of
@@ -460,12 +530,12 @@ test("WEB_ORACLE_JOBS sets the runner's width, and the report stays in case orde
     'f=$(basename "$3" .js)',
     'touch "$POOL_DIR/run.$f"',
     'ls "$POOL_DIR" | grep -c "^run\\." >> "$POOL_DIR/widths"',
-    'case $f in t-0) sleep 0.5 ;; *) sleep 0.1 ;; esac',
+    'case $f in t-0) sleep 0.3 ;; *) sleep 0.05 ;; esac',
     'rm "$POOL_DIR/run.$f"',
     "printf 'y\\n'",
     '',
   ].join('\n');
-  const { dir, env } = makeSuite(FLOOR, null, lava);
+  const { dir, env } = makeSuite(24, null, lava);
   const pool = join(dir, 'pool');
   mkdirSync(pool);
   let r;
@@ -494,7 +564,7 @@ test('a slow case starts first, and the report stays in case order', () => {
   const lava = '#!/bin/sh\nbasename "$3" .js >> "$START_LOG"\nprintf \'y\\n\'\n';
   const { dir, env } = makeSuite(
     FLOOR,
-    (d) => writeFileSync(join(d, 'cases', 't-7.js'), "// web-oracle: slow\nprint('x');\n"),
+    (d) => writeFileSync(join(d, 'cases', 't-4.js'), "// web-oracle: slow\nprint('x');\n"),
     lava,
   );
   const log = join(dir, 'starts');
@@ -512,7 +582,7 @@ test('a slow case starts first, and the report stays in case order', () => {
     rmSync(dir, { recursive: true, force: true });
   }
   assert.equal(r.status, 1, r.stderr);
-  assert.equal(starts[0], 't-7', `the slow case did not start first: ${starts.slice(0, 3)}`);
+  assert.equal(starts[0], 't-4', `the slow case did not start first: ${starts.slice(0, 3)}`);
   const order = [...r.stdout.matchAll(/^FAIL (t-\d+)$/gm)].map((m) => m[1]);
   assert.equal(order.length, FLOOR);
   assert.deepEqual(order, [...order].sort(), 'the FAIL lines are not in case order');
@@ -526,7 +596,7 @@ test('an orphaned pin fails the run even when every case passes', () => {
 });
 
 test('a suite below the case-count floor fails before running anything', () => {
-  const r = runSuite(FLOOR - 1);
+  const r = runSuite(REAL_FLOOR - 1, null, undefined, null);
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout + r.stderr, /case-count/);
   assert.doesNotMatch(r.stdout, /pass, 0 known/);
