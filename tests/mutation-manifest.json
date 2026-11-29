@@ -6120,6 +6120,46 @@
       "gate": "node-test:scripts/ci-scope.test.mjs",
       "test": "the process smokes and their shared helper are code",
       "expect_detail": "scripts/run-fetch-html-smoke.mjs classified as tooling: no smoke would run"
+    },
+    {
+      "name": "check-odin-graph fixtures die when an import outside the layers is accepted",
+      "why": "The layer rule is the whole check: without it a package can import one above it and nothing fails.",
+      "source": "scripts/lib/odin-graph-check.mjs",
+      "find": "add('layer', where, `${pkg} may not import ${target}`);",
+      "replace": "",
+      "gate": "node-test:scripts/check-odin-graph.test.mjs",
+      "test": "layer: an import the table does not allow",
+      "expect_detail": "layer: an import the table does not allow"
+    },
+    {
+      "name": "check-odin-graph fixtures die when any file may import testutil",
+      "why": "testutil is for tests; a production import of it would ship the test helpers.",
+      "source": "scripts/lib/odin-graph-check.mjs",
+      "find": "!(isTest && TEST_ONLY.includes(target))",
+      "replace": "!TEST_ONLY.includes(target)",
+      "gate": "node-test:scripts/check-odin-graph.test.mjs",
+      "test": "layer: only a test may import testutil",
+      "expect_detail": "layer: only a test may import testutil"
+    },
+    {
+      "name": "check-odin-graph fixtures die when a test import keeps an edge alive",
+      "why": "An edge only a test uses is a permission the package gave up; kept, it lets the production import come back unseen.",
+      "source": "scripts/lib/odin-graph-check.mjs",
+      "find": "if (!isTest) used.add(",
+      "replace": "used.add(",
+      "gate": "node-test:scripts/check-odin-graph.test.mjs",
+      "test": "stale: an edge no source uses, a test file not counting",
+      "expect_detail": "stale: an edge no source uses, a test file not counting"
+    },
+    {
+      "name": "check-odin-graph CLI dies when violations exit 0",
+      "why": "make check reads only the exit status.",
+      "source": "scripts/check-odin-graph.mjs",
+      "find": "  process.exit(1);",
+      "replace": "",
+      "gate": "node-test:scripts/check-odin-graph.test.mjs",
+      "test": "the CLI prints each violation and exits 1",
+      "expect_detail": "the CLI prints each violation and exits 1"
     }
   ]
 }

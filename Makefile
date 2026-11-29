@@ -25,7 +25,7 @@ endif
 SOURCE ?= console.log('hello from Lava')
 FILE ?=
 
-.PHONY: gates test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-cli-odin test-adapters-odin test-jsc-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve-smoke test-bench-pages-smoke bench-pages bench-html
+.PHONY: gates test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-odin-graph check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-cli-odin test-adapters-odin test-jsc-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve-smoke test-bench-pages-smoke bench-pages bench-html
 
 help:
 	@printf '%s\n' 'Lava commands'
@@ -43,7 +43,7 @@ help:
 	@printf '%s\n' '  make clean              Remove build artifacts'
 	@printf '%s\n' ''
 	@printf '%s\n' 'Check / format'
-	@printf '%s\n' '  make check              Type-check Odin packages (incl. windows/darwin front-ends)'
+	@printf '%s\n' '  make check              Package layers + Odin type-check (incl. windows/darwin front-ends)'
 	@printf '%s\n' '  make check-cli          Type-check cmd/lava only'
 	@printf '%s\n' '  make check-runtime      Type-check runtime packages only'
 	@printf '%s\n' '  make check-js           Bun fmt + JS module graph + scripts/gates tests + primordials + global-replace'
@@ -122,13 +122,18 @@ TO ?= HEAD
 sdk-diff:
 	@ODIN=$(ODIN) node scripts/sdk-diff.mjs --to $(TO)
 
-check: check-cli check-runtime
+check: check-odin-graph check-cli check-runtime
 	$(ODIN) check pkg/jsc -no-entry-point
 	# bench/pages is report-only and nothing else compiles it; without this a runtime
 	# API change breaks it silently (#26 did, by making the CPU budget mandatory).
 	$(ODIN) check bench/pages -collection:lava=.
 	$(ODIN) check bench/html -collection:lava=.
 	$(ODIN) check bench/jsc-vm
+
+# Which package may import which (scripts/lib/odin-graph-check.mjs, LAYERS): the compiler
+# rejects an import cycle and nothing else.
+check-odin-graph:
+	node scripts/check-odin-graph.mjs
 
 check-cli:
 	$(ODIN) check cmd/lava -collection:lava=.

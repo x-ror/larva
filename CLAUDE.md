@@ -21,6 +21,10 @@ Layering (never blur it):
 | Server adapter           | `pkg/adapters`          | `lava serve` HTTP crawling adapter                        |
 | Test helpers             | `pkg/testutil`          | what several packages' Odin tests share; tests import it  |
 
+Which package may import which is `LAYERS` in `scripts/lib/odin-graph-check.mjs`;
+`make check` fails on an import outside it, and on an allowed edge nothing uses.
+Adding an edge is a structural change.
+
 ---
 
 ## 1. How code is judged (ranked, in this order)
@@ -105,7 +109,7 @@ its own, with the `make sdk-diff` report in its body.
 ```sh
 make env              # pinned Odin vs local compiler/SDK, C libs, node, cores — read first
 make sdk-diff         # SDK additions/breaks vs the pin (TO=<rev>, default the SDK checkout's HEAD)
-make check            # Odin type-check (incl. windows/darwin cross-target front-end)
+make check            # package layers + Odin type-check (incl. windows/darwin cross-target front-end)
 make check-js         # bun fmt --check + JS module graph + node:test over scripts/ + primordials ratchet
 make check-md         # bun fmt + markdownlint over the repo's docs (make fix-md auto-fixes)
 make check-actions    # actionlint over .github/workflows
