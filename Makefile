@@ -25,7 +25,7 @@ endif
 SOURCE ?= console.log('hello from Lava')
 FILE ?=
 
-.PHONY: gates test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin test-odin-green bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve test-serve-smoke test-bench-pages-smoke bench-pages bench-html
+.PHONY: gates test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-cli-odin test-adapters-odin test-jsc-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin test-odin-green bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve test-serve-smoke test-bench-pages-smoke bench-pages bench-html
 
 help:
 	@printf '%s\n' 'Lava commands'
@@ -59,12 +59,15 @@ help:
 	@printf '%s\n' 'Test'
 	@printf '%s\n' '  make test               Odin unit tests (alias of test-all on Unix)'
 	@printf '%s\n' '  make test-all           Unified scripts/run-tests.sh entry point'
-	@printf '%s\n' '  make test-odin          Odin tests for cmd/lava'
-	@printf '%s\n' '  make test-one T=a,b     Only the named Odin tests (PKG=pkg/runtime for another package)'
-	@printf '%s\n' '  make test-odin-serial   cmd/lava Odin tests on ONE runner thread'
-	@printf '%s\n' '  make test-odin-green    cmd/lava Odin tests as CI runs them (SERIAL=1: one thread)'
-	@printf '%s\n' '  make test-eventloop-odin Odin event-loop unit tests (serial)'
+	@printf '%s\n' '  make test-odin          Odin tests of cmd/lava, pkg/runtime, pkg/adapters, pkg/jsc (SERIAL=1: one thread)'
+	@printf '%s\n' '  make test-one T=a,b     Only the named Odin tests (package found from T; PKG=<dir> to force)'
+	@printf '%s\n' '  make test-odin-serial   test-odin on ONE runner thread'
+	@printf '%s\n' '  make test-odin-green    Alias of test-odin, the name CI and gate routing still use'
+	@printf '%s\n' '  make test-cli-odin      Odin tests for cmd/lava (CLI symbols only)'
 	@printf '%s\n' '  make test-runtime-odin  Odin tests for pkg/runtime'
+	@printf '%s\n' '  make test-adapters-odin Odin tests for pkg/adapters (lava serve over loopback)'
+	@printf '%s\n' '  make test-jsc-odin      Odin tests for pkg/jsc'
+	@printf '%s\n' '  make test-eventloop-odin Odin event-loop unit tests (serial)'
 	@printf '%s\n' '  make test-html-odin     Odin tests for pkg/html (lexbor + shim)'
 	@printf '%s\n' '  make test-http-odin     Odin tests for pkg/http, its cookie jar and pkg/tls (against recorded Chrome)'
 	@printf '%s\n' '  make test-stdio         node:test over tests/stdio (needs bin/lava)'
@@ -268,19 +271,44 @@ endif
 test-all:
 	$(RUNSCRIPT) ./scripts/run-tests.sh
 
-test-odin: native-deps
-	$(ODIN) test cmd/lava -collection:lava=.
+# Each package's Odin tests run in that package (CLAUDE.md §6), one binary per package.
+# SERIAL=1 builds every one of them with ONE runner thread (see test-odin-serial).
+ODIN_SERIAL = $(if $(SERIAL),-define:ODIN_TEST_THREADS=1,)
 
-# Only the named tests: `make test-one T=a,b` (PKG=pkg/runtime for another package).
-# ODIN_TEST_NAMES wants package-qualified names, and the package clause is not the
-# directory name (cmd/lava is `main`), so it is read from the sources.
-PKG ?= cmd/lava
+test-odin: test-cli-odin test-runtime-odin test-adapters-odin test-jsc-odin
+
+# cmd/lava keeps only the tests of its own symbols (argument parsing).
+test-cli-odin: native-deps
+	$(ODIN) test cmd/lava -collection:lava=. $(ODIN_SERIAL)
+
+# `lava serve` (#15): the server driven over loopback against a fixture origin, CPU
+# kills, timeouts, concurrency, allocator pairing and, on one runner thread (SERIAL=1),
+# the descriptor census. Binds 127.0.0.1 ports.
+test-adapters-odin: native-deps
+	$(ODIN) test pkg/adapters -collection:lava=. $(ODIN_SERIAL)
+
+test-jsc-odin: native-deps
+	$(ODIN) test pkg/jsc -collection:lava=. $(ODIN_SERIAL)
+
+# Only the named tests: `make test-one T=a,b`. ODIN_TEST_NAMES wants package-qualified
+# names, and the package clause is not the directory name (cmd/lava is `main`,
+# pkg/runtime `lava_runtime`), so it is read from the sources. The package is the one
+# whose *_test.odin declares the first name; every name must live there (one binary).
+# PKG=<dir> skips the lookup.
+PKG ?=
 test-one: native-deps
 	@test -n "$(T)" || { echo 'make test-one: set T=<test>[,<test>...]' >&2; exit 2; }
-	@ns=$$(sed -n 's/^package \([A-Za-z_0-9]*\).*/\1/p' $(PKG)/*.odin | head -1); \
+	@pkg='$(PKG)'; \
+	if [ -z "$$pkg" ]; then \
+		first=$$(printf '%s' '$(T)' | cut -d, -f1); \
+		f=$$(grep -l "^$$first :: proc" cmd/lava/*_test.odin pkg/*/*_test.odin pkg/*/*/*_test.odin 2>/dev/null | head -1); \
+		test -n "$$f" || { echo "make test-one: no *_test.odin declares $$first (set PKG=<dir>)" >&2; exit 2; }; \
+		pkg=$${f%/*}; \
+	fi; \
+	ns=$$(sed -n 's/^package \([A-Za-z_0-9]*\).*/\1/p' $$pkg/*.odin | head -1); \
 	names=$$(printf '%s' '$(T)' | sed "s/[^,][^,]*/$$ns.&/g"); \
-	echo "$(ODIN) test $(PKG) -collection:lava=. -define:ODIN_TEST_NAMES=$$names"; \
-	$(ODIN) test $(PKG) -collection:lava=. -define:ODIN_TEST_NAMES=$$names
+	echo "$(ODIN) test $$pkg -collection:lava=. -define:ODIN_TEST_NAMES=$$names"; \
+	$(ODIN) test $$pkg -collection:lava=. -define:ODIN_TEST_NAMES=$$names
 
 # The Odin test runner defaults to one thread per core, so each test that calls
 # lava.eval usually gets a fresh thread — and the host-native registry, the
@@ -296,15 +324,13 @@ test-one: native-deps
 # keeps the 0 default ("one thread per core"), and the target exits 0 having
 # tested nothing. It shipped that way and was green on 16 threads; the runner's
 # own banner ("Set with -define:ODIN_TEST_THREADS=n") is the tell.
-test-odin-serial: native-deps
-	$(ODIN) test cmd/lava -collection:lava=. -define:ODIN_TEST_THREADS=1
+test-odin-serial:
+	$(MAKE) test-odin SERIAL=1
 
-# cmd/lava's tests as CI's test job runs them. Since S5 removed known-node-red.txt,
-# test-odin-green matches test-odin (and SERIAL=1 matches test-odin-serial), kept as the
-# CI and gate-routing target name. SERIAL=1 runs them on one runner thread, for the same
-# shared-thread reason stated above.
-test-odin-green: native-deps
-	$(ODIN) test cmd/lava -collection:lava=. $(if $(SERIAL),-define:ODIN_TEST_THREADS=1,)
+# The name CI's test job and gate routing still call: test-odin (SERIAL=1 passes
+# through, as test-odin-serial), which since the tests moved into their packages runs
+# all four packages.
+test-odin-green: test-odin
 
 # ONE runner thread: the loop owns process-wide resources (descriptors, and the
 # rlimit that failed_platform_init_does_not_double_close has to tighten to reach
@@ -316,7 +342,7 @@ test-eventloop-odin:
 	$(ODIN) test pkg/runtime/eventloop -define:ODIN_TEST_THREADS=1
 
 test-runtime-odin: native-deps
-	$(ODIN) test pkg/runtime -collection:lava=.
+	$(ODIN) test pkg/runtime -collection:lava=. $(ODIN_SERIAL)
 
 # native-deps first: the tests link the C shim, and build-lexbor.sh rebuilds it when
 # pkg/html/shim/larva_html.c is newer than the archive. Linux only, as the package is.
@@ -348,14 +374,10 @@ test-fetch-html-smoke: build
 test-page-fetch-h2-smoke: build
 	LAVA_BIN="$(LAVA)" node scripts/run-page-fetch-h2-smoke.mjs
 
-# `lava serve` (#15): cmd/lava's serve_* tests — the server driven over loopback against a
-# fixture origin, CPU kills, timeouts, concurrency, allocator pairing and, on one runner
-# thread (SERIAL=1), the descriptor census — then scripts/run-serve-smoke.mjs, the CLI
-# stopped by SIGTERM/SIGINT with a request in flight. Binds 127.0.0.1 ports.
-test-serve: build
-	@names=$$(sed -n 's/^\(serve_[a-z_]*\) :: proc.*/main.\1/p' cmd/lava/serve_test.odin | paste -sd, -); \
-	echo "$(ODIN) test cmd/lava -collection:lava=. -define:ODIN_TEST_NAMES=$$names"; \
-	$(ODIN) test cmd/lava -collection:lava=. -define:ODIN_TEST_NAMES=$$names $(if $(SERIAL),-define:ODIN_TEST_THREADS=1,)
+# `lava serve` (#15): pkg/adapters' tests (test-adapters-odin; SERIAL=1 passes through),
+# then scripts/run-serve-smoke.mjs, the CLI stopped by SIGTERM/SIGINT with a request in
+# flight. Binds 127.0.0.1 ports.
+test-serve: build test-adapters-odin
 	LAVA_BIN="$(LAVA)" node scripts/run-serve-smoke.mjs
 
 test-serve-smoke: build
@@ -402,14 +424,14 @@ ODINFMT ?= odinfmt
 # picohttpparser opts out (its own .clang-format).
 fmt:
 	@if command -v $(ODINFMT) >/dev/null 2>&1; then \
-		for d in cmd/lava pkg/jsc pkg/runtime pkg/html pkg/http pkg/tls pkg/profile pkg/adapters bench/pages bench/html bench/jsc-vm; do $(ODINFMT) -w $$d >/dev/null; done; \
+		for d in cmd/lava pkg/jsc pkg/runtime pkg/html pkg/http pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm; do $(ODINFMT) -w $$d >/dev/null; done; \
 	else echo 'make fmt: odinfmt not found; set ODINFMT=/path/to/odinfmt'; fi
 	$(ODIN) strip-semicolon cmd/lava -collection:lava=.
 	$(ODIN) strip-semicolon pkg/jsc -no-entry-point
 	clang-format -i pkg/jsc/*.cpp pkg/html/shim/*.c
 	# Multi-line blocks after if/else/for and blank lines around if: no formatter does
 	# either (scripts/fmt-if.mjs). Run after odinfmt, whose convert_do makes the braces.
-	node scripts/fmt-if.mjs cmd/lava pkg/jsc pkg/runtime pkg/html pkg/http pkg/tls pkg/profile pkg/adapters bench/pages bench/html bench/jsc-vm
+	node scripts/fmt-if.mjs cmd/lava pkg/jsc pkg/runtime pkg/html pkg/http pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm
 
 # `rm` isn't a Windows command and can't take the $(RUNSCRIPT) prefix (bash would treat
 # `rm` as a script), so invoke the shell explicitly: $(SHELL) is Git Bash on Windows and

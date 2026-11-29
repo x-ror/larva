@@ -124,7 +124,7 @@ test('pkg/adapters and page_crawl route test-serve and test-bench-pages-smoke', 
   for (const p of [
     'pkg/adapters/serve.odin',
     'pkg/runtime/page_crawl.odin',
-    'cmd/lava/serve_test.odin',
+    'pkg/adapters/serve_test.odin',
     'scripts/run-serve-smoke.mjs',
   ]) {
     const t = routePaths([p]).targets;

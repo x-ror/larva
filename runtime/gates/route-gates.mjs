@@ -50,7 +50,8 @@ export const TIERS = {
 
 /**
  * Always-run mechanical set for any non-empty diff. Runs Odin type-check, binary build,
- * cmd/lava Odin tests (threaded and on one runner thread), and the Chrome Web oracle.
+ * the Odin tests of cmd/lava, pkg/runtime, pkg/adapters and pkg/jsc (threaded and on one
+ * runner thread), and the Chrome Web oracle.
  */
 export const ALWAYS = [
   'make check',
@@ -256,7 +257,7 @@ const ROUTES = [
     targets: ['make test-serve', 'make test-odin-green'],
   },
   {
-    re: globToRe('{pkg/runtime/page_crawl.odin,cmd/lava/serve_test.odin,scripts/run-serve-smoke.mjs}'),
+    re: globToRe('{pkg/runtime/page_crawl.odin,scripts/run-serve-smoke.mjs}'),
     targets: ['make test-serve', 'make test-odin-green'],
   },
   {
@@ -270,6 +271,11 @@ const ROUTES = [
   {
     re: globToRe('pkg/runtime/*_test.odin'),
     targets: ['make test-runtime-odin'],
+  },
+  {
+    // Helpers the Odin tests of several packages share (the descriptor census).
+    re: globToRe('pkg/testutil/**'),
+    targets: ['make test-odin-green', 'make test-odin-green SERIAL=1'],
   },
   {
     re: globToRe('pkg/profile/**'),
