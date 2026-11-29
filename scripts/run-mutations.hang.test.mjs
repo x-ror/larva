@@ -157,7 +157,14 @@ describe('through the runner', { concurrency: true }, () => {
           // entries, without the multi-GB appetite.
           "import { VALUE } from './src.mjs';\n" + "if (VALUE !== 'expected') { for (;;) {} }\n",
         );
-        const { status, out } = await run(dir, [], { MUTATION_HANG_FLOOR_MS: '300' });
+        // Uncapped: in a capped scope the runner also stops the scope on a timeout, which
+        // reaches the worker without the group kill this case pins (a machine without a
+        // user systemd has only the group kill). The scope's reach is
+        // run-mutations.cap.test.mjs's.
+        const { status, out } = await run(dir, [], {
+          MUTATION_HANG_FLOOR_MS: '300',
+          MUTATION_MEMORY_MAX: 'off',
+        });
         assert.match(out, /killed/);
         const ms = Number(/timed out after (\d+)ms/.exec(out)?.[1]);
         assert.ok(

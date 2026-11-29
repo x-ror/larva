@@ -10,8 +10,10 @@
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   runClean,
   entry,
@@ -38,6 +40,24 @@ const NO_SCOPE = PROBE.ok ? false : `systemd-run --user --scope does not work he
 const GROWS =
   `exec "${process.execPath}" -e "const a=[];` +
   `for(let i=0;i<512;i++)a.push(Buffer.alloc(1<<20,1));setTimeout(()=>{},1e9)"`;
+// Alive and not a zombie (a killed orphan is reaped by init, not instantly). Polls: a
+// process's end has no event to wait on from outside its parent.
+function alive(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2)[0] !== 'Z';
+  } catch {
+    return false;
+  }
+}
+async function goneWithin(pid, ms) {
+  for (let t = 0; t < ms; t += 20) {
+    if (!alive(pid)) return true;
+    await sleep(20);
+  }
+  return !alive(pid);
+}
+
 const grows = (over = {}) =>
   entry({ gate: 'odin:pkg:main.t', expect_detail: 'memory cap', timeout_ms: 20_000, ...over });
 
@@ -76,6 +96,36 @@ describe('a capped run', { concurrency: true, skip: NO_SCOPE }, () => {
       assert.equal(status, 0, out);
       assert.equal(sourceOf(dir), SOURCE);
     });
+  });
+
+  test("a timed-out gate's process that left its group is stopped with the scope", async () => {
+    // The group kill misses a process the gate started in a session of its own; the
+    // scope holds it anyway. The mutant "test" starts one, records its pid and hangs.
+    const mark = join(tmpdir(), `lava-cap-escape-${process.pid}-${Date.now()}`);
+    const ESCAPES = 'setsid sleep 600 & echo $! > "$MARK"; exec sleep 600';
+    try {
+      await withTree(
+        [grows({ expect_detail: 'timed out', timeout_ms: 15_000 })],
+        {},
+        async (dir) => {
+          const odin = odinStub(dir, { mutant: ESCAPES });
+          const { status, out } = await runClean(dir, [], {
+            ODIN: odin,
+            MARK: mark,
+            MUTATION_MEMORY_MAX: '512M',
+            MUTATION_HANG_FLOOR_MS: '300',
+          });
+          assert.match(out, /killed \(gate timed out/, out);
+          const pid = Number(readFileSync(mark, 'utf8'));
+          const gone = await goneWithin(pid, 2_000);
+          if (!gone) process.kill(pid, 'SIGKILL');
+          assert.ok(gone, `a process that left the timed-out gate's group outlived it:\n${out}`);
+          assert.equal(status, 0, out);
+        },
+      );
+    } finally {
+      rmSync(mark, { force: true });
+    }
   });
 
   test('a cap kill is WRONG REASON for an entry that records a timeout', async () => {

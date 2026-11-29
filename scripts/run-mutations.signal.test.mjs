@@ -30,7 +30,10 @@ import { probeScope } from './lib/mutation-cap.mjs';
 // really ran in a scope. The uncapped variant keeps the path a machine without a user
 // systemd takes.
 const CAPPED = process.platform === 'linux' && probeScope().ok;
-const inCapScope = (pid) => readFileSync(`/proc/${pid}/cgroup`, 'utf8').includes('lava-mutation-');
+// In a scope of THAT runner's (lava-mutation-<runner pid>-<n>): these tests may run inside
+// a gate of an outer mutation run, whose own scope every process here is in.
+const inCapScope = (pid, runner) =>
+  readFileSync(`/proc/${pid}/cgroup`, 'utf8').includes(`lava-mutation-${runner}-`);
 
 // A gate that is green on the clean source and, on the mutant, writes its pid to $MARK
 // and then waits far longer than any test: the runner is signalled while it waits.
@@ -125,17 +128,19 @@ describe('a signalled run', { concurrency: true, skip: process.platform !== 'lin
         try {
           const run = start(dir, { MARK: mark, ...env });
           const pid = await gatePid(mark, run);
-          assert.equal(
-            inCapScope(pid),
-            scoped,
-            scoped ? 'the gate did not run in a capped scope' : 'an uncapped gate ran in a scope',
-          );
+          const inScope = inCapScope(pid, run.child.pid);
           run.child.kill(sig);
           const { status, signal, out } = await run.done;
           const orphan = !(await goneWithin(pid, 2_000));
           if (orphan) process.kill(pid, 'SIGKILL');
           assert.equal(sourceOf(dir), SOURCE, `${sig} left the mutant in the tree:\n${out}`);
           assert.ok(!orphan, `${sig} left the mutant's gate running (pid ${pid}):\n${out}`);
+          // Checked after the run is over, so a failure here cannot leave it running.
+          assert.equal(
+            inScope,
+            scoped,
+            scoped ? 'the gate did not run in a capped scope' : 'an uncapped gate ran in a scope',
+          );
           // Re-raised, so a parent (make, CI, a shell) sees death by that signal.
           assert.deepEqual(
             { status, signal },
