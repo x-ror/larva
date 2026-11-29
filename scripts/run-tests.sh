@@ -35,7 +35,7 @@ printf '%s\n' '== Odin tests =='
 # serve`) is Linux only past its refusing stub, and so are its tests.
 if [ "$(uname -s)" = Linux ]; then
 	"$ODIN" test "$ROOT_DIR/pkg/adapters" -collection:lava="$ROOT_DIR"
-	"$ODIN" test "$ROOT_DIR/pkg/html" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	"$ODIN" test "$ROOT_DIR/pkg/html" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/http" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/http/cookie" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/http/proxy" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true

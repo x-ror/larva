@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:mem"
 import "core:net"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import "core:thread"
 import "core:time"
@@ -39,14 +40,25 @@ SCRIPTS := [?]struct {
 	{"/dyn.js", "export const d = 'dyn';\n"},
 }
 
-@(private = "file")
+// The fixture origin, shared with fetch_cancel_test.odin, whose requests it holds at /hang.
+@(private)
 Script_Origin :: struct {
-	listener: net.TCP_Socket,
-	port:     int,
-	thread:   ^thread.Thread,
+	listener:       net.TCP_Socket,
+	port:           int,
+	thread:         ^thread.Thread,
+	// /hang requests the origin had to answer (atomic): the client was still waiting on
+	// one after HANG_WAIT, so whatever should have ended the request did not.
+	hangs_answered: int,
 }
 
-@(private = "file")
+// How long /hang waits for its client to go away before it answers: far past the few
+// milliseconds a cancelled request takes to close its socket on loopback, so only a
+// request nobody ended reaches it, and short enough that such a mutant fails in seconds
+// rather than at pkg/http's 30 s transfer timeout.
+@(private)
+HANG_WAIT :: 5 * time.Second
+
+@(private)
 script_origin_start :: proc(t: ^testing.T) -> (o: ^Script_Origin, ok: bool) {
 	listener, err := net.listen_tcp({net.IP4_Loopback, 0})
 
@@ -62,19 +74,25 @@ script_origin_start :: proc(t: ^testing.T) -> (o: ^Script_Origin, ok: bool) {
 	return o, true
 }
 
-@(private = "file")
-script_origin_stop :: proc(o: ^Script_Origin) {
+// script_origin_stop joins the origin's thread and frees it. It returns how many /hang
+// requests the origin answered, read after the join: by then every one it took has been
+// either answered or seen to go away.
+@(private)
+script_origin_stop :: proc(o: ^Script_Origin) -> (hangs_answered: int) {
 	net.shutdown(o.listener, .Both)
 	thread.join(o.thread)
+	hangs_answered = sync.atomic_load(&o.hangs_answered)
 	thread.destroy(o.thread)
 	net.close(o.listener)
 	free(o, runtime.heap_allocator())
+	return
 }
 
 // script_origin_serve answers one request per connection, serially. /d.js answers 403
 // unless the request carries the cookie /b.js set and a script request's headers, with
-// the page's URL as Referer. It allocates nothing: its thread runs in the default
-// context, outside the tests' tracking.
+// the page's URL as Referer. /hang answers nothing until its client goes away, or for
+// HANG_WAIT, after which it answers and counts it. It allocates nothing: its thread runs
+// in the default context, outside the tests' tracking.
 @(private = "file")
 script_origin_serve :: proc(o: ^Script_Origin) {
 	for {
@@ -100,6 +118,24 @@ script_origin_serve :: proc(o: ^Script_Origin) {
 		line := strings.truncate_to_byte(head, '\r')
 		_, _, after_method := strings.partition(line, " ")
 		target, _, _ := strings.partition(after_method, " ")
+
+		if target == "/hang" {
+			net.set_option(client, .Receive_Timeout, HANG_WAIT)
+			drain: [256]byte
+			got, rerr := net.recv_tcp(client, drain[:])
+
+			// A close or a reset: the client gave up on the request, as a cancel does. The
+			// receive timeout reads as Would_Block (EAGAIN) on Linux, not as Timeout.
+			gone := (rerr == nil && got == 0) || (rerr != nil && rerr != .Timeout && rerr != .Would_Block)
+
+			if gone {
+				net.close(client)
+				continue
+			}
+
+			sync.atomic_add(&o.hangs_answered, 1)
+		}
+
 		status, body, extra := "404 Not Found", "", ""
 		content_type := "text/javascript"
 		for s in SCRIPTS {

@@ -176,7 +176,9 @@ serve_reports_failed_actions :: proc(t: ^testing.T) {
 	}
 
 	defer origin_stop(origin)
-	s, started := serve_start(t, {threads = 1})
+	// A 5 s page timeout, under the default maximum the ms rows below are measured against:
+	// every row here answers at once, and a wait the contract let through ends in seconds.
+	s, started := serve_start(t, {threads = 1, default_timeout_ms = 5000})
 
 	if !started {
 		return
@@ -184,6 +186,10 @@ serve_reports_failed_actions :: proc(t: ^testing.T) {
 
 	defer serve_stop(s)
 	port := s.server.port
+	// MAX_ACTIONS waits of 0 ms, the most a list may hold, and one more: each wait valid.
+	max_waits := strings.repeat(`{"type":"wait","ms":0},`, MAX_ACTIONS, context.temp_allocator)
+	at_max := strings.concatenate({"[", max_waits[:len(max_waits) - 1], "]"}, context.temp_allocator)
+	too_many := strings.concatenate({"[", max_waits, `{"type":"wait","ms":0}]`}, context.temp_allocator)
 	cases := [?]struct {
 		actions, code: string,
 		status:        int,
@@ -222,6 +228,15 @@ serve_reports_failed_actions :: proc(t: ^testing.T) {
 		{`[{"type":"click","selector":"#inc","extra":1}]`, "actions_invalid", 400, ""},
 		{`[{"type":"scroll"}]`, "actions_invalid", 400, ""},
 		{`[{"type":"click",`, "actions_invalid", 400, ""},
+		// The list's bounds, an empty selector, a non-string text, and an ms that is
+		// fractional or past the server's maximum timeout (300000 ms by default).
+		{`[]`, "actions_invalid", 400, ""},
+		{too_many, "actions_invalid", 400, ""},
+		{at_max, "", 200, `{"type":"wait","ok":true}]`},
+		{`[{"type":"click","selector":""}]`, "actions_invalid", 400, ""},
+		{`[{"type":"fill","selector":"#name","text":1}]`, "actions_invalid", 400, ""},
+		{`[{"type":"wait","ms":1.5}]`, "actions_invalid", 400, ""},
+		{`[{"type":"wait","ms":300001}]`, "actions_invalid", 400, ""},
 		{`[{"type":"hover","selector":"#inc"}]`, "unsupported", 501, ""},
 	}
 	for c in cases {
@@ -241,5 +256,11 @@ serve_reports_failed_actions :: proc(t: ^testing.T) {
 			describe(r),
 			header,
 		)
+
+		// The longest list runs whole: one result per action, not just a last one.
+		if c.actions == at_max {
+			ran := strings.count(header, `"ok":true`)
+			testing.expectf(t, ran == MAX_ACTIONS, "%d of %d actions reported ok: %q", ran, MAX_ACTIONS, header)
+		}
 	}
 }

@@ -7092,6 +7092,186 @@
       "gate": "node-test:scripts/ci-scope.test.mjs",
       "test": "the process smokes and their shared helper are code",
       "expect_detail": "scripts/run-fetch-html-smoke.mjs classified as tooling: no smoke would run"
+    },
+    {
+      "name": "serve_sessions_send_cookies_with_script_requests dies when a script request takes the page's own jar",
+      "why": "A served page's <script src> would go out without the session's cookies (a logged-in crawl fetching its scripts logged out), while every page-only test still passes because there the page's own jar is the jar.",
+      "class": "isolation",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "\t\tcookie_jar     = page.state.cookie_jar,\n",
+      "replace": "\t\tcookie_jar     = &page.state.own_cookie_jar,\n",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_send_cookies_with_script_requests",
+      "expect_detail": "the script request carried \"sub:\", not the session's cookies"
+    },
+    {
+      "name": "global_surface_has_no_lava_internals dies when a native lands on globalThis as __lava_*",
+      "why": "The microtask shim's uncaught-error native, set on the global instead of passed to the factory, would hand page code the runtime's report hook — the leak the test exists to catch, and no recorded mutation proved it could.",
+      "class": "security",
+      "source": "pkg/runtime/globals.odin",
+      "find": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n",
+      "replace": "\treport := make_native_function(ctx, \"__lava_report_uncaught\", microtask_report_uncaught_cb)\n\tset_named(ctx, global, \"__lava_report_uncaught\", cast(jsc.JSValueRef)report)\n",
+      "gate": "odin:pkg/runtime:lava_runtime.global_surface_has_no_lava_internals",
+      "expect_detail": "sync: own:__lava_report_uncaught"
+    },
+    {
+      "name": "parse_destroy_churn_keeps_malloc_flat dies when destroy leaves lexbor's document alive",
+      "why": "lexbor allocates through libc malloc, so no tracking allocator sees a document destroy that frees nothing; every page would keep its whole DOM until the process exits.",
+      "class": "lifetime",
+      "source": "pkg/html/parser.odin",
+      "find": "\t\tlxb_html_document_destroy(p.doc)\n",
+      "replace": "",
+      "gate": "odin:pkg/html:larva_html.parse_destroy_churn_keeps_malloc_flat",
+      "expect_detail": "parse/destroy rounds (slack 2048 bytes)"
+    },
+    {
+      "name": "fetch_abort_cancels_the_transfer dies when the cancel handle leaves the transfer running",
+      "why": "An aborted fetch would hold its connection and the page's loop until the origin answered (or pkg/http's 30 s timeout), while the page sees the same AbortError either way.",
+      "class": "lifetime",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "\tif f != nil && f.transfer != nil {\n\t\thttp.cancel(f.transfer)\n\t}\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.fetch_abort_cancels_the_transfer",
+      "expect_detail": "the abort left its connection open"
+    },
+    {
+      "name": "runner_pages_leave_the_vm_protect_count_where_they_found_it dies when a fetch's cancel handle stays rooted",
+      "why": "fetch_release would leave the cancel handle protected (and its private pointing at a freed request) after every fetch, one root per request for the VM's life.",
+      "class": "lifetime",
+      "source": "pkg/runtime/fetch.odin",
+      "find": "\tjs_root_clear_private(f.ctx, &f.cancel_fn)\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
+      "expect_detail": "fetch page left the VM's protect count at"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when an empty actions list is accepted",
+      "why": "A request with actions=[] would navigate and render as if it had asked for nothing, instead of being refused before the navigation. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
+      "replace": "if !is_list || len(list) > MAX_ACTIONS {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when the MAX_ACTIONS bound goes",
+      "why": "One request could queue an unbounded list of actions on a page thread; the contract caps it at 100. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
+      "replace": "if !is_list || len(list) == 0 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "{\"type\":\"wait\",\"ms\":0}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_sessions_share_cookies_across_requests dies when the session id length bound goes",
+      "why": "Session ids key a server-wide table; an unbounded id lets one request pin arbitrary memory per session. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if len(id) == 0 || len(id) > MAX_SESSION_ID_BYTES {",
+      "replace": "if len(id) == 0 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_share_cookies_across_requests",
+      "expect_detail": "&session=ssssssss"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when an empty selector is accepted",
+      "why": "An empty selector reaches querySelector as a SyntaxError mid-run instead of a refusal before the navigation. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_string || (name == \"selector\" && s == \"\") {",
+      "replace": "if !is_string {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"click\",\"selector\":\"\"}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when a fractional ms is accepted",
+      "why": "An ms that is not whole would be truncated by the integer conversion the runner makes, running a different wait than asked. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\t\t\t   n > 1e9 ||\n\t\t\t\t   n != f64(i64(n)) {",
+      "replace": "\t\t\t\t   n > 1e9 {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"wait\",\"ms\":1.5}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when an action wait may exceed the server maximum",
+      "why": "A wait longer than the server maximum timeout would hold a page thread past the bound the operator configured. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\t\t\t   (name != \"y\" && n > f64(cfg.max_timeout_ms)) ||\n",
+      "replace": "",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"wait\",\"ms\":300001}]: want 400 actions_invalid"
+    },
+    {
+      "name": "serve_refuses_what_it_does_not_serve dies when a bad percent-encoding is not refused",
+      "why": "A malformed parameter would be read as whatever the decoder left (here an unknown wait) instead of being refused as malformed. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\tif !name_ok || !value_ok {",
+      "replace": "\t\tif false {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_refuses_what_it_does_not_serve",
+      "expect_detail": "wait=%ZZ: want 400 bad_request"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when a non-string text is accepted",
+      "why": "A number where the contract wants a string reaches the page as whatever JSON.parse made of it. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\t\t\tif !is_string || (name == \"selector\" && s == \"\") {",
+      "replace": "\t\t\t\tif name == \"selector\" && s == \"\" {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "[{\"type\":\"fill\",\"selector\":\"#name\",\"text\":1}]: want 400 actions_invalid"
+    },
+    {
+      "name": "fetch_abort_cancels_the_transfer dies when a cancelled transfer forgets its socket instead of closing it",
+      "why": "A cancel that unwatches the fd and drops it without close leaks one socket per aborted fetch and leaves the origin waiting on a connection nobody will use; the page sees nothing.",
+      "class": "lifetime",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "\terr := err\n\tclose_conn(t)\n",
+      "replace": "\terr := err\n\tif err == .Cancelled {\n\t\tif t.watcher.watched {\n\t\t\teventloop.unwatch_fd(t.loop, &t.watcher)\n\t\t}\n\t\tt.watcher = {}\n\t\tt.fd = -1\n\t} else {\n\t\tclose_conn(t)\n\t}\n",
+      "gate": "odin:pkg/runtime:lava_runtime.fetch_abort_cancels_the_transfer",
+      "expect_detail": "the abort left its connection open"
+    },
+    {
+      "name": "parse_destroy_churn_keeps_malloc_flat dies when destroy leaves the shim's hook alive",
+      "why": "The tokenizer hook the shim allocates per document would leak 144 bytes a page through libc malloc, which no tracking allocator sees.",
+      "class": "lifetime",
+      "source": "pkg/html/parser.odin",
+      "find": "\t\tlarva_html_hook_free(p.hook)\n",
+      "replace": "",
+      "gate": "odin:pkg/html:larva_html.parse_destroy_churn_keeps_malloc_flat",
+      "expect_detail": "parse/destroy rounds (slack 2048 bytes)"
+    },
+    {
+      "name": "serve_reports_failed_actions dies when a list of exactly MAX_ACTIONS is refused",
+      "why": "An off-by-one in the list bound would refuse the longest list the contract promises to run. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if !is_list || len(list) == 0 || len(list) > MAX_ACTIONS {",
+      "replace": "if !is_list || len(list) == 0 || len(list) >= MAX_ACTIONS {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
+      "expect_detail": "\"ms\":0}]: want 200  with"
+    },
+    {
+      "name": "serve_sessions_share_cookies_across_requests dies when a session id of exactly MAX_SESSION_ID_BYTES is refused",
+      "why": "An off-by-one in the id bound would refuse the longest id the contract accepts. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "if len(id) == 0 || len(id) > MAX_SESSION_ID_BYTES {",
+      "replace": "if len(id) == 0 || len(id) >= MAX_SESSION_ID_BYTES {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_share_cookies_across_requests",
+      "expect_detail": "a session id of exactly 128 bytes: want 200"
+    },
+    {
+      "name": "serve_refuses_what_it_does_not_serve dies when a malformed parameter name is not refused",
+      "why": "A parameter name that is not percent-encoded correctly would be read as whatever the decoder left (an unknown parameter) instead of being refused as malformed. The check runs on any HTTP client of lava serve, before its token is checked.",
+      "class": "security",
+      "source": "pkg/adapters/serve_contract.odin",
+      "find": "\t\tif !name_ok || !value_ok {",
+      "replace": "\t\tif !value_ok {",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_refuses_what_it_does_not_serve",
+      "expect_detail": "%ZZ=1: want 400 bad_request"
     }
   ]
 }

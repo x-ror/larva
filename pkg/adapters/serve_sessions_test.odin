@@ -80,8 +80,13 @@ serve_sessions_share_cookies_across_requests :: proc(t: ^testing.T) {
 	testing.expect_value(t, element_text(json_seed.body, "js"), "js:")
 
 	// __Host- without Secure is refused by the jar: the caller's error, not a page
-	// without the cookie. So are a session id with a space and a JSON array of numbers.
-	for extra in ([]string{"&cookies=__Host-x%3D1", "&session=a%20b", "&cookies=%5B1%5D"}) {
+	// without the cookie. So are a session id with a space, one past MAX_SESSION_ID_BYTES,
+	// and a JSON array of numbers.
+	long_session := strings.concatenate(
+		{"&session=", strings.repeat("s", MAX_SESSION_ID_BYTES + 1, context.temp_allocator)},
+		context.temp_allocator,
+	)
+	for extra in ([]string{"&cookies=__Host-x%3D1", "&session=a%20b", long_session, "&cookies=%5B1%5D"}) {
 		bad := render(port, origin.port, "/whoami", extra)
 		defer reply_destroy(&bad)
 		testing.expectf(
@@ -92,6 +97,70 @@ serve_sessions_share_cookies_across_requests :: proc(t: ^testing.T) {
 			describe(bad),
 		)
 	}
+
+	// An id of exactly MAX_SESSION_ID_BYTES is a session like any other: its login's
+	// cookies come back on its next request.
+	longest_id := long_session[:len(long_session) - 1]
+	longest := render(port, origin.port, "/login", longest_id)
+	defer reply_destroy(&longest)
+	testing.expectf(
+		t,
+		longest.status == 200,
+		"a session id of exactly %d bytes: want 200: %s",
+		MAX_SESSION_ID_BYTES,
+		describe(longest),
+	)
+	longest_again := render(port, origin.port, "/whoami", longest_id)
+	defer reply_destroy(&longest_again)
+	testing.expectf(
+		t,
+		element_text(longest_again.body, "hdr") == "sid=s1; vis=v1; pg=p1",
+		"a session id of exactly %d bytes lost its session: %s",
+		MAX_SESSION_ID_BYTES,
+		describe(longest_again),
+	)
+}
+
+// A served page's `<script src>` is fetched with the session's jar too, not the page's own:
+// the cookies request 1's response set ride on request 2's script request, HttpOnly
+// included, and a request with no session sends none.
+@(test)
+serve_sessions_send_cookies_with_script_requests :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+
+	login := render(port, origin.port, "/login", "&session=carol")
+	defer reply_destroy(&login)
+	testing.expectf(t, login.status == 200, "login: %s", describe(login))
+
+	page := render(port, origin.port, "/sub", "&session=carol")
+	defer reply_destroy(&page)
+	testing.expectf(t, page.status == 200, "sub: %s", describe(page))
+	testing.expectf(
+		t,
+		element_text(page.body, "sub") == "sub:sid=s1; vis=v1; pg=p1",
+		"the script request carried %q, not the session's cookies",
+		element_text(page.body, "sub"),
+	)
+
+	// The fixture's script ran and the echo works without a session: an empty Cookie,
+	// not a missing script, is what a broken jar would look like above.
+	bare := render(port, origin.port, "/sub")
+	defer reply_destroy(&bare)
+	testing.expect_value(t, element_text(bare.body, "sub"), "sub:")
 }
 
 // A session past its TTL, or the least recently used one past max_sessions, is
