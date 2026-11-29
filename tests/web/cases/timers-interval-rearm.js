@@ -6,6 +6,7 @@
 // The spins read the clock inside a timer callback, which Chrome's virtual time
 // freezes; recorded in real time:
 // web-oracle: real-time 2500
+// web-oracle: slow
 const events = [];
 const spin = (ms) => {
   const end = performance.now() + ms;

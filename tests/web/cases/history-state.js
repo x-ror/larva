@@ -69,21 +69,21 @@ const after = (ms, f) => new Promise((r) => setTimeout(() => r(f()), ms));
     history.back();
     print('back is queued ' + where());
   });
-  await after(100, () => {
+  await after(25, () => {
     print('after back ' + where() + ' ' + history.state);
     history.go(-2);
   });
-  await after(100, () => {
+  await after(25, () => {
     print('after go(-2) ' + where() + ' ' + history.state);
     history.forward();
   });
-  await after(100, () => {
+  await after(25, () => {
     print('after forward ' + where() + ' ' + history.state);
     history.pushState('fresh', '', '/p/fresh');
     print('push drops forward entries ' + where());
     history.forward();
   });
-  await after(100, () => {
+  await after(25, () => {
     print('forward past the end ' + where() + ' ' + history.state);
   });
 })();
