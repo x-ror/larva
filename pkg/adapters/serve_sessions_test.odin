@@ -94,6 +94,48 @@ serve_sessions_share_cookies_across_requests :: proc(t: ^testing.T) {
 	}
 }
 
+// A served page's `<script src>` is fetched with the session's jar too, not the page's own:
+// the cookies request 1's response set ride on request 2's script request, HttpOnly
+// included, and a request with no session sends none.
+@(test)
+serve_sessions_send_cookies_with_script_requests :: proc(t: ^testing.T) {
+	origin, ok := origin_start(t)
+
+	if !ok {
+		return
+	}
+
+	defer origin_stop(origin)
+	s, started := serve_start(t, {threads = 1})
+
+	if !started {
+		return
+	}
+
+	defer serve_stop(s)
+	port := s.server.port
+
+	login := render(port, origin.port, "/login", "&session=carol")
+	defer reply_destroy(&login)
+	testing.expectf(t, login.status == 200, "login: %s", describe(login))
+
+	page := render(port, origin.port, "/sub", "&session=carol")
+	defer reply_destroy(&page)
+	testing.expectf(t, page.status == 200, "sub: %s", describe(page))
+	testing.expectf(
+		t,
+		element_text(page.body, "sub") == "sub:sid=s1; vis=v1; pg=p1",
+		"the script request carried %q, not the session's cookies",
+		element_text(page.body, "sub"),
+	)
+
+	// The fixture's script ran and the echo works without a session: an empty Cookie,
+	// not a missing script, is what a broken jar would look like above.
+	bare := render(port, origin.port, "/sub")
+	defer reply_destroy(&bare)
+	testing.expect_value(t, element_text(bare.body, "sub"), "sub:")
+}
+
 // A session past its TTL, or the least recently used one past max_sessions, is
 // forgotten: its next request starts with an empty jar.
 @(test)

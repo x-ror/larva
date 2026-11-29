@@ -7092,6 +7092,16 @@
       "gate": "node-test:scripts/ci-scope.test.mjs",
       "test": "the process smokes and their shared helper are code",
       "expect_detail": "scripts/run-fetch-html-smoke.mjs classified as tooling: no smoke would run"
+    },
+    {
+      "name": "serve_sessions_send_cookies_with_script_requests dies when a script request takes the page's own jar",
+      "why": "A served page's <script src> would go out without the session's cookies (a logged-in crawl fetching its scripts logged out), while every page-only test still passes because there the page's own jar is the jar.",
+      "class": "isolation",
+      "source": "pkg/runtime/page_script.odin",
+      "find": "\t\tcookie_jar     = page.state.cookie_jar,\n",
+      "replace": "\t\tcookie_jar     = &page.state.own_cookie_jar,\n",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_send_cookies_with_script_requests",
+      "expect_detail": "the script request carried \"sub:\", not the session's cookies"
     }
   ]
 }
