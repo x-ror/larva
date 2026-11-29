@@ -5718,6 +5718,16 @@
       "replace": "\tdata := transmute([]byte)strings.truncate_to_byte(rec.input, 0)",
       "gate": "odin:pkg/html:larva_html.html5lib_corpus_matches_chrome",
       "expect_detail": "FAIL html5lib-domjs-unsafe-004.tree: differs from Chrome"
+    },
+    {
+      "name": "route-gates dies when the html5lib corpus stops routing pkg/html's tests",
+      "why": "make test-dom judges the hand cases only; a change to chrome.jsonl, the pins, a .dat or the gap lines would otherwise run nothing that judges the corpus under make gates.",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('tests/dom/html5lib/**'),\n    targets: ['make test-html-odin', 'make test-dom'],",
+      "replace": "    re: globToRe('tests/dom/html5lib/**'),\n    targets: ['make test-dom'],",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "the html5lib corpus and its tooling route pkg/html's Odin tests",
+      "expect_detail": "tests/dom/html5lib/chrome.jsonl does not route make test-html-odin"
     }
   ]
 }

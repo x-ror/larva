@@ -112,6 +112,22 @@ test('TLS, picohttpparser, and profile route http tests, smokes, and serve/web',
     assert.ok(pt.includes(g), g);
 });
 
+// The html5lib corpus is judged by pkg/html's in-process test, not by make test-dom
+// (hand cases only): its recordings, pins, inputs, gap lines and tooling must reach it.
+test('the html5lib corpus and its tooling route pkg/html\'s Odin tests', () => {
+  for (const p of [
+    'tests/dom/html5lib/chrome.jsonl',
+    'tests/dom/html5lib/lava-pins.jsonl',
+    'tests/dom/html5lib/tests1.dat',
+    'tests/dom/known-gaps.txt',
+    'scripts/lib/html5lib-corpus.mjs',
+    'scripts/gen-html5lib-cases.mjs',
+    'scripts/record-dom.mjs',
+  ]) {
+    assert.ok(routePaths([p]).targets.includes('make test-html-odin'), `${p} does not route make test-html-odin`);
+  }
+});
+
 test('pkg/http routes its own Odin tests and fetch smokes', () => {
   for (const p of [
     'pkg/http/content_coding.odin',
