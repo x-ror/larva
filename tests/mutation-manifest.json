@@ -1569,17 +1569,6 @@
       "expect_detail": "got:  \"atob !: DOMException InvalidCharacterError code string 5"
     },
     {
-      "name": "run-gates dies when a failing gate no longer sets a non-zero exit code",
-      "why": "make gates exists so a red gate cannot be hidden by a pipe's exit status (#360); returning status 0 on failure defeats the runner.",
-      "class": "gate",
-      "source": "scripts/run-gates.mjs",
-      "find": "  const status = failed ? failed.status : 0;",
-      "replace": "  const status = 0;",
-      "gate": "node-test:scripts/run-gates.test.mjs",
-      "test": "stops at the first failing target and exits non-zero",
-      "expect_detail": "expected exit 7, got 0"
-    },
-    {
       "name": "check-js-graph fixtures die when a non-literal require is accepted",
       "why": "A computed require id is how an internal module gets reached by a name nobody can grep for, and it leaves the graph below incomplete.",
       "class": "gate",
@@ -3485,7 +3474,7 @@
     },
     {
       "name": "the web oracle runner exits non-zero on a failing case",
-      "why": "make test-web is read by its exit status (CI, make gates); a summary that prints fails and exits 0 is a green gate.",
+      "why": "make test-web is read by its exit status (CI); a summary that prints fails and exits 0 is a green gate.",
       "class": "gate",
       "source": "scripts/run-web-oracle.mjs",
       "find": "process.exitCode = failed ? 1 : 0;",
@@ -5938,7 +5927,7 @@
     },
     {
       "name": "route-gates tests die when a routed gate is dropped from TIERS",
-      "why": "run-gates --all runs TIERS alone; a target the routing still asks for but TIERS lacks would silently never run in the full pass.",
+      "why": "A Makefile or workflow change expands to TIERS alone; a target the routing still asks for but TIERS lacks would silently never be named by that expansion.",
       "class": "gate",
       "source": "runtime/gates/route-gates.mjs",
       "find": "    'make test-odin',\n    'make test-odin-serial',\n  ],\n  L1: [",
@@ -6481,7 +6470,7 @@
     },
     {
       "name": "route-gates dies when the html5lib corpus stops routing pkg/html's tests",
-      "why": "make test-dom judges the hand cases only; a change to chrome.jsonl, the pins, a .dat or the gap lines would otherwise run nothing that judges the corpus under make gates.",
+      "why": "make test-dom judges the hand cases only; a change to chrome.jsonl, the pins, a .dat or the gap lines would otherwise route to nothing that judges the corpus.",
       "class": "gate",
       "source": "runtime/gates/route-gates.mjs",
       "find": "    re: globToRe('tests/dom/html5lib/**'),\n    targets: ['make test-html-odin', 'make test-dom'],",

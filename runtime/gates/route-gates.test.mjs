@@ -200,7 +200,7 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
     'pkg/runtime/crypto.odin',
     'pkg/runtime/js/internal/crypto/random.js',
     'pkg/runtime/js/internal/url.js',
-    'scripts/run-gates.mjs',
+    'scripts/check-actions.mjs',
     'agents/prompts/pr-gate.md',
     'bench/micro/url.js',
     'pkg/runtime/stdio_posix.odin',
@@ -236,8 +236,8 @@ test('every make target referenced by TIERS, ALWAYS, and ROUTES exists in Makefi
   }
 });
 
-// TIERS is what `run-gates --all` runs (scripts/run-gates.mjs): a target the routing can
-// ask for but TIERS lacks is one the full run silently never runs. Every tracked path is
+// TIERS is what a Makefile or workflow change expands to (__ALL__): a target the routing
+// can ask for but TIERS lacks is one that expansion silently never names. Every tracked path is
 // routed, so a target dropped from TIERS while a route still names it fails here.
 test('every gate a path or the always-set can route to is in TIERS', () => {
   // Routed forms TIERS holds under another name, or that are not gates of their own.
