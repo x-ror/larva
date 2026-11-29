@@ -63,7 +63,9 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           install-native: ${{ needs.scope.outputs.scope != 'docs' }}
           install-odin: ${{ needs.scope.outputs.scope != 'docs' }}
-          cache-native-deps: ${{ needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full' }}
+          # Nothing here links: `make check` type-checks only (it passes on a checkout
+          # with no .deps at all), and bin/lava is built once per run, in the test job.
+          cache-native-deps: 'false'
 
       - name: Type-check
         if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
@@ -79,23 +81,6 @@ jobs:
       - name: JavaScript lint and format
         if: needs.scope.outputs.scope != 'docs'
         run: make check-js
-
-      # The Window-profile oracle (tests/web): every case under `lava run` against its
-      # committed Chrome recording. Here rather than in the test job: it is the gate the
-      # Window-profile stages merge on, it needs only what this job
-      # already installs (JSC, Odin, node), and the build plus the run is ~30 s.
-      # No Chrome: recording is local.
-      - name: Web oracle (Chrome recordings)
-        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
-        run: make test-web
-
-      # The DOM oracle (tests/dom): each HTML case parsed by `lava html`, its tree dump
-      # and serialization against the committed Chrome recording. Beside test-web for
-      # the same reasons: the binary is already built, no Chrome is needed, and the
-      # suite is <1 s locally.
-      - name: DOM oracle (Chrome recordings)
-        if: needs.scope.outputs.scope == 'code' || needs.scope.outputs.scope == 'full'
-        run: make test-dom
 
       - name: Markdown lint
         run: make check-md
@@ -123,8 +108,24 @@ jobs:
           install-odin: 'true'
           cache-native-deps: 'true'
 
+      # The run's one bin/lava. Every later step that needs it reaches it through its
+      # make target's `build` prerequisite, which scripts/build.sh answers from its
+      # source stamp without relinking — and relinks if anything it hashes changed, so
+      # no step can run a stale binary. test-web and test-dom used to run in the checks
+      # job, which built the same -o:speed binary a second time (13–27 s of build in
+      # the two runs measured before the move).
       - name: Build
         run: make build
+
+      # The Window-profile oracle (tests/web): every case under `lava run` against its
+      # committed Chrome recording. No Chrome: recording is local.
+      - name: Web oracle (Chrome recordings)
+        run: make test-web
+
+      # The DOM oracle (tests/dom): each HTML case parsed by `lava html`, its tree dump
+      # and serialization against the committed Chrome recording.
+      - name: DOM oracle (Chrome recordings)
+        run: make test-dom
 
       # Each package's Odin tests, once, on the runner's thread pool (CLAUDE.md §6).
       - name: Test (Odin, cmd/lava)
