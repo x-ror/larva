@@ -9,8 +9,13 @@
 //   page    a synthetic 1.2 MB page — 12000 `<li>` and 6000 `<a href>` with text and
 //           attribute values that need escaping — the page the earlier serializer
 //           measurements in pkg/html were taken on.
-//   corpus  every document case of tests/dom (the hand cases and the html5lib corpus),
-//           each parsed once and serialized whole; time summed over the cases.
+//   corpus  every document (not fragment) case of the DOM oracle: the hand cases in
+//           tests/dom/cases and the html5lib corpus's, read out of the vendored
+//           tests/dom/html5lib/*.dat (the corpus has no case files since its move to
+//           chrome.jsonl), each parsed once and serialized whole; time summed over
+//           the cases. The set is the one the case files held — 1709 documents, the
+//           .dat inputs being byte for byte the old files — but read in .dat order,
+//           not file-name order.
 //
 // Within a launch the two arms alternate round by round (lexbor, odin, lexbor, …), so
 // drift hits both alike; each arm reports the median of its rounds. run.sh takes the
@@ -195,7 +200,95 @@ corpus_input :: proc() -> Input {
 		append(&in_.docs, parse(data))
 	}
 
+	dat_dir := "tests/dom/html5lib"
+	dats, derr := os.read_all_directory_by_path(dat_dir, context.allocator)
+
+	if derr != nil {
+		fmt.eprintfln("bench_html: cannot read %s: %v", dat_dir, derr)
+		os.exit(1)
+	}
+
+	dat_names: [dynamic]string
+
+	for e in dats {
+		if strings.has_suffix(e.name, ".dat") {
+			append(&dat_names, e.fullpath)
+		}
+	}
+
+	slice.sort(dat_names[:])
+
+	for path in dat_names {
+		text, rerr := os.read_entire_file(path, context.allocator)
+
+		if rerr != nil {
+			fmt.eprintfln("bench_html: cannot read %s: %v", path, rerr)
+			os.exit(1)
+		}
+
+		for doc in dat_documents(string(text)) {
+			in_.bytes += len(doc)
+			append(&in_.docs, parse(transmute([]byte)doc))
+		}
+	}
+
 	return in_
+}
+
+// The document inputs of one html5lib .dat file: each test's #data, except a fragment
+// test's (#document-fragment), a scripting-on test's and one starting with a BOM — the
+// document cases the corpus has (scripts/lib/html5lib-corpus.mjs generate, which
+// pkg/html's corpus test mirrors exactly; this is a bench's reading, not the oracle's).
+// A test starts at a #data line at the top or after a blank line; only #errors ends
+// its data.
+dat_documents :: proc(text: string) -> []string {
+	docs: [dynamic]string
+	lines := strings.split(text, "\n")
+	data: [dynamic]string
+	in_data, skip, open := false, false, false
+
+	flush :: proc(docs: ^[dynamic]string, data: []string, skip: bool) {
+		doc := strings.join(data, "\n")
+
+		if skip || strings.has_prefix(doc, "\xef\xbb\xbf") {
+			delete(doc)
+			return
+		}
+
+		append(docs, doc)
+	}
+
+	for line, i in lines {
+		if line == "#data" && (i == 0 || lines[i - 1] == "") {
+			if open {
+				flush(&docs, data[:], skip)
+			}
+
+			clear(&data)
+			in_data, skip, open = true, false, true
+			continue
+		}
+
+		if in_data {
+			if line == "#errors" {
+				in_data = false
+			} else {
+				append(&data, line)
+			}
+
+			continue
+		}
+
+		if line == "#document-fragment" || line == "#script-on" {
+			skip = true
+		}
+	}
+
+	if open {
+		flush(&docs, data[:], skip)
+	}
+
+	return docs[:]
 }
 
 parse :: proc(data: []byte) -> html.Parser {
