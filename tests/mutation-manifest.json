@@ -7122,7 +7122,7 @@
       "replace": "",
       "gate": "node-test:scripts/check-odin-graph.test.mjs",
       "test": "layer: an import the table does not allow",
-      "expect_detail": "layer: an import the table does not allow"
+      "expect_detail": "an upward import was not reported"
     },
     {
       "name": "check-odin-graph fixtures die when any file may import testutil",
@@ -7133,7 +7133,7 @@
       "replace": "!TEST_ONLY.includes(target)",
       "gate": "node-test:scripts/check-odin-graph.test.mjs",
       "test": "layer: only a test may import testutil",
-      "expect_detail": "layer: only a test may import testutil"
+      "expect_detail": "a production file's testutil import was not reported"
     },
     {
       "name": "check-odin-graph fixtures die when a test import keeps an edge alive",
@@ -7144,7 +7144,7 @@
       "replace": "used.add(",
       "gate": "node-test:scripts/check-odin-graph.test.mjs",
       "test": "stale: an edge no source uses, a test file not counting",
-      "expect_detail": "stale: an edge no source uses, a test file not counting"
+      "expect_detail": "a test import kept the edge alive"
     },
     {
       "name": "check-odin-graph CLI dies when violations exit 0",
@@ -7155,7 +7155,7 @@
       "replace": "",
       "gate": "node-test:scripts/check-odin-graph.test.mjs",
       "test": "the CLI prints each violation and exits 1",
-      "expect_detail": "the CLI prints each violation and exits 1"
+      "expect_detail": "violations exited 0"
     },
     {
       "name": "tls_sessions_stay_in_their_session dies when a session's tickets are not resumed",

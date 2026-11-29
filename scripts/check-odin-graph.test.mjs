@@ -48,7 +48,11 @@ test('the real tree is clean', () => {
 
 test('layer: an import the table does not allow', () => {
   const up = 'package low\nimport "lava:pkg/high"\n';
-  assert.deepEqual(check({ 'pkg/low/up.odin': up }), ['layer pkg/low/up.odin:2']);
+  assert.deepEqual(
+    check({ 'pkg/low/up.odin': up }),
+    ['layer pkg/low/up.odin:2'],
+    'an upward import was not reported',
+  );
 });
 
 test('layer: a test file is held to its layer too', () => {
@@ -58,7 +62,11 @@ test('layer: a test file is held to its layer too', () => {
 
 test('layer: only a test may import testutil', () => {
   const src = 'package low\nimport "lava:pkg/testutil"\n';
-  assert.deepEqual(check({ 'pkg/low/x.odin': src }), ['layer pkg/low/x.odin:2']);
+  assert.deepEqual(
+    check({ 'pkg/low/x.odin': src }),
+    ['layer pkg/low/x.odin:2'],
+    "a production file's testutil import was not reported",
+  );
 });
 
 test('unlisted: a package the table does not name', () => {
@@ -80,7 +88,7 @@ test('stale: an edge no source uses, a test file not counting', () => {
     'pkg/high/high.odin': 'package high\n',
     'pkg/high/high_test.odin': 'package high\nimport "lava:pkg/low"\n',
   };
-  assert.deepEqual(check(overrides), ['stale pkg/high']);
+  assert.deepEqual(check(overrides), ['stale pkg/high'], 'a test import kept the edge alive');
 });
 
 test('stale: a listed package with no source', () => {
@@ -112,7 +120,7 @@ test('the CLI prints each violation and exits 1', () => {
   try {
     const cli = join(import.meta.dirname, 'check-odin-graph.mjs');
     const bad = spawnSync(process.execPath, [cli, root], { encoding: 'utf8', timeout: 60_000 });
-    assert.equal(bad.status, 1, bad.stderr);
+    assert.equal(bad.status, 1, `violations exited ${bad.status}: ${bad.stderr}`);
     assert.match(bad.stderr, /unlisted: pkg\/low /);
     const good = spawnSync(process.execPath, [cli, ROOT], { encoding: 'utf8', timeout: 60_000 });
     assert.equal(good.status, 0, good.stderr);
