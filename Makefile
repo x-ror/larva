@@ -290,11 +290,21 @@ test-adapters-odin: native-deps
 test-jsc-odin: native-deps
 	$(ODIN) test pkg/jsc -collection:lava=.
 
+# The packages whose Odin tests fail on a leak or a bad free. core/testing only reports
+# one unless ODIN_TEST_FAIL_ON_BAD_MEMORY is set (a #config, so -define, not an
+# environment variable). Their own targets and `make test-one` both read this list, so a
+# test run alone is held to what its package's target holds it to: test-one without it
+# printed "+++ leak 64.00KiB" and then "The test was successful", rc 0.
+LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls pkg/http/proxy
+LEAK_DEFINE := -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+leak_define = $(if $(filter $(1),$(LEAK_CHECKED_PKGS)),$(LEAK_DEFINE))
+
 # Only the named tests: `make test-one T=a,b`. ODIN_TEST_NAMES wants package-qualified
 # names, and the package clause is not the directory name (cmd/lava is `main`,
 # pkg/runtime `lava_runtime`), so it is read from the sources. The package is the one
 # whose *_test.odin declares the first name; every name must live there (one binary).
-# PKG=<dir> skips the lookup.
+# PKG=<dir> skips the lookup. A package in LEAK_CHECKED_PKGS gets LEAK_DEFINE
+# (scripts/make-test-one.test.mjs).
 PKG ?=
 test-one: native-deps
 	@test -n "$(T)" || { echo 'make test-one: set T=<test>[,<test>...]' >&2; exit 2; }
@@ -305,10 +315,13 @@ test-one: native-deps
 		test -n "$$f" || { echo "make test-one: no *_test.odin declares $$first (set PKG=<dir>)" >&2; exit 2; }; \
 		pkg=$${f%/*}; \
 	fi; \
+	pkg=$${pkg%/}; \
+	leak=; \
+	case ' $(LEAK_CHECKED_PKGS) ' in *" $$pkg "*) leak='$(LEAK_DEFINE)' ;; esac; \
 	ns=$$(sed -n 's/^package \([A-Za-z_0-9]*\).*/\1/p' $$pkg/*.odin | head -1); \
 	names=$$(printf '%s' '$(T)' | sed "s/[^,][^,]*/$$ns.&/g"); \
-	echo "$(ODIN) test $$pkg -collection:lava=. -define:ODIN_TEST_NAMES=$$names"; \
-	$(ODIN) test $$pkg -collection:lava=. -define:ODIN_TEST_NAMES=$$names
+	echo "$(ODIN) test $$pkg -collection:lava=. -define:ODIN_TEST_NAMES=$$names $$leak"; \
+	$(ODIN) test $$pkg -collection:lava=. -define:ODIN_TEST_NAMES=$$names $$leak
 
 # The serial lane: every @(test) of the *_serial_test.odin files, per package, plus two
 # shared-thread canaries, on ONE runner thread; it fails unless the runner reports
@@ -336,7 +349,7 @@ test-runtime-odin: native-deps
 # none of them leaves anything behind. lexbor's own malloc is outside what this sees;
 # make test-odin-serial counts it (pkg/html/parser_serial_test.odin, which skips here).
 test-html-odin: native-deps
-	$(ODIN) test pkg/html -collection:lava=. -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	$(ODIN) test pkg/html -collection:lava=. $(call leak_define,pkg/html)
 
 # Links system zlib, brotlidec and zstd; the expectations are recorded Chrome output
 # (pkg/http/testdata/content-coding). Linux only, as the transport is, and run by `make
@@ -347,10 +360,10 @@ test-html-odin: native-deps
 # Larva's against Chrome 158's recording (tests/tls). native-deps first: pkg/http and
 # pkg/tls link the BoringSSL archives.
 test-http-odin: native-deps
-	$(ODIN) test pkg/http -collection:lava=. -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
-	$(ODIN) test pkg/http/cookie -collection:lava=. -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
-	$(ODIN) test pkg/tls -collection:lava=. -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
-	$(ODIN) test pkg/http/proxy -collection:lava=. -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	$(ODIN) test pkg/http -collection:lava=. $(call leak_define,pkg/http)
+	$(ODIN) test pkg/http/cookie -collection:lava=. $(call leak_define,pkg/http/cookie)
+	$(ODIN) test pkg/tls -collection:lava=. $(call leak_define,pkg/tls)
+	$(ODIN) test pkg/http/proxy -collection:lava=. $(call leak_define,pkg/http/proxy)
 
 # `lava fetch` end to end (DOM stage 3c): tests/dom navigation cases served behind a
 # redirect, compressed, with their Content-Type; stdout must equal each case's Chrome

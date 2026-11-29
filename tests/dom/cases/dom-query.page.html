@@ -34,12 +34,12 @@ log('collection ' + document.getElementsByClassName('card').namedItem('s2').id +
 try {
   document.querySelector('a[');
 } catch (e) {
-  log('invalid ' + e.name + ' ' + e.constructor.name);
+  log('invalid ' + e.name + ' ' + e.constructor.name + ': ' + e.message);
 }
 try {
   document.querySelector();
 } catch (e) {
-  log('missing ' + e.constructor.name);
+  log('missing ' + e.constructor.name + ': ' + e.message);
 }
 var made = document.createElement('div');
 made.innerHTML = '<span class="x">in</span>';

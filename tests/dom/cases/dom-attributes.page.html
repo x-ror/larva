@@ -32,7 +32,7 @@ try {
 try {
   a.getAttribute();
 } catch (e) {
-  log('missing argument ' + e.constructor.name);
+  log('missing argument ' + e.constructor.name + ': ' + e.message);
 }
 a.setAttribute('quote', 'say "hi" & <bye>');
 log('escaped ' + a.outerHTML);

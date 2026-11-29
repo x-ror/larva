@@ -7391,6 +7391,57 @@
       "replace": "\tif path == \"\" {",
       "gate": "odin:pkg/http/cookie:larva_cookie.default_path_of_an_empty_or_relative_path_is_the_root",
       "expect_detail": "Invalid slice indices: 0:-1"
+    },
+    {
+      "name": "h2_fetch_through_a_connect_tunnel dies when a proxied fetch connects straight to the origin",
+      "why": "The origin is on loopback and reachable without the proxy, so a transport that ignores Request.proxy still gets its HTTP/2 answer; only the tunnel's own record of the CONNECT and the bytes it relayed shows the fetch went through it.",
+      "class": "security",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "\treturn t.proxy.host != \"\"",
+      "replace": "\treturn false",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_through_a_connect_tunnel",
+      "expect_detail": "the fetch went around it"
+    },
+    {
+      "name": "h2_fetch_follows_a_redirect_with_its_cookie dies when request_fields stops dropping HTTP/2's connection-specific fields",
+      "why": "RFC 9113 §8.2.2 makes a request carrying Keep-Alive, Proxy-Connection, Upgrade or a non-trailers TE malformed, and a strict server resets the stream; Chrome sends none of them over h2.",
+      "class": "parity",
+      "source": "pkg/http/request.odin",
+      "find": "(h2 && is_connection_specific(h.name))",
+      "replace": "false",
+      "gate": "odin:pkg/http:larva_http.h2_fetch_follows_a_redirect_with_its_cookie",
+      "expect_detail": "connection-specific \"keep-alive\" reached the server"
+    },
+    {
+      "name": "abort-any dies when AbortSignal.any stops checking that every element is an AbortSignal",
+      "why": "Without the brand check a plain object in the list still throws, from the private-field read in signalAborted, but with JSC's message instead of Blink's; only the printed message tells the two apart.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/abort.js",
+      "find": "      if (!isSignal(list[i])) {",
+      "replace": "      if (false) {",
+      "gate": "web:abort-any",
+      "expect_detail": "got:  \"any([{}]) threw TypeError: Cannot access invalid private field"
+    },
+    {
+      "name": "dom-mutation.page dies when appendChild stops checking that its argument is a Node",
+      "why": "A string handed to appendChild still throws a TypeError further down, with a generic message; Blink's is \"parameter 1 is not of type 'Node'\", which only the printed message pins.",
+      "class": "parity",
+      "source": "pkg/runtime/js/internal/dom.js",
+      "find": "      checkNode(node, 'Node', 'appendChild', 1);\n",
+      "replace": "",
+      "gate": "dom:dom-mutation.page",
+      "expect_detail": "got:  \"not a node TypeError: Failed to execute 'appendChild' on 'Node': The operation failed."
+    },
+    {
+      "name": "make-test-one.test.mjs dies when make test-one stops passing a leak-checked package its leak define",
+      "why": "Without ODIN_TEST_FAIL_ON_BAD_MEMORY core/testing prints the leak and still reports success, so a leak-pinned test run alone passes with the leak in and a by-hand mutation of it reads as a survivor.",
+      "class": "gate",
+      "source": "Makefile",
+      "find": "\tcase ' $(LEAK_CHECKED_PKGS) ' in *\" $$pkg \"*) leak='$(LEAK_DEFINE)' ;; esac; \\\n",
+      "replace": "",
+      "gate": "node-test:scripts/make-test-one.test.mjs",
+      "test": "a leak-checked package found from the test name gets the leak define",
+      "expect_detail": "no -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true in: test pkg/tls"
     }
   ]
 }
