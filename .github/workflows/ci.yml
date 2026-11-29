@@ -200,9 +200,19 @@ jobs:
   # shard) — the safety net for whatever a PR's diff could not see, such as a shared
   # helper a gate imports. A manual run with `mutation: changed` runs the PR shape on
   # the dispatched ref.
+  #
+  # The pull-request job does not block a merge yet (continue-on-error). Measured on
+  # this layout (x-ror/larva CI, ubuntu-latest, 4 cores): the full manifest is 6–9 min
+  # per shard (three dispatched runs); the changed job is 19.5 min when the runner
+  # itself changed (all 658 entries, one run) and about 1.7 s per selected entry
+  # otherwise, which the last 7 master commits put at 31–360 entries (1–11 min). And one
+  # entry has gone SURVIVED on CI and nowhere else
+  # (dom_wrapper_class_parent_outlives_its_page, a probabilistic use-after-free pin: 1
+  # of 3 CI runs, 0 of 8 local). Make it blocking once both are settled.
   mutation-changed:
     name: Mutation gate (changed)
     needs: scope
+    continue-on-error: true
     if: >-
       needs.scope.outputs.scope != 'docs' &&
       (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mutation == 'changed'))
