@@ -2128,6 +2128,24 @@
       "expect_detail": "pkg/http/content_coding.odin"
     },
     {
+      "name": "route-gates.test.mjs dies when xhr.js stops routing its gates",
+      "why": "xhr.js is fetch's page-facing sibling; unrouted, an edit to it skips the Chrome web cases and the h2 page-fetch smoke that exercise it.",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    re: globToRe('**/js/internal/xhr.js'),",
+      "replace": "    re: globToRe('**/js/internal/xhr-none.js'),",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "expect_detail": "xhr.js"
+    },
+    {
+      "name": "route-gates.test.mjs dies when pkg/http stops routing test-page-fetch-h2-smoke",
+      "why": "pkg/http carries the HTTP/2 client; without the h2 page-fetch smoke a change to it never reaches a real h2 origin before merge.",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "'make test-fetch-html-smoke', 'make test-page-fetch-h2-smoke'],",
+      "replace": "'make test-fetch-html-smoke'],",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "expect_detail": "pkg/http/content_coding.odin"
+    },
+    {
       "name": "sdk-diff.test.mjs dies when matchesPin stops comparing the compiler commit with the pin",
       "why": "CI's `odin-env --check` would pass any compiler whose tag matches, so a drifted toolchain could build CI while the pin says otherwise.",
       "source": "scripts/lib/odin-pin.mjs",
@@ -2421,6 +2439,15 @@
       "replace": "\t\t\treturn clear_timeout(loop, id)\n",
       "gate": "odin:pkg/runtime/eventloop:eventloop.clear_owned_immediate_respects_owner",
       "expect_detail": "foreign owner must not cancel an immediate"
+    },
+    {
+      "name": "clear_owned_ready_timer_respects_owner dies when the ready-timer owner check is dropped",
+      "why": "A 0 ms timer sits in the ready queue, not the heap; a foreign id reaching clear_timeout there cancels it and runs its dispose (#92).",
+      "source": "pkg/runtime/eventloop/loop.odin",
+      "find": "\t\treturn queue.get_ptr(&loop.ready_timers, i).dispose == owner && clear_timeout(loop, id)\n",
+      "replace": "\t\treturn clear_timeout(loop, id)\n",
+      "gate": "odin:pkg/runtime/eventloop:eventloop.clear_owned_ready_timer_respects_owner",
+      "expect_detail": "foreign owner must not cancel a 0ms ready timer"
     },
     {
       "name": "clear_owned_running_timer_respects_owner dies when the running-handle owner check is dropped",
@@ -2729,7 +2756,7 @@
       "find": "\t\t\tloop.resume_timers = true\n",
       "replace": "\t\t\tif true {\n\t\t\t\tbreak\n\t\t\t}\n",
       "gate": "odin:pkg/runtime/eventloop:eventloop.suspended_timers_phase_resumes_the_same_turn",
-      "expect_detail": "expected len(actual) to be 2, got 4"
+      "expect_detail": "expected len(actual) to be 1, got 3"
     },
     {
       "name": "suspended_timers_phase_resumes_the_same_turn dies when the resumed phase recomputes its sequence limit",
@@ -2738,7 +2765,7 @@
       "find": "resuming ? loop.resume_seq_limit : loop.next_sequence",
       "replace": "loop.next_sequence",
       "gate": "odin:pkg/runtime/eventloop:eventloop.suspended_timers_phase_resumes_the_same_turn",
-      "expect_detail": "expected len(actual) to be 6, got 7"
+      "expect_detail": "expected len(actual) to be 5, got 6"
     },
     {
       "name": "suspended_timers_phase_resumes_the_same_turn dies when a resumed tick drains cross-thread completions first",

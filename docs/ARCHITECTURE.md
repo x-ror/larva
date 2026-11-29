@@ -62,8 +62,8 @@ Two design decisions shape the whole system:
                 │                                     │
 ┌───────────────▼─────────────┐      ┌────────────────▼─────────────────┐
 │  pkg/jsc  (engine FFI)       │      │  pkg/runtime/eventloop            │
-│   bindings_{linux,darwin,    │      │   loop.odin   phases, timers,     │
-│     windows}.odin            │      │     microtasks, async handoff     │
+│   bindings_{linux,darwin,    │      │   loop.odin   timers, poll,       │
+│     windows}.odin            │      │     immediates, async handoff     │
 │   jsc_init* (Windows bring-  │      │   loop_{linux,darwin,windows}     │
 │     up + locked typed-array) │      │     io_uring/epoll · kqueue · IOCP│
 └──────────────────────────────┘      └───────────────────────────────────┘
@@ -77,11 +77,16 @@ Two design decisions shape the whole system:
 
 The strongest part of the system, and the right thing to have gotten right first.
 
-- **Node-faithful phases.** `run_once` (`loop.odin`) runs the canonical order:
-  next-tick → microtasks → timers → poll (I/O completions, then block) → check
-  (`setImmediate`) → close. Each phase uses a _sequence limit_ so callbacks queued
-  _during_ a phase defer to the next iteration — this is what makes ordering
-  deterministic and matchable against Node.
+- **One turn per `run_once`** (`loop.odin`): cross-thread completions
+  (`drain_async`) → timers → poll (I/O completions; block only when nothing else
+  is queued) → `drain_async` again for anything posted during the poll → check
+  (internal immediates). Timers and immediates each run under a _sequence limit_,
+  so a callback queued during the phase waits for the next turn — a 0 ms chain
+  cannot starve I/O. The loop has no microtask queue of its own: JSC drains its
+  queue as each call into JS returns, which is the checkpoint after every task.
+  A timers phase suspended mid-turn by the CPU quantum (`resume_timers`) resumes
+  on the next tick with the same limit and skips the leading `drain_async`, so
+  nothing runs between two of its tasks that would not have run there unsliced.
 - **Timers run as HTML timer tasks, as Chrome runs them** (#103). A timer waits in
   a binary min-heap keyed on `(due_ms, seq)` (`timer_heap_*`, O(log n), ties in
   creation order) until it is due, then is queued on `ready_timers`; a 0 ms timer

@@ -56,8 +56,8 @@ Everything below still binds in fix mode.
   typed-array views _after_ argument coercion (coercion can run JS and detach).
 - **`_Bool` returns are `-> bool`**, never `b32`.
 - **Off-loop work** touches only its own request payload; completion returns via
-  `post_async`, and if the callback must observe Node's I/O phase ordering, re-queue
-  through `queue_io_callback` rather than firing from the async drain.
+  `post_async`, and JS values are materialized only in that callback, which
+  `drain_async` runs on the loop thread (before the timers phase and after poll).
 - **Every platform still compiles.** Add the `when ODIN_OS` stub; a stub returns an
   honest unsupported error.
 - **Embedded JS** uses `primordials` and adds nothing to `globalThis`. Errors
