@@ -2,7 +2,6 @@
 package larva_http
 
 import "base:runtime"
-import "core:c"
 import "core:net"
 import "core:slice"
 import "core:strings"
@@ -13,7 +12,7 @@ import cookie "lava:pkg/http/cookie"
 import proxy "lava:pkg/http/proxy"
 import pico "lava:pkg/picohttpparser"
 import profile "lava:pkg/profile"
-import openssl "lava:pkg/tls"
+import tls "lava:pkg/tls"
 
 // One exchange per connection, redirects followed on a new connection: HTTP/1.1 with
 // `Connection: close`, or HTTP/2 (h2_linux.odin) when the server picks h2 by ALPN, one
@@ -90,16 +89,6 @@ Body_Mode :: enum {
 }
 
 @(private = "file")
-IO :: enum {
-	Ok,
-	Would_Block_Read,
-	Would_Block_Write,
-	Closed, // an orderly end: TCP EOF in the clear, or a TLS close_notify
-	Unclean_EOF, // TLS without close_notify: no proof the peer meant to stop there
-	Failed,
-}
-
-@(private = "file")
 Transfer :: struct {
 	loop:        ^eventloop.Loop,
 	allocator:   runtime.Allocator,
@@ -111,7 +100,7 @@ Transfer :: struct {
 	max_body:    int,
 	// Borrowed from the Request's session; nil for none.
 	jar:         ^cookie.Jar,
-	tickets:     ^openssl.Session_Cache,
+	tickets:     ^tls.Session_Cache,
 	client:      ^profile.Client_Profile,
 	proxy:       proxy.Proxy, // owned; host "" for none
 	url_text:    string,
@@ -124,7 +113,7 @@ Transfer :: struct {
 	decode:      ^Decode_Job,
 	fd:          linux.Fd,
 	watcher:     eventloop.IO_Watcher,
-	ssl:         openssl.SSL,
+	tls:         tls.Client,
 	out:         [dynamic]byte,
 	out_off:     int,
 	head:        [dynamic]byte,
@@ -491,10 +480,7 @@ tunnel_read :: proc(t: ^Transfer) {
 
 @(private = "file")
 start_tls :: proc(t: ^Transfer) {
-	t.ssl = openssl.tls_new_client(uintptr(t.fd), t.url.host, &t.client.tls, t.tickets)
-
-	if t.ssl == nil {
-		openssl.ERR_clear_error()
+	if !tls.client_init(&t.tls, uintptr(t.fd), t.url.host, &t.client.tls, t.tickets) {
 		finish(t, .TLS)
 		return
 	}
@@ -505,32 +491,24 @@ start_tls :: proc(t: ^Transfer) {
 
 @(private = "file")
 handshake :: proc(t: ^Transfer) {
-	openssl.ERR_clear_error()
-	ret := openssl.SSL_connect(t.ssl)
-
-	if ret == 1 {
+	#partial switch tls.client_handshake(&t.tls) {
+	case .Ok:
 		// The ALPN list offers h2 first (the profile's, Chrome's); a server that picks
 		// it gets HTTP/2, one that picks http/1.1 or nothing gets HTTP/1.1.
-		if openssl.tls_alpn_selected(t.ssl) == "h2" {
+		if tls.client_alpn(&t.tls) == "h2" {
 			start_h2(t)
 		} else {
 			start_write(t)
 		}
-
-		return
-	}
-
-	switch openssl.SSL_get_error(t.ssl, ret) {
-	case openssl.SSL_ERROR_WANT_READ:
+	case .Would_Block_Read:
 		if !watch(t, .Read) {
 			finish(t, .TLS)
 		}
-	case openssl.SSL_ERROR_WANT_WRITE:
+	case .Would_Block_Write:
 		if !watch(t, .Write) {
 			finish(t, .TLS)
 		}
 	case:
-		openssl.ERR_clear_error()
 		finish(t, .TLS)
 	}
 }
@@ -797,23 +775,16 @@ read :: proc(t: ^Transfer) {
 			on_eof(t, io == .Closed)
 			return
 		case .Failed:
-			finish(t, .TLS if t.ssl != nil else .Read)
+			finish(t, .TLS if tls.client_live(&t.tls) else .Read)
 			return
 		}
 	}
 }
 
 @(private = "file")
-send :: proc(t: ^Transfer, data: []byte) -> (n: int, io: IO) {
-	if t.ssl != nil {
-		openssl.ERR_clear_error()
-		ret := openssl.SSL_write(t.ssl, raw_data(data), c.int(min(len(data), int(max(c.int)))))
-
-		if ret > 0 {
-			return int(ret), .Ok
-		}
-
-		return 0, ssl_io(t, ret)
+send :: proc(t: ^Transfer, data: []byte) -> (n: int, io: tls.IO) {
+	if tls.client_live(&t.tls) {
+		return tls.client_write(&t.tls, data)
 	}
 
 	sent, err := linux.send(t.fd, data, {.NOSIGNAL})
@@ -828,16 +799,9 @@ send :: proc(t: ^Transfer, data: []byte) -> (n: int, io: IO) {
 }
 
 @(private = "file")
-recv :: proc(t: ^Transfer, buf: []byte) -> (n: int, io: IO) {
-	if t.ssl != nil {
-		openssl.ERR_clear_error()
-		ret := openssl.SSL_read(t.ssl, raw_data(buf), c.int(len(buf)))
-
-		if ret > 0 {
-			return int(ret), .Ok
-		}
-
-		return 0, ssl_io(t, ret)
+recv :: proc(t: ^Transfer, buf: []byte) -> (n: int, io: tls.IO) {
+	if tls.client_live(&t.tls) {
+		return tls.client_read(&t.tls, buf)
 	}
 
 	got, err := linux.recv(t.fd, buf, {})
@@ -849,29 +813,6 @@ recv :: proc(t: ^Transfer, buf: []byte) -> (n: int, io: IO) {
 	}
 
 	return 0, .Failed
-}
-
-// ssl_io maps a failed SSL_read/SSL_write. A close_notify is an orderly end. A peer that
-// closes TCP without one is common, but proves nothing: anyone on the path can forge the
-// FIN, so on_eof accepts it only where the framing shows the body was complete. Anything
-// else — a reset, a record that fails to authenticate — is a failure.
-@(private = "file")
-ssl_io :: proc(t: ^Transfer, ret: c.int) -> IO {
-	e := openssl.SSL_get_error(t.ssl, ret)
-	openssl.ERR_clear_error()
-	switch e {
-	case openssl.SSL_ERROR_WANT_READ:
-		return .Would_Block_Read
-	case openssl.SSL_ERROR_WANT_WRITE:
-		return .Would_Block_Write
-	case openssl.SSL_ERROR_ZERO_RETURN:
-		return .Closed
-	case openssl.SSL_ERROR_SYSCALL:
-		// BoringSSL reports a TCP close without close_notify here, with a zero return.
-		return .Unclean_EOF if ret == 0 else .Failed
-	}
-
-	return .Failed
 }
 
 // feed takes response bytes. false means the transfer is finished (or redirected) and
@@ -1290,10 +1231,7 @@ close_conn :: proc(t: ^Transfer) {
 	t.watcher = {}
 	h2_close(&t.h2)
 
-	if t.ssl != nil {
-		openssl.SSL_free(t.ssl)
-		t.ssl = nil
-	}
+	tls.client_destroy(&t.tls)
 
 	if t.fd >= 0 {
 		linux.close(t.fd)

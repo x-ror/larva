@@ -10,7 +10,7 @@ import win "core:sys/windows"
 // hook bridges the gap: it reads the Windows system "ROOT" (trusted roots) and
 // "CA" (intermediate) stores via CryptoAPI and adds each DER certificate to the
 // OpenSSL context's X509_STORE. It runs once, when the shared SSL_CTX is built
-// (tls_client_ctx). Best-effort and additive — it never removes or weakens
+// (client_ctx). Best-effort and additive — it never removes or weakens
 // verification; certs already provided via SSL_CERT_FILE remain in force.
 
 // The CryptoAPI cert-store calls and CERT_CONTEXT come from core:sys/windows
@@ -18,7 +18,8 @@ import win "core:sys/windows"
 // (pass nil) and the store name ("ROOT", "CA", ...); CertEnumCertificatesInStore
 // returns the next cert and frees the one passed in, and nil ends the walk.
 
-tls_load_platform_roots :: proc(ctx: SSL_CTX) {
+@(private)
+load_platform_roots :: proc(ctx: SSL_CTX) {
 	store := SSL_CTX_get_cert_store(ctx)
 
 	if store == nil {

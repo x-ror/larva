@@ -13,7 +13,7 @@ import profile "lava:pkg/profile"
 
 // Larva's ClientHello against Chrome 158's (#6). The oracle is Chrome's own ClientHello,
 // recorded raw by scripts/record-tls-hello.mjs (a local TCP echo, Chrome for Testing
-// 158 headless) into tests/tls/. Larva's is captured without a server: tls_new_client
+// 158 headless) into tests/tls/. Larva's is captured without a server: new_client
 // on one end of a socketpair, one SSL_connect step (which writes the ClientHello and
 // then wants to read), and the bytes read off the other end.
 //
@@ -209,7 +209,7 @@ ja4 :: proc(h: Hello) -> string {
 	return fmt.tprintf("%s_%s_%s", a, sha12(hex_list(ciphers, true)), sha12(c))
 }
 
-// larva_hello captures the ClientHello tls_new_client sends for `host`.
+// larva_hello captures the ClientHello new_client sends for `host`.
 @(private = "file")
 larva_hello :: proc(t: ^testing.T, host: string) -> (rec: []u8, ok: bool) {
 	fds: [2]posix.FD
@@ -222,9 +222,9 @@ larva_hello :: proc(t: ^testing.T, host: string) -> (rec: []u8, ok: bool) {
 	defer posix.close(fds[1])
 	// Non-blocking, so SSL_connect writes the ClientHello and returns WANT_READ.
 	posix.fcntl(fds[0], .SETFL, posix.O_NONBLOCK)
-	ssl := tls_new_client(uintptr(fds[0]), host, &profile.default_profile().tls)
+	ssl := new_client(uintptr(fds[0]), host, &profile.default_profile().tls)
 
-	if !testing.expect(t, ssl != nil, "tls_new_client failed") {
+	if !testing.expect(t, ssl != nil, "new_client failed") {
 		return
 	}
 

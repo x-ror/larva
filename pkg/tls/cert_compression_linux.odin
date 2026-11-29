@@ -20,12 +20,13 @@ foreign brotlidec {
 	BrotliDecoderDecompress :: proc(encoded_size: c.size_t, encoded: [^]u8, decoded_size: ^c.size_t, decoded: [^]u8) -> c.int ---
 }
 
-// tls_brotli_decompress is the decompressor registered with
+// brotli_decompress is the decompressor registered with
 // SSL_CTX_add_cert_compression_alg. BoringSSL bounds uncompressed_len before calling
 // (it rejects a claimed size over its certificate-list limit), and the output must be
 // exactly that size, as Chrome's own callback requires: a short or long decode is a
 // failed handshake, never a truncated chain.
-tls_brotli_decompress :: proc "c" (
+@(private)
+brotli_decompress :: proc "c" (
 	ssl: SSL,
 	out: ^CRYPTO_BUFFER,
 	uncompressed_len: c.size_t,

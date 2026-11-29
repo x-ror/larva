@@ -5684,16 +5684,6 @@
       "expect_detail": "got:  \"<pre id=\\\"log\\\">parsed href=\\\"http://127.0.0.1/up/x%20y.html?a=1#frag\\\" origin=\\\"http://127.0.0.1\\\" protocol=\\\"ht"
     },
     {
-      "name": "clienthello_matches_chrome_158 dies when tls_configure_ctx stops enabling GREASE",
-      "why": "Chrome GREASEs its ciphers, groups, versions, signature algorithms and extensions; JA4 drops GREASE values, so without this check a ClientHello with none would still hash like Chrome's while every GREASE-aware fingerprinter tells it apart.",
-      "class": "parity",
-      "source": "pkg/tls/tls.odin",
-      "find": "\tSSL_CTX_set_grease_enabled(ctx, c.int(p.grease))\n",
-      "replace": "",
-      "gate": "make:test-http-odin",
-      "expect_detail": "first cipher is not GREASE"
-    },
-    {
       "name": "window_layout_observers_drive_an_infinite_feed dies when a first observation is geometric",
       "why": "Lazy loaders need every observed element reported intersecting on its first observation; judged by the estimate alone, everything below the fold never loads.",
       "class": "parity",
@@ -5788,7 +5778,7 @@
       "why": "The h2-only origin then sees HTTP/1.1 bytes on an h2 connection and every h2 check fails: lava fetch could not reach an h2-only site.",
       "class": "parity",
       "source": "pkg/http/transfer_linux.odin",
-      "find": "\t\tif openssl.tls_alpn_selected(t.ssl) == \"h2\" {\n",
+      "find": "\t\tif tls.client_alpn(&t.tls) == \"h2\" {\n",
       "replace": "\t\tif false {\n",
       "gate": "make:test-fetch-html-smoke",
       "expect_detail": "FAIL h2: served 0 HTTP/2 streams, want 10"
@@ -7180,7 +7170,7 @@
       "why": "A server that selected http/1.1 gets an HTTP/2 preface it cannot read, and the fetch fails instead of falling back.",
       "class": "parity",
       "source": "pkg/http/transfer_linux.odin",
-      "find": "if openssl.tls_alpn_selected(t.ssl) == \"h2\" {",
+      "find": "if tls.client_alpn(&t.tls) == \"h2\" {",
       "replace": "if true {",
       "gate": "odin:pkg/http:larva_http.h2_offered_but_http11_selected_speaks_http11",
       "expect_detail": "expected resp.error to be None, got Read"
@@ -7873,7 +7863,7 @@
       "why": "Chrome resumes; a client that never does pays a full handshake per connection and shows it.",
       "class": "isolation",
       "source": "pkg/tls/tls.odin",
-      "find": "\t\t\ttls_resume_session(ssl, cache, host)\n",
+      "find": "\t\t\tresume_session(ssl, cache, host)\n",
       "replace": "",
       "gate": "odin:pkg/http:larva_http.tls_sessions_stay_in_their_session",
       "expect_detail": "a's second request: resumed=false"
@@ -7884,7 +7874,7 @@
       "class": "isolation",
       "source": "pkg/http/transfer_linux.odin",
       "find": "\t\tt.tickets = &s.tickets\n",
-      "replace": "\t\t@(static) shared: openssl.Session_Cache\n\t\tt.tickets = &shared\n",
+      "replace": "\t\t@(static) shared: tls.Session_Cache\n\t\tt.tickets = &shared\n",
       "gate": "odin:pkg/http:larva_http.tls_sessions_stay_in_their_session",
       "expect_detail": "another session's request: resumed=true"
     },
@@ -8067,6 +8057,36 @@
       "replace": "\t@(static) shared: f64\n\n\tif shared == 0 {\n\t\tshared = f64(time.to_unix_nanoseconds(time.now())) / 1e6\n\t}\n\n\tstate.perf_time_origin_ms = shared\n",
       "gate": "odin:pkg/runtime:lava_runtime.performance_time_origin_is_the_pages",
       "expect_detail": "the second page's timeOrigin is"
+    },
+    {
+      "name": "clienthello_matches_chrome_158 dies when configure_ctx stops enabling GREASE",
+      "why": "Chrome GREASEs its ciphers, groups, versions, signature algorithms and extensions; JA4 drops GREASE values, so without this check a ClientHello with none would still hash like Chrome's while every GREASE-aware fingerprinter tells it apart.",
+      "class": "parity",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tSSL_CTX_set_grease_enabled(ctx, c.int(p.grease))\n",
+      "replace": "",
+      "gate": "make:test-http-odin",
+      "expect_detail": "first cipher is not GREASE"
+    },
+    {
+      "name": "tls_body_to_close_ends_with_a_close_notify dies when a TCP close without one is an orderly end",
+      "why": "Anyone on the path can forge a FIN and cut a page short; the truncated body would be reported as the whole document.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "\t\treturn .Unclean_EOF if ret == 0 else .Failed\n",
+      "replace": "\t\treturn .Closed if ret == 0 else .Failed\n",
+      "gate": "odin:pkg/http:larva_http.tls_body_to_close_ends_with_a_close_notify",
+      "expect_detail": "bare close: want TLS, got"
+    },
+    {
+      "name": "tls_body_to_close_ends_with_a_close_notify dies when a close_notify is not an orderly end",
+      "why": "Every HTTPS response without Content-Length or chunks would fail, though the server ended it properly.",
+      "class": "parity",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tcase SSL_ERROR_ZERO_RETURN:\n\t\treturn .Closed\n",
+      "replace": "\tcase SSL_ERROR_ZERO_RETURN:\n\t\treturn .Failed\n",
+      "gate": "odin:pkg/http:larva_http.tls_body_to_close_ends_with_a_close_notify",
+      "expect_detail": "close_notify: None TLS"
     }
   ]
 }
