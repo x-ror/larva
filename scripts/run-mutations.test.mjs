@@ -971,7 +971,8 @@ test('second is second', () => {
     const { dir, git, base } = makeTwoSourceTree([
       entry(),
       otherEntry({ name: 'an oracle entry', gate: 'web:some-case' }),
-      otherEntry({ name: 'a make entry', gate: 'make:gate' }),
+      // A target with an inputs row: one without is kept on any diff.
+      otherEntry({ name: 'a make entry', gate: 'make:test-bench-pages-smoke' }),
     ]);
     try {
       writeFileSync(join(dir, 'Makefile'), 'build:\n\ttrue\n');

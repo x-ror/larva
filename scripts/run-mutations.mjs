@@ -85,6 +85,7 @@ import { join, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VIEWS as DOM_VIEWS } from './lib/dom-oracle.mjs';
 import { entryTimeoutMs as hangBound, hangFloor } from './lib/hang-bound.mjs';
+import { selectChanged } from './lib/mutation-select.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (name) => {
@@ -268,20 +269,9 @@ if (selected.length === 0) die(`no mutation matches --filter=${filter}`);
 // The full gate is minutes because it rebuilds per entry; while iterating on one
 // file almost none of those entries can change their answer. `--changed` keeps an
 // entry only when the diff against the merge-base with the default branch touches
-// something that entry reads:
-//   * its `source`
-//   * its gate's own file (`node-test:` path) or, for `odin:`, any
-//     `*_test.odin` in the gate's package
-//   * the entry itself (new, or edited, relative to the manifest at the base)
-//   * for a `make:` gate, the Makefile — its recipe IS the gate
-//   * for an `odin:` test that reads data at run time, that data (ODIN_TEST_DATA)
-//   * for a `web:<case>`/`dom:<case>` gate, the case's own files (oracleCaseFiles:
-//     the case, its Chrome recording, its pinned Lava output, a page case's sidecar
-//     scripts), and every file of
-//     that suite that decides each case's verdict (ORACLE_SUITE_FILES: the runner,
-//     the libs it imports, known-gaps.txt)
-// and keeps EVERYTHING when the machinery changed (this runner, the build script),
-// since then no entry's previous verdict is evidence.
+// something that entry reads, and keeps EVERYTHING when the machinery changed. What
+// an entry reads, per gate kind, and the machinery are one table and one rule in
+// scripts/lib/mutation-select.mjs, tested there as a table of paths.
 //
 // The Makefile used to be machinery too, which made every Makefile edit a full run
 // (2427 s for 539 entries: one local run on 16 cores, PR #176's gate). Only a
@@ -289,14 +279,16 @@ if (selected.length === 0) die(`no mutation matches --filter=${filter}`);
 // calls node, and `web:`/`dom:` reach the Makefile only through `make build`, a
 // one-line call into scripts/build.sh, which stays machinery.
 //
-// What it cannot see: a shared helper a gate imports, or a `make:` target's
-// scripts. So this is the iteration and review form, not a replacement — the full
-// `make test-mutation` is still what proves the whole manifest.
+// What it cannot see: a shared helper a gate imports that the table does not name,
+// or a non-test source of a package another entry's test calls into. So this is the
+// iteration and review form, not a replacement — the full `make test-mutation` is
+// still what proves the whole manifest.
 //
 // The base is not a parameter. `--changed=HEAD` would select nothing and exit 0,
-// which is a bypass with a flag's name; MUTATION_BASE exists for the fixture trees
-// in run-mutations.test.mjs and is blocked for agents by runtime/gates/integrity.mjs
-// alongside MUTATION_ROOT and MUTATION_MANIFEST.
+// which is a bypass with a flag's name. MUTATION_BASE, like MUTATION_ROOT and
+// MUTATION_MANIFEST, exists for the fixture trees in run-mutations.test.mjs; nothing
+// stops a caller from setting them, so a run that does is not the gate CI runs (the
+// Makefile target and ci.yml set none of them).
 function git(argv, { tolerate = false } = {}) {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
@@ -323,68 +315,7 @@ function changedBase() {
   );
 }
 
-const MACHINERY = ['scripts/run-mutations.mjs', 'scripts/build.sh'];
-
-// What decides every case's verdict in an oracle suite, beyond the case's own files.
-// The DOM runner imports web-oracle.mjs too (judge, parseKnown), so it is in both.
-const ORACLE_SUITE_FILES = {
-  __proto__: null,
-  web: ['scripts/run-web-oracle.mjs', 'scripts/lib/web-oracle.mjs', 'tests/web/known-gaps.txt'],
-  dom: [
-    'scripts/run-dom-oracle.mjs',
-    'scripts/lib/dom-oracle.mjs',
-    'scripts/lib/web-oracle.mjs',
-    'tests/dom/known-gaps.txt',
-    // The runner holds corpus gap lines to the recorded corpus views.
-    'scripts/lib/html5lib-corpus.mjs',
-    'tests/dom/html5lib/chrome.jsonl',
-  ],
-};
-
-// The files an `odin:` test reads at run time (through #directory paths), beyond its
-// package's sources, keyed '<pkg>:<test>' as the gate names it. A path ending in '/'
-// claims everything under it. pkg/html's corpus test judges the html5lib corpus from
-// the .dat inputs, Chrome's recordings, the Lava pins and known-gaps.txt: a change to
-// any of them can flip its verdict while no *_test.odin changed.
-const ODIN_TEST_DATA = {
-  __proto__: null,
-  'pkg/html:larva_html.html5lib_corpus_matches_chrome': [
-    'tests/dom/html5lib/',
-    'tests/dom/known-gaps.txt',
-  ],
-};
-
-// A case's own files, named as its runner names them: run-web-oracle.mjs reads
-// cases/<case>.js and .expected and pins known/<case>.lava; run-dom-oracle.mjs reads
-// cases/<case>.html and .expected and pins one known/<case>.<view>.lava per view, with
-// the views from the lib it uses. Exact paths, never a prefix: dom case names carry
-// dots (x.page), so a prefix of x.page.tree.lava would also claim a case named x.
-function oracleCaseFiles(suite, name) {
-  if (suite === 'web') {
-    return [
-      `tests/web/cases/${name}.js`,
-      `tests/web/cases/${name}.expected`,
-      `tests/web/known/${name}.lava`,
-    ];
-  }
-  return [
-    `tests/dom/cases/${name}.html`,
-    `tests/dom/cases/${name}.expected`,
-    ...DOM_VIEWS.map((v) => `tests/dom/known/${name}.${v}.lava`),
-  ];
-}
-
-// A page case's sidecar scripts, cases/<case>.<x>.js (tests/dom/README.md: pageScript
-// serves them to Chrome, `lava page` reads them beside the case). <x> holds no dot, so
-// x.page.1.js is x.page's and never x's.
-function isDomSidecar(name, path) {
-  const prefix = `tests/dom/cases/${name}.`;
-  if (!path.startsWith(prefix) || !path.endsWith('.js')) return false;
-  const x = path.slice(prefix.length, -'.js'.length);
-  return x !== '' && !x.includes('.') && !x.includes('/');
-}
-
-function selectChanged(entries) {
+function changedEntries(entries) {
   const base = changedBase();
   const lines = (out) => out.split('\n').filter((l) => l !== '');
   // Base vs the WORKING TREE (committed, staged and unstaged), plus untracked files:
@@ -398,13 +329,6 @@ function selectChanged(entries) {
     ...lines(git(['ls-files', '--others', '--exclude-standard'])),
   ]);
   const short = base.slice(0, 7);
-  const hitMachinery = MACHINERY.filter((f) => changed.has(f));
-  if (hitMachinery.length > 0) {
-    console.log(
-      `mutation gate: --changed vs ${short}: ${hitMachinery.join(', ')} changed — running all ${entries.length}`,
-    );
-    return entries;
-  }
 
   // Entries as they stood at the base, to spot a new or edited one. A manifest
   // that did not exist there (or does not parse) makes every entry new.
@@ -423,36 +347,13 @@ function selectChanged(entries) {
     }
   }
 
-  const norm = (p) => p.replace(/\\/g, '/').replace(/^\.\//, '');
-  const makefileChanged = changed.has('Makefile');
-  const suiteChanged = {
-    __proto__: null,
-    web: ORACLE_SUITE_FILES.web.some((p) => changed.has(p)),
-    dom: ORACLE_SUITE_FILES.dom.some((p) => changed.has(p)),
-  };
-  const affected = (m) => {
-    if (changed.has(norm(m.source))) return true;
-    if (!before.has(JSON.stringify(m))) return true;
-    const [kind, ...rest] = m.gate.split(':');
-    if (kind === 'make') return makefileChanged;
-    if (kind === 'web' || kind === 'dom') {
-      if (suiteChanged[kind]) return true;
-      const name = rest.join(':');
-      if (oracleCaseFiles(kind, name).some((p) => changed.has(p))) return true;
-      if (kind === 'dom') for (const f of changed) if (isDomSidecar(name, f)) return true;
-      return false;
-    }
-    if (kind === 'node-test') return changed.has(norm(rest.join(':')));
-    if (kind === 'odin') {
-      const pkg = norm(rest[0]) + '/';
-      for (const f of changed) if (f.startsWith(pkg) && f.endsWith('_test.odin')) return true;
-      for (const d of ODIN_TEST_DATA[`${norm(rest[0])}:${rest.slice(1).join(':')}`] ?? []) {
-        for (const f of changed) if (d.endsWith('/') ? f.startsWith(d) : f === d) return true;
-      }
-    }
-    return false;
-  };
-  const kept = entries.filter(affected);
+  const { machinery, kept } = selectChanged(entries, { changed, before });
+  if (machinery.length > 0) {
+    console.log(
+      `mutation gate: --changed vs ${short}: ${machinery.join(', ')} changed — running all ${entries.length}`,
+    );
+    return kept;
+  }
   console.log(
     `mutation gate: --changed vs ${short}: ${changed.size} changed path(s), ` +
       `${kept.length} of ${entries.length} mutation(s) affected`,
@@ -461,7 +362,7 @@ function selectChanged(entries) {
 }
 
 if (changedOnly) {
-  selected = selectChanged(selected);
+  selected = changedEntries(selected);
   if (selected.length === 0) {
     // Exit 0, and say exactly what that 0 means. It is not "the manifest passed".
     console.log(

@@ -7763,6 +7763,61 @@
       "gate": "node-test:scripts/check-global-replace.test.mjs",
       "test": "global-replace CLI fails on a tree with one unallowed site and names it",
       "expect_detail": "--list did not list the site"
+    },
+    {
+      "name": "mutation-select's table dies when an odin: package claims its subpackages' test files",
+      "why": "A string-prefix package match made every pkg/runtime entry ride along on an eventloop test edit (184 selected where 36 belonged; audit F9).",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  if (f.endsWith('_test.odin') && dirname(f) === pkg) return true;",
+      "replace": "  if (f.endsWith('_test.odin') && f.startsWith(pkg + '/')) return true;",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: an eventloop test file (pkg/runtime/eventloop/eventloop_test.odin) selects eventloop",
+      "expect_detail": "pkg/runtime/eventloop/eventloop_test.odin selected the wrong entries"
+    },
+    {
+      "name": "mutation-select's table dies when a make: gate sees only the Makefile",
+      "why": "Before the inputs table, editing the test file a make: recipe runs selected none of its entries (audit F2), so CHANGED=1 passed a weakened assertion unseen.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "      if (makefileChanged) return true;\n      const inputs",
+      "replace": "      return makefileChanged;\n      const inputs",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: a pkg/http test file (pkg/http/content_coding_test.odin) selects http make, http odin",
+      "expect_detail": "pkg/http/content_coding_test.odin selected the wrong entries"
+    },
+    {
+      "name": "mutation-select's table dies when a make: target with no inputs row is dropped",
+      "why": "A target the table does not describe must ride along on every diff; dropping it selects too little and reports a pass nobody earned.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "      if (inputs === undefined) return true;",
+      "replace": "      if (inputs === undefined) return false;",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed keeps a make: entry whose target has no inputs row, on any diff",
+      "expect_detail": "a make: target with no inputs row was dropped"
+    },
+    {
+      "name": "mutation-select's table dies when a package's compiled-in data outside it is ignored",
+      "why": "pkg/http's tests #load tests/headers; without ODIN_PACKAGE_DATA a recorded header set change selected none of the entries it can flip (audit F2).",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  return (ODIN_PACKAGE_DATA[pkg] ?? []).some((c) => under(f, c));",
+      "replace": "  return false;",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: a recorded header set (tests/headers/chrome-158-linux.h2.json) selects http make, http odin, h2 smoke",
+      "expect_detail": "tests/headers/chrome-158-linux.h2.json selected the wrong entries"
+    },
+    {
+      "name": "mutation-select's table dies when a machinery change no longer selects everything",
+      "why": "A changed runner or build script means no earlier verdict is evidence; without the machinery rule such a change ran only the entries naming it.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  if (machinery.length > 0) return { machinery, kept: entries };",
+      "replace": "",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: machinery scripts/lib/hang-bound.mjs (scripts/lib/hang-bound.mjs) selects runtime, eventloop, http make, http odin, h2 smoke, corpus, html other, html make, node, web",
+      "expect_detail": "scripts/lib/hang-bound.mjs selected the wrong entries"
     }
   ]
 }
