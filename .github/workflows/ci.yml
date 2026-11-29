@@ -4,9 +4,15 @@ on:
   pull_request:
   push:
     branches: [master]
-  # The mutation job runs ONLY from here while it is paused (see that job): Actions →
-  # CI → Run workflow.
+  # A manual run takes the whole mutation manifest in shards, or with mutation=changed
+  # the pull-request shape (CHANGED=1) on the dispatched ref: Actions → CI → Run workflow.
   workflow_dispatch:
+    inputs:
+      mutation:
+        description: Mutation gate shape
+        type: choice
+        options: [full, changed]
+        default: full
 
 permissions:
   contents: read
@@ -186,22 +192,22 @@ jobs:
   # which counts as progress by itself, so the no-progress tick under test never
   # happened.
   #
-  # A pull request runs only the recorded mutations its diff can affect (CHANGED=1;
-  # the runner widens to the whole manifest when its own machinery changed). Every
-  # push to master runs the full manifest — the safety net for whatever a PR skipped.
-  mutation:
-    name: Mutation gate (${{ matrix.shard }}/3)
+  # Two shapes. A pull request runs ONE job over the recorded mutations its diff can
+  # affect (CHANGED=1: the runner diffs against its merge-base with origin/master, so
+  # the checkout needs full history; it widens to the whole manifest when its own
+  # machinery changed). A push to master, or a manual run, takes the whole manifest
+  # in three shards (run-mutations.mjs --shard keeps each gate's baseline in one
+  # shard) — the safety net for whatever a PR's diff could not see, such as a shared
+  # helper a gate imports. A manual run with `mutation: changed` runs the PR shape on
+  # the dispatched ref.
+  mutation-changed:
+    name: Mutation gate (changed)
     needs: scope
-    # PAUSED since S3 of the Node-profile removal; S5 dropped the entries gated on the
-    # deleted Node suites. Manual runs only until the remaining manifest has been run
-    # green on the Window-only build; drop the event check to resume.
-    if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.scope != 'docs'
+    if: >-
+      needs.scope.outputs.scope != 'docs' &&
+      (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mutation == 'changed'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
     steps:
       # Full history: --changed takes its merge-base with origin/master.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -216,5 +222,30 @@ jobs:
           install-odin: 'true'
           cache-native-deps: 'true'
 
-      - name: Test (mutation gate)
-        run: make test-mutation SHARD=${{ matrix.shard }}/3 ${{ needs.scope.outputs.scope != 'full' && 'CHANGED=1' || '' }}
+      - name: Test (mutation gate, changed entries)
+        run: make test-mutation CHANGED=1
+
+  mutation:
+    name: Mutation gate (${{ matrix.shard }}/3)
+    needs: scope
+    if: >-
+      github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mutation != 'changed')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          install-native: 'true'
+          install-odin: 'true'
+          cache-native-deps: 'true'
+
+      - name: Test (mutation gate, shard ${{ matrix.shard }}/3)
+        run: make test-mutation SHARD=${{ matrix.shard }}/3
