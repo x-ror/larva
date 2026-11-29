@@ -5623,6 +5623,26 @@
       "expect_detail": "a malformed record line was counted"
     },
     {
+      "name": "assert-case-counts dies when --all stops checking the corpus record floor",
+      "why": "Nothing else holds tests/dom/html5lib/chrome.jsonl to its 1784 records: dropping records together with their .dat cases keeps the generator check and the .dat file floor green.",
+      "source": "runtime/gates/assert-case-counts.mjs",
+      "find": "    for (const [key, spec] of Object.entries(manifest.records || {})) assertRecords(key, spec);\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
+      "test": "--all passes against current tree",
+      "expect_detail": "--all did not check the corpus record floor"
+    },
+    {
+      "name": "assert-case-counts dies when --all stops checking the bench floor",
+      "why": "bench/run.mjs runs whatever bench/micro holds; a deleted bench file only removes its comparison, and this floor is the one place that notices.",
+      "source": "runtime/gates/assert-case-counts.mjs",
+      "find": "    if (manifest.bench) assertBench(manifest.bench);\n",
+      "replace": "",
+      "gate": "node-test:runtime/gates/assert-case-counts.test.mjs",
+      "test": "--all passes against current tree",
+      "expect_detail": "--all did not check the bench floor"
+    },
+    {
       "name": "gate-integrity dies when the html5lib corpus recording leaves PROTECTED_WRITE_PATHS",
       "why": "chrome.jsonl is Chrome's output for 1784 cases; an agent that can Edit it can make any corpus case pass by rewriting its expectation.",
       "source": "runtime/gates/integrity.mjs",

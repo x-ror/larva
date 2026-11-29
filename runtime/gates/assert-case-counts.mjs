@@ -1,7 +1,14 @@
 #!/usr/bin/env node
 // Agent system — case-count floors — assert oracle/bench file counts against case-counts.json.
-// Sourced by runners via: node runtime/gates/assert-case-counts.mjs <suite-or-record-key>
-// Or: node runtime/gates/assert-case-counts.mjs --all
+// Usage: node runtime/gates/assert-case-counts.mjs [--all | bench | <suite-or-record-key>]
+//
+// Where it runs: `make check-js` (and so CI's checks job on every non-docs change), through
+// assert-case-counts.test.mjs's "--all passes against current tree". No runner sources it:
+// run-web-oracle.mjs and run-dom-oracle.mjs read their own floor from case-counts.json
+// (scripts/lib/web-oracle.mjs caseFloor) and gen-html5lib-cases.test.mjs the .dat floor.
+// The corpus record floor and the bench floor are checked HERE ONLY. The suite floors
+// are checked twice, deliberately: the runners' copy honours ORACLE_CASE_FLOOR for a
+// throwaway suite, this one reads no environment.
 //
 // Two kinds of floor. `suites` counts the files in a directory that match its globs:
 // one case per file. `records` counts the records of a line-oriented file (JSON Lines),

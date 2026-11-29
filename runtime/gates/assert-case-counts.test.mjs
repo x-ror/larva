@@ -22,7 +22,11 @@ function fixture(t, files) {
   return dir;
 }
 
-// The CLI's wiring, once: it reads the real manifest and the real tree.
+// The CLI's wiring, once: it reads the real manifest and the real tree. This is also
+// the floor's only live caller — `make check-js` runs it, so a PR that deletes a bench
+// file or a corpus record fails CI here. The record and bench floors are checked by
+// nothing else (the oracle runners hold only their own case floors), so --all must be
+// seen to reach them.
 test('--all passes against current tree', () => {
   const r = spawnSync(process.execPath, [SCRIPT, '--all'], {
     cwd: ROOT,
@@ -30,6 +34,12 @@ test('--all passes against current tree', () => {
   });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   assert.match(r.stdout, /case-count ok/);
+  assert.match(
+    r.stdout,
+    /record-count ok: tests\/dom\/html5lib\/chrome\.jsonl/,
+    '--all did not check the corpus record floor',
+  );
+  assert.match(r.stdout, /bench-count ok/, '--all did not check the bench floor');
 });
 
 test('manifest floors are positive integers', () => {
