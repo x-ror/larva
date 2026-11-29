@@ -1938,7 +1938,7 @@
       "source": "pkg/html/shim/larva_html.c",
       "find": "\treturn v != NULL ? v : &empty;",
       "replace": "\treturn v;",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.attr_without_a_value_is_present",
       "expect_detail": "valueless src: want (\"\", true) got (\"\", false)"
     },
     {
@@ -1948,7 +1948,7 @@
       "source": "pkg/html/parser.odin",
       "find": "\tif need > cap(p.written.buf) && non_zero_reserve(",
       "replace": "\tif false && need > cap(p.written.buf) && non_zero_reserve(",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.refused_write_leaves_nothing_behind",
       "expect_detail": "refused write left 4 bytes behind"
     },
     {
@@ -1968,7 +1968,7 @@
       "source": "pkg/html/select.odin",
       "find": "\tif out.allocator.procedure == nil {\n\t\tout.allocator = context.allocator",
       "replace": "\tif false {\n\t\tout.allocator = context.allocator",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.query_all_grows_out_in_the_callers_allocator",
       "expect_detail": "out is not bound to the caller's allocator"
     },
     {
@@ -1978,7 +1978,7 @@
       "source": "pkg/html/select.odin",
       "find": "found, &fc) && fc.err == nil",
       "replace": "found, &fc)",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.query_all_reports_a_refused_allocation",
       "expect_detail": "query_all reported success with 32 of 500 matches"
     },
     {
@@ -2064,7 +2064,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\t\t} else if coding not_in accepted {",
       "replace": "\t\t\t} else if false && coding not_in accepted {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "insecure-br: Chrome failed it, got None"
     },
     {
@@ -2074,7 +2074,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tcase unknown, known_count == 0:",
       "replace": "\tcase known_count == 0:",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "stack-17-then-unknown: want the body Chrome decoded, got Decoding"
     },
     {
@@ -2084,7 +2084,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif .Name in flags {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "gzip-all-header-fields"
     },
     {
@@ -2094,7 +2094,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\t\tif strm.avail_in == 0 && len(rest) == 0 && strm.avail_out > 0 {\n\t\t\t\treturn .None",
       "replace": "\t\t\tif strm.avail_in == 0 && len(rest) == 0 && strm.avail_out > 0 {\n\t\t\t\treturn .Decoding",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "gzip-truncated: want the body Chrome decoded, got Decoding"
     },
     {
@@ -2104,8 +2104,8 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\terr := inflate(input, ZLIB_DEFLATE, out)",
       "replace": "\terr := inflate(input, RAW_DEFLATE, out)",
-      "gate": "make:test-http-odin",
-      "expect_detail": "deflate/deflate-zlib, pool busy true: want None, got Decoding"
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
+      "expect_detail": "deflate-zlib: want the body Chrome decoded, got Decoding"
     },
     {
       "name": "decodes_as_chrome_does dies when zstd_decode accepts a window over 8 MiB",
@@ -2114,7 +2114,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "ZSTD_WINDOW_LOG_MAX :: 23",
       "replace": "ZSTD_WINDOW_LOG_MAX :: 27",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "zstd-window-16m: Chrome failed it, got None"
     },
     {
@@ -2134,7 +2134,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\tif err == .None && out.n > max_body {",
       "replace": "\t\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decoded_size_is_capped",
       "expect_detail": "max 19: want Body_Too_Large, got None"
     },
     {
@@ -2144,7 +2144,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tcase known_count > MAX_CONTENT_CODINGS:\n\t\treturn {}, .Refused",
       "replace": "\tcase known_count > MAX_CONTENT_CODINGS:\n\t\treturn {}, .Identity",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "stack-11: Chrome failed it, got None"
     },
     {
@@ -2154,7 +2154,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "MAX_CONTENT_CODINGS :: 10",
       "replace": "MAX_CONTENT_CODINGS :: 11",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "stack-11: Chrome failed it, got None"
     },
     {
@@ -2164,7 +2164,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\t\t\tunknown = true",
       "replace": "\t\t\t\treturn {}, .Identity",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "insecure-unknown-then-br: Chrome failed it, got None"
     },
     {
@@ -2174,7 +2174,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "\t\tif frame_start && !zstd_frame_is_current(input[in_buf.pos:]) {",
       "replace": "\t\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "zstd-legacy-v07: Chrome failed it, got None"
     },
     {
@@ -2184,7 +2184,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "\t\tframe_start = ret == 0",
       "replace": "\t\tframe_start = false",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "zstd-then-legacy-v07: Chrome failed it, got None"
     },
     {
@@ -2194,7 +2194,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": " || magic & ~u32(0xF) == ZSTD_SKIPPABLE_MAGIC",
       "replace": "",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "skippable"
     },
     {
@@ -2214,7 +2214,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\tif s.n >= s.limit {",
       "replace": "\t\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decoded_output_past_max_body_is_refused",
       "expect_detail": "timed out",
       "timeout_ms": 30000
     },
@@ -2245,7 +2245,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tlimit := max_body + 1 if max_body < max(int) else max_body",
       "replace": "\tlimit := max_body + 1",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decoded_size_is_capped",
       "expect_detail": "max 9223372036854775807: want None, got Body_Too_Large"
     },
     {
@@ -2255,7 +2255,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "(ret == 0 || out_buf.pos < out_buf.size)",
       "replace": "(out_buf.pos < out_buf.size)",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.zstd_that_fills_the_buffer_does_not_grow_it",
       "expect_detail": "output grew: "
     },
     {
@@ -2275,7 +2275,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif err != .Decoding || out.n > 0 {",
       "replace": "\tif true {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "deflate-raw: want the body Chrome decoded, got Decoding"
     },
     {
@@ -2285,7 +2285,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\treturn inflate(input, ZLIB_DEFLATE, out, header[:])",
       "replace": "\treturn inflate(input, RAW_DEFLATE, out)",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "deflate-raw-trailing-junk: Chrome failed it, got None"
     },
     {
@@ -2295,7 +2295,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "\t\tcase .Success, .Needs_More_Input:\n\t\t\treturn .None",
       "replace": "\t\tcase .Success:\n\t\t\treturn .None\n\t\tcase .Needs_More_Input:\n\t\t\treturn .Decoding",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "br-truncated: want the body Chrome decoded, got Decoding"
     },
     {
@@ -2305,7 +2305,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "\t\tif ZSTD_isError(ret) != 0 {\n\t\t\treturn .Decoding",
       "replace": "\t\tif ZSTD_isError(ret) != 0 {\n\t\t\treturn .None",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "zstd-window-16m: Chrome failed it, got None"
     },
     {
@@ -2315,7 +2315,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif .Extra in flags {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "gzip-all-header-fields"
     },
     {
@@ -2325,7 +2325,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif .Comment in flags {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "gzip-all-header-fields"
     },
     {
@@ -2335,7 +2335,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif .Hcrc in flags {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "gzip-all-header-fields"
     },
     {
@@ -2345,7 +2345,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif len(name) > len(LOCALHOST) && ascii_equal_fold(name[len(name) - len(LOCALHOST):], LOCALHOST) {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.accept_encoding_follows_the_secure_context",
       "expect_detail": "http://app.localhost:18080/: want"
     },
     {
@@ -2355,7 +2355,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\treturn ip6 == net.IP6_Loopback",
       "replace": "\t\treturn false",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.accept_encoding_follows_the_secure_context",
       "expect_detail": "http://[::1]:18080/: want"
     },
     {
@@ -2365,7 +2365,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tname := strings.trim_suffix(host, \".\")",
       "replace": "\tname := host",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.accept_encoding_follows_the_secure_context",
       "expect_detail": "http://localhost.:18080/: want"
     },
     {
@@ -2375,7 +2375,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif cap(body) - len(body) > len(body) / 4 {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decoded_body_keeps_little_spare_capacity",
       "expect_detail": "bytes kept for a 65536-byte body"
     },
     {
@@ -2405,7 +2405,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\tif err != .None {\n\t\treset_response(t)",
       "replace": "\tif err != .None {\n",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.fetch_decodes_the_response_body",
       "expect_detail": [
         "failed, yet status",
         "a failed fetch kept a response"
@@ -2418,7 +2418,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\tif !folded && t.follow && is_redirect(status) {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.fetch_decodes_the_response_body",
       "expect_detail": "fetch br/br: want 1 redirect, got 0"
     },
     {
@@ -2428,7 +2428,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\treturn n < INLINE_DECODE_MAX && chain.n == 1 && chain.codings[0] in Codings{.Gzip, .Deflate, .Zstd}",
       "replace": "\treturn false",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/gzip, pool busy true: want None, got Timeout"
     },
     {
@@ -2438,7 +2438,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": " && chain.codings[0] in Codings{.Gzip, .Deflate, .Zstd}",
       "replace": "",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "br/br, pool busy true: want Timeout, got None"
     },
     {
@@ -2448,7 +2448,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "INLINE_DECODE_MAX :: 2 * 1024",
       "replace": "INLINE_DECODE_MAX :: 4 * 1024",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/inline-input-over, pool busy true: want Timeout, got None"
     },
     {
@@ -2458,8 +2458,8 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\tfinish(t, .Cancelled)",
       "replace": "",
-      "gate": "make:test-http-odin",
-      "expect_detail": "on_done: 0 calls, None"
+      "gate": "odin:pkg/http:larva_http.destroying_the_loop_cancels_a_fetch_in_flight",
+      "expect_detail": "not started: want Cancelled from destroy, got None"
     },
     {
       "name": "destroying_the_loop_cancels_a_fetch_in_flight dies when the timer has no dispose",
@@ -2468,8 +2468,8 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "t, on_loop_closed)",
       "replace": "t)",
-      "gate": "make:test-http-odin",
-      "expect_detail": "on_done: 0 calls, None"
+      "gate": "odin:pkg/http:larva_http.destroying_the_loop_cancels_a_fetch_in_flight",
+      "expect_detail": "not started: want Cancelled from destroy, got None"
     },
     {
       "name": "destroying_the_loop_cancels_a_fetch_in_flight dies when decode_dispose keeps the body",
@@ -2488,7 +2488,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\tcase zlib.STREAM_END:\n\t\t\treturn .None",
       "replace": "\t\tcase zlib.STREAM_END:\n\t\t\tif window == ZLIB_DEFLATE && (strm.avail_in > 0 || len(rest) > 0) {\n\t\t\t\treturn .Decoding\n\t\t\t}\n\t\t\treturn .None",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "deflate-zlib-trailing-junk: want the body Chrome decoded, got Decoding"
     },
     {
@@ -2498,7 +2498,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\treturn n < INLINE_DECODE_MAX && chain.n == 1 &&",
       "replace": "\treturn n < INLINE_DECODE_MAX &&",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "deflate,gzip/stack-deflate-gzip, pool busy true: want Timeout, got None"
     },
     {
@@ -2508,7 +2508,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "chain.codings[0] in Codings{.Gzip, .Deflate, .Zstd}",
       "replace": "chain.codings[0] in Codings{.Gzip, .Deflate}",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "zstd/zstd, pool busy true: want None, got Timeout"
     },
     {
@@ -2518,7 +2518,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\t\t\t\tcap := min(INLINE_OUTPUT_MAX, t.max_body)",
       "replace": "\t\t\t\tcap := t.max_body",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/limit-gzip, pool busy true: want Timeout, got None"
     },
     {
@@ -2528,7 +2528,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\t\t\t\tdecoded = err != .Body_Too_Large || cap == t.max_body",
       "replace": "\t\t\t\tdecoded = true",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/limit-gzip, pool busy true: want Timeout, got Body_Too_Large"
     },
     {
@@ -2538,7 +2538,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\tif t.timer == 0 {\n\t\tdelete(t.resp.headers)",
       "replace": "\tif false {\n\t\tdelete(t.resp.headers)",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.fetch_from_an_on_done_run_by_destroy_is_refused",
       "expect_detail": "a fetch from inside destroy: want Cancelled, got None"
     },
     {
@@ -2548,7 +2548,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "INLINE_OUTPUT_MAX :: 16 * 1024",
       "replace": "INLINE_OUTPUT_MAX :: 63 * 1024",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/inline-output-over, pool busy true: want Timeout, got None"
     },
     {
@@ -2558,7 +2558,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "INLINE_OUTPUT_MAX :: 16 * 1024",
       "replace": "INLINE_OUTPUT_MAX :: 64",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/inline-input-under, pool busy true: want None, got Timeout"
     },
     {
@@ -2568,7 +2568,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "INLINE_DECODE_MAX :: 2 * 1024",
       "replace": "INLINE_DECODE_MAX :: 256",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/inline-input-under, pool busy true: want None, got Timeout"
     },
     {
@@ -4086,7 +4086,7 @@
       "source": "pkg/html/node.odin",
       "find": "\tif node_type(node) != .Element {\n\t\treturn nil\n\t}\n\n\treturn Attr((cast(^Lxb_Element)node).first_attr)",
       "replace": "\treturn Attr((cast(^Lxb_Element)node).first_attr)",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.tree_read_on_the_wrong_node_kind_is_empty",
       "expect_detail": "answered an attribute list"
     },
     {
@@ -4106,7 +4106,7 @@
       "source": "pkg/html/parser.odin",
       "find": "\t// The parse is over before this returns: pump answers .Done and write refuses.\n\tp.ended = true",
       "replace": "\t// The parse is over before this returns: pump answers .Done and write refuses.\n\tp.ended = false",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.a_fragment_parses_in_its_context",
       "expect_detail": "write accepted after a fragment parse"
     },
     {
@@ -4126,7 +4126,7 @@
       "source": "pkg/html/shim/larva_html.c",
       "find": "\tLARVA_OFF(\"node.user\", lxb_dom_node_t, user),\n",
       "replace": "",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.layout_mirror_matches_the_shim",
       "expect_detail": "node.user: the mirror has it, the shim does not check it"
     },
     {
@@ -5703,7 +5703,7 @@
       "source": "pkg/tls/tls.odin",
       "find": "\tSSL_CTX_set_grease_enabled(ctx, c.int(p.grease))\n",
       "replace": "",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/tls:lava_tls.clienthello_matches_chrome_158",
       "expect_detail": "first cipher is not GREASE"
     },
     {

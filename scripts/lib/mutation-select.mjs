@@ -81,7 +81,9 @@ export const ODIN_TEST_DATA = {
   ],
 };
 
-// What a `make:<target>` gate builds and reads, per target the manifest uses:
+// What a `make:<target>` gate builds and reads, per target the manifest uses (and the
+// two package targets, whose single-test entries now run as odin: gates but which an
+// entry pinning a whole-package property can still name):
 // `packages` are Odin packages the recipe tests (each read as an `odin:` gate reads its
 // package: test files, testdata/, ODIN_PACKAGE_DATA, and the ODIN_TEST_DATA of every
 // test in it, since the target runs them all); `files` are the recipe's scripts, the
