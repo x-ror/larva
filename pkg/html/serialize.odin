@@ -14,11 +14,18 @@ package larva_html
 // per KB of input) and 0.83x over the 1648 tests/dom documents (6746 against 8136 ns
 // per KB) — `make bench-html`: medians of 7 launches, each the median of 25 rounds
 // alternating the two serializers on the same parsed trees, -o:speed, Ryzen 7 7700X.
+// Remeasured for #183 the same way but with 15 launches pinned to one core
+// (taskset -c 2): 0.76x on the page (1384 against 1826) and 0.83x over the corpus, now
+// 1710 documents (2714 against 3261).
 //
 // The walk keeps no stack: it descends through first_child and climbs back through
 // parent, both plain loads through the layout mirror, closing a tag on each step up. A
 // template's content is a separate tree (its fragment's parent is nil, not the
-// template), so that one case recurses, once per nesting level of templates.
+// template), so the walk goes down into it through template_content and back up out of
+// it through template_host. Nothing takes stack per level: a tree as deep as lexbor's
+// parser or a page script makes it serializes whole, as Chrome's does (#183; a
+// recursion per template used to SIGSEGV the process at `<template>`×200000 —
+// deep_trees_serialize_without_recursion).
 
 // Chrome's escaping, recorded in tests/dom/cases/attr-escaping and attr-text-escaping
 // (Chrome 158): text escapes `&`, U+00A0, `<` and `>`; an attribute value escapes `"`
@@ -127,8 +134,14 @@ write_node :: proc(o: ^Out, node: Node) {
 }
 
 // The children of `root` — of its content, for a template — in tree order.
+//
+// Never inlined: once it stopped recursing (#183) LLVM folded it into serialize_markup,
+// and the inlined loop ran slower — 1488 against 1362 ns per KB on bench-html's 1.2 MB
+// page, where the out-of-line walk runs 1384 (base b3278374, inlined, out of line:
+// medians of 15 interleaved launches of each, 25 rounds per launch, -o:speed, taskset -c
+// 2, Ryzen 7 7700X). Corpus unchanged at 2714-2759 for all three.
 @(private = "file")
-write_children :: proc(o: ^Out, root: Node) {
+write_children :: #force_no_inline proc(o: ^Out, root: Node) {
 	container := root
 
 	if is_html(root, TAG_TEMPLATE) {
@@ -142,7 +155,12 @@ write_children :: proc(o: ^Out, root: Node) {
 			write_start_tag(o, n)
 
 			if is_html(n, TAG_TEMPLATE) {
-				write_children(o, n)
+				// A template's children are its content's; its own are never written.
+				if inside := first_child(template_content(n)); inside != nil {
+					n = inside
+					continue
+				}
+
 				write_end_tag(o, n)
 			} else if !is_void(n) {
 				if child := first_child(n); child != nil {
@@ -157,7 +175,9 @@ write_children :: proc(o: ^Out, root: Node) {
 		}
 
 		// Next in tree order: the next sibling, or up to the first ancestor that has
-		// one, closing each element on the way. Reaching the container ends the walk.
+		// one, closing each element on the way — out of a template's content to the
+		// template. Reaching the container ends the walk; it is compared before that
+		// turn, so innerHTML of a template stops at its own content.
 		for {
 			if next := next_sibling(n); next != nil {
 				n = next
@@ -168,6 +188,16 @@ write_children :: proc(o: ^Out, root: Node) {
 
 			if n == container || n == nil {
 				return
+			}
+
+			// Below the container a fragment can only be a template's content, which
+			// is never a child: on to its template.
+			if node_type(n) == .Document_Fragment {
+				n = template_host(n)
+
+				if n == nil {
+					return
+				}
 			}
 
 			write_end_tag(o, n)
