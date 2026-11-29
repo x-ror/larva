@@ -123,7 +123,7 @@ test('pkg/adapters and page_crawl route the serve smoke and test-bench-pages-smo
   for (const p of [
     'pkg/adapters/serve.odin',
     'pkg/runtime/page_crawl.odin',
-    'pkg/adapters/serve_test.odin',
+    'pkg/adapters/serve_lifecycle_test.odin',
     'scripts/run-serve-smoke.mjs',
   ]) {
     const t = routePaths([p]).targets;

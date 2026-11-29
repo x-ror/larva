@@ -15,7 +15,7 @@ import "core:testing"
 import "core:thread"
 import testutil "lava:pkg/testutil"
 
-// The census half of serve_stops_gracefully_and_releases_everything (serve_test.odin,
+// The census half of serve_stops_gracefully_and_releases_everything (serve_lifecycle_test.odin,
 // which asserts what the stop answers): the same two graceful stops with a request in
 // flight, and once the server is destroyed every descriptor it opened — listener,
 // connections, its loop, the dispatcher's workers and their VMs' — is given back. Round
