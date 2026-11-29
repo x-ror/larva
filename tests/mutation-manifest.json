@@ -7534,6 +7534,39 @@
       "gate": "node-test:scripts/check-primordials.test.mjs",
       "test": "ratchet CLI fails until an improvement is committed to the baseline",
       "expect_detail": "ratchet CLI exited 0 over an uncommitted improvement"
+    },
+    {
+      "name": "ci-scope's format/serial test dies when fmt-if.mjs classifies as tooling again",
+      "why": "A PR changing only the if-brace formatter would skip the Format step, the one CI step that runs it.",
+      "class": "gate",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/fmt-if\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the scripts behind the Format step and the serial lane are code",
+      "expect_detail": "scripts/fmt-if.mjs classified as tooling"
+    },
+    {
+      "name": "ci-scope's format/serial test dies when run-odin-serial.mjs classifies as tooling again",
+      "why": "A PR changing only the serial-lane runner would skip the test job, the only place the lane runs.",
+      "class": "gate",
+      "source": "scripts/ci-scope.mjs",
+      "find": "  /^scripts\\/run-odin-serial\\.mjs$/,\n",
+      "replace": "",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "the scripts behind the Format step and the serial lane are code",
+      "expect_detail": "scripts/run-odin-serial.mjs classified as tooling"
+    },
+    {
+      "name": "ci-scope's agent-prompt test dies when an agent prompt classifies as docs again",
+      "why": "A PR editing only agent prompts would skip check-js and with it the mirror test, so a .claude/agents copy could drift from agents/specialists unseen.",
+      "class": "gate",
+      "source": "scripts/ci-scope.mjs",
+      "find": "const isDocs = (p) => DOCS.some((re) => re.test(p)) && !AGENT_PROSE.some((re) => re.test(p));",
+      "replace": "const isDocs = (p) => DOCS.some((re) => re.test(p));",
+      "gate": "node-test:scripts/ci-scope.test.mjs",
+      "test": "agent prompts are tooling, not docs",
+      "expect_detail": "agents/specialists/gate-runner.md classified as docs"
     }
   ]
 }

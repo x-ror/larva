@@ -71,6 +71,29 @@ test('the process smokes and their shared helper are code', () => {
   }
 });
 
+test('the scripts behind the Format step and the serial lane are code', () => {
+  // Each is run by one CI step that only code and full scopes reach (`make fmt` in
+  // Format, `make test-odin-serial` in the test job): as tooling, a PR changing only
+  // the script would never run it.
+  for (const p of ['scripts/fmt-if.mjs', 'scripts/run-odin-serial.mjs']) {
+    assert.equal(classify([p]), 'code', `${p} classified as tooling: the step using it is skipped`);
+  }
+});
+
+test('agent prompts are tooling, not docs', () => {
+  // scripts/agents-mirror.test.mjs, the only check that agents/specialists and its
+  // .claude/agents copy agree and carry the reply contract, runs in check-js, which a
+  // docs scope skips.
+  for (const p of [
+    'agents/specialists/gate-runner.md',
+    '.claude/agents/gate-runner.md',
+    'agents/prompts/conductor-reference/report-contract.md',
+  ]) {
+    assert.equal(classify([p]), 'tooling', `${p} classified as docs: the mirror test is skipped`);
+  }
+  assert.equal(classify(['README.md', 'agents/specialists/gate-runner.md']), 'tooling');
+});
+
 test('the Makefile and the workflows are code', () => {
   assert.equal(classify(['Makefile']), 'code');
   assert.equal(classify(['.github/workflows/ci.yml']), 'code');

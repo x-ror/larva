@@ -3,8 +3,11 @@
 // it changes. .github/workflows/ci.yml reads the answer and skips the rest.
 //
 // Three scopes, chosen coarse on purpose:
-//   docs     every path is prose (*.md, docs/**, LICENSE, NOTICE): markdown and
-//            workflow lint only — no build, no test, no mutation run.
+//   docs     every path is prose (*.md, docs/**, LICENSE, NOTICE) outside agents/
+//            and .claude/: markdown and workflow lint only — no build, no test, no
+//            mutation run. An agent prompt is tooling, not prose: check-js carries
+//            scripts/agents-mirror.test.mjs, the only check that the .claude/agents
+//            copy and the reply contract still match agents/.
 //   tooling  every path is docs or agent/gate tooling that no build reads
 //            (runtime/gates/**, agents/**, .claude/**, scripts/**/*.mjs): JS
 //            checks and the changed-only mutation gate, no Odin build or suites.
@@ -30,6 +33,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const DOCS = [/\.md$/, /^docs\//, /^LICENSE$/, /^NOTICE$/];
+const AGENT_PROSE = [/^agents\//, /^\.claude\//];
 // scripts/*.sh are NOT tooling: build.sh and the oracle/smoke runners decide
 // what the code gates see. Only the Node-side scripts qualify — except the web
 // and DOM oracles' runners and the libraries they import at run time (the print
@@ -46,10 +50,14 @@ const NOT_TOOLING = [
   // The process smokes and the helper they share: CI runs them only for code.
   /^scripts\/run-[\w-]+-smoke\.mjs$/,
   /^scripts\/lib\/smoke\.mjs$/,
+  // Each the whole of one code-only step: `make fmt` in Format runs fmt-if.mjs, and the
+  // serial lane is run-odin-serial.mjs. As tooling, a change to either alone ran neither.
+  /^scripts\/fmt-if\.mjs$/,
+  /^scripts\/run-odin-serial\.mjs$/,
 ];
 const TOOLING = [/^runtime\/gates\//, /^agents\//, /^\.claude\//, /^scripts\/.*\.mjs$/];
 
-const isDocs = (p) => DOCS.some((re) => re.test(p));
+const isDocs = (p) => DOCS.some((re) => re.test(p)) && !AGENT_PROSE.some((re) => re.test(p));
 const isTooling = (p) =>
   isDocs(p) || (!NOT_TOOLING.some((re) => re.test(p)) && TOOLING.some((re) => re.test(p)));
 
