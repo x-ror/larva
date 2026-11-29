@@ -132,7 +132,7 @@ release_global_context_after_eval :: proc(ctx: jsc.JSGlobalContextRef) {
 // context up) and BEFORE the event loop starts. It returns whether the loop should run; false
 // skips the loop and falls through to the normal teardown. nil (the default) means "just run".
 // Lava's multi-worker supervisor used it as its startup barrier; since that went with the Node
-// profile its caller is cmd/lava/runloop_drive_test.odin, which collects garbage between the
+// profile its caller is pkg/runtime/runloop_drive_test.odin, which collects garbage between the
 // top-level script and the first tick.
 Pre_Run_Hook :: proc(user_data: rawptr) -> bool
 
@@ -154,7 +154,7 @@ Pre_Run_Hook :: proc(user_data: rawptr) -> bool
 //   eventloop.close_finish after page_close), and printing after eval returned left
 //   Lava hanging with empty stderr. Pinned by
 //   tests/stdio/uncaught-before-teardown.test.mjs and
-//   cmd/lava/eval_report_hook_test.odin.
+//   pkg/runtime/eval_report_hook_test.odin.
 //
 // The hook runs on eval's thread while the loop and the context are still alive, but
 // must not touch JS or the loop: it is a reporter (the CLI's print_result writes
@@ -206,7 +206,7 @@ reported :: proc(result: Result, report: Result_Hook, report_data: rawptr) -> Re
 // install to the last loop tick; the first entry or tick that ends over a limit stops
 // the loop (force_exit) and eval returns .Execution_Error with Result.kill naming the
 // limit. Zero limits (the default) read no clocks. Larva policy with no Node counterpart. Pinned by
-// cmd/lava/page_cpu_budget_test.odin.
+// pkg/runtime/page_cpu_budget_test.odin.
 eval :: proc(
 	source: string,
 	source_name := "<eval>",

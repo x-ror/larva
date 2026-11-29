@@ -26,20 +26,18 @@ export const TIERS = {
     'make fmt',
     'make test-scripts',
     'make check-js',
-    'make test-odin-green',
-    'make test-odin-green SERIAL=1',
+    'make test-odin',
+    'make test-odin-serial',
   ],
   L1: [
     'make check',
     'make test-web',
     'make test-dom',
     'make test-eventloop-odin',
-    'make test-runtime-odin',
     'make test-html-odin',
     'make test-http-odin',
     'make test-fetch-html-smoke',
     'make test-page-fetch-h2-smoke',
-    'make test-serve',
     'make test-serve-smoke',
     'make test-bench-pages-smoke',
     'make test-stdio',
@@ -50,13 +48,14 @@ export const TIERS = {
 
 /**
  * Always-run mechanical set for any non-empty diff. Runs Odin type-check, binary build,
- * cmd/lava Odin tests (threaded and on one runner thread), and the Chrome Web oracle.
+ * the Odin tests of cmd/lava, pkg/runtime, pkg/adapters and pkg/jsc (threaded), the serial
+ * lane (the *_serial_test.odin tests on one runner thread), and the Chrome Web oracle.
  */
 export const ALWAYS = [
   'make check',
   'make build',
-  'make test-odin-green',
-  'make test-odin-green SERIAL=1',
+  'make test-odin',
+  'make test-odin-serial',
   'make test-web',
 ];
 
@@ -101,20 +100,26 @@ function globToRe(pat) {
 const ROUTES = [
   {
     re: globToRe('pkg/runtime/buffer*.odin'),
-    targets: ['make test-odin-green', 'make test-web', 'make bench-gate'],
+    targets: ['make test-odin', 'make test-web', 'make bench-gate'],
   },
   {
     re: globToRe('pkg/runtime/typed_array.odin'),
-    targets: ['make test-odin-green', 'make test-web', 'make bench-gate'],
+    targets: ['make test-odin', 'make test-web', 'make bench-gate'],
   },
   {
     re: globToRe('pkg/jsc/**'),
-    targets: ['make test-odin-green', 'make test-web', 'make bench-gate'],
+    targets: ['make test-odin', 'make test-web', 'make bench-gate'],
   },
   {
     // The response-head parser both HTTP stacks share (`fetch.odin` and `pkg/http` / `lava serve`).
     re: globToRe('**/picohttpparser/**'),
-    targets: ['make test-http-odin', 'make test-fetch-html-smoke', 'make test-serve'],
+    // `lava serve` parses its request heads with it, so the serve smoke runs too.
+    targets: [
+      'make test-http-odin',
+      'make test-fetch-html-smoke',
+      'make test-odin',
+      'make test-serve-smoke',
+    ],
   },
   {
     // The BoringSSL client both HTTP stacks share (fetch and pkg/http).
@@ -123,14 +128,15 @@ const ROUTES = [
       'make test-http-odin',
       'make test-fetch-html-smoke',
       'make test-page-fetch-h2-smoke',
-      'make test-serve',
+      'make test-odin',
+      'make test-serve-smoke',
     ],
   },
   {
     re: globToRe('pkg/runtime/fetch*.odin'),
     targets: [
       'make test-web',
-      'make test-odin-green',
+      'make test-odin',
       'make test-fetch-html-smoke',
       'make test-page-fetch-h2-smoke',
     ],
@@ -139,7 +145,7 @@ const ROUTES = [
     re: globToRe('**/js/internal/fetch.js'),
     targets: [
       'make test-web',
-      'make test-odin-green',
+      'make test-odin',
       'make test-fetch-html-smoke',
       'make test-page-fetch-h2-smoke',
     ],
@@ -148,14 +154,14 @@ const ROUTES = [
     re: globToRe('**/js/internal/fetch/*.js'),
     targets: [
       'make test-web',
-      'make test-odin-green',
+      'make test-odin',
       'make test-fetch-html-smoke',
       'make test-page-fetch-h2-smoke',
     ],
   },
   {
     re: globToRe('**/js/internal/xhr.js'),
-    targets: ['make test-web', 'make test-odin-green', 'make test-page-fetch-h2-smoke'],
+    targets: ['make test-web', 'make test-odin', 'make test-page-fetch-h2-smoke'],
   },
   {
     re: globToRe('scripts/run-page-fetch-h2-smoke.mjs'),
@@ -167,11 +173,11 @@ const ROUTES = [
   },
   {
     re: globToRe('pkg/runtime/crypto.odin'),
-    targets: ['make test-odin-green', 'make test-web'],
+    targets: ['make test-odin', 'make test-web'],
   },
   {
     re: globToRe('**/js/internal/crypto/*.js'),
-    targets: ['make test-odin-green', 'make test-web'],
+    targets: ['make test-odin', 'make test-web'],
   },
   {
     re: globToRe('pkg/runtime/js/**/*.js'),
@@ -253,11 +259,11 @@ const ROUTES = [
   },
   {
     re: globToRe('pkg/adapters/**'),
-    targets: ['make test-serve', 'make test-odin-green'],
+    targets: ['make test-odin', 'make test-serve-smoke'],
   },
   {
-    re: globToRe('{pkg/runtime/page_crawl.odin,cmd/lava/serve_test.odin,scripts/run-serve-smoke.mjs}'),
-    targets: ['make test-serve', 'make test-odin-green'],
+    re: globToRe('{pkg/runtime/page_crawl.odin,scripts/run-serve-smoke.mjs}'),
+    targets: ['make test-odin', 'make test-serve-smoke'],
   },
   {
     re: globToRe('pkg/runtime/page*.odin'),
@@ -269,7 +275,12 @@ const ROUTES = [
   },
   {
     re: globToRe('pkg/runtime/*_test.odin'),
-    targets: ['make test-runtime-odin'],
+    targets: ['make test-odin'],
+  },
+  {
+    // Helpers the Odin tests of several packages share (the descriptor census).
+    re: globToRe('pkg/testutil/**'),
+    targets: ['make test-odin', 'make test-odin-serial'],
   },
   {
     re: globToRe('pkg/profile/**'),

@@ -813,9 +813,7 @@ run_once :: proc(loop: ^Loop) -> bool {
 	// A turn the timers phase suspended (resume_timers, #35) carries on where it
 	// stopped: nothing may run between two of its timer tasks that would not have run
 	// there unsliced. So no cross-thread completion: unsliced, a completion is drained
-	// after the timers phase, never between two of its tasks. The microtask drain below
-	// still runs and finds nothing: a slice only yields once the last callback's
-	// microtasks have drained.
+	// after the timers phase, never between two of its tasks.
 	//
 	// The resume itself is progress, even when every timer it was suspended for has been
 	// cleared since: a tick that consumed it with did_work false would go on to block in

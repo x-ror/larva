@@ -117,8 +117,9 @@ export function moduleGraph(root) {
   // Every literal req() in the loader. All of them run before user code: the loader's
   // own body at init, and installStdio's `req('internal/stdio')` from install_stdio
   // (globals.odin), also at init. A literal req() added somewhere that runs LATER
-  // would be wrongly treated as eager by eagerModules; the runtime cross-check in
-  // cmd/lava/lazy_builtins_test.odin is what catches that.
+  // would be wrongly treated as eager by eagerModules. The runtime cross-check that
+  // caught that, cmd/lava/lazy_builtins_test.odin, was deleted with the Node surface
+  // (S5); nothing catches it now.
   const loaderIds = [];
   const loaderFile = join(jsDir, 'bootstrap', 'loader.js');
   if (existsSync(loaderFile)) {

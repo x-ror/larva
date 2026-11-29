@@ -254,7 +254,7 @@ build_request :: proc(
 //
 // Node:
 //   Chrome 158, tests/headers/chrome-158-linux.{h1,h2}.json, pinned field by field by
-//   cmd/lava/request_headers_test.odin. Sec-Fetch-* and the client hints go only to a
+//   pkg/http/request_headers_test.odin. Sec-Fetch-* and the client hints go only to a
 //   potentially trustworthy URL (https, or http to loopback), as the Fetch Metadata and
 //   Client Hints specs restrict them; Upgrade-Insecure-Requests goes everywhere.
 //   Unrecorded for plain http: the recordings are https only.

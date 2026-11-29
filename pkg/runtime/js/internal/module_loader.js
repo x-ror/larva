@@ -42,7 +42,7 @@
  *     a bare specifier fails to resolve, an attribute is ignored.
  *   - `import()` of a `file:` module settles in the importing script's microtask
  *     checkpoint: the fetch is a synchronous file read, where Chrome fetches and settles
- *     in a later task (pinned by cmd/lava/module_script_test.odin). An http(s) one
+ *     in a later task (pinned by pkg/runtime/module_script_test.odin). An http(s) one
  *     waits for its graph's network fetches (`prefetch`/`fetched`), as Chrome's does.
  *   - `import()` in a classic script is not rewritten: it rejects with JSC's own
  *     "Could not import the module" (no host hook on this JSC build).

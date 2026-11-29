@@ -105,7 +105,8 @@ the runner's default thread-per-core.
 - Isolation between pages or VMs → an Odin test that runs at least two pages on
   one thread, in a reused VM, and asserts the second sees nothing of the first.
 - Not oracle-able (allocator pairing, probe latching, pollution resistance, FFI
-  ABI, teardown) → an Odin test (`cmd/lava/*_test.odin`, `pkg/runtime/*_test.odin`)
+  ABI, teardown) → an Odin test in the package that owns the code
+  (`pkg/<p>/<subject>_test.odin`; `*_serial_test.odin` for process-wide state)
   running under a tracking allocator where lifetimes are in play.
 - A deviation from Node needs a Lava-only test pinning the intended behavior plus
   a comment saying what was traded for what.
@@ -115,7 +116,7 @@ the runner's default thread-per-core.
 Measured on one run (#88: 15 min, 86 calls, ~2.5 min of it in commands): the time
 goes into rewriting, not building. So:
 
-- **Reuse before writing.** Grep `cmd/lava/*_test.odin` for the runner setup,
+- **Reuse before writing.** Grep the package's `*_test.odin` (and `pkg/testutil`) for the runner setup,
   tracking-allocator harness and result recorders before defining your own; a
   copy that differs by one field is an edit to the original, not a new type.
 - **One test, one binary.** `make test-one T=<name>[,<name>…]` (add

@@ -93,8 +93,8 @@ make_fetch_bindings :: proc(ctx: jsc.JSContextRef) -> jsc.JSObjectRef {
 //   for a request that cannot start.
 // Node:
 //   Chrome 158, tests/headers/chrome-158-linux.{h1,h2}.json "fetch-*" and "xhr", pinned by
-//   cmd/lava/request_headers_test.odin; a page's fetch to an h2-only origin goes over h2
-//   (cmd/lava/page_fetch_h2_test.odin).
+//   pkg/http/request_headers_test.odin; a page's fetch to an h2-only origin goes over h2
+//   (scripts/run-page-fetch-h2-smoke.mjs, `make test-page-fetch-h2-smoke`).
 // Deviates:
 //   The body is buffered, not streamed: pkg/http reads the whole response (up to its
 //   64 MiB cap) before onResponse runs, which then delivers it as one chunk, so a page

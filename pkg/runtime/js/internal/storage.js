@@ -27,7 +27,7 @@
  *
  * Both areas live in this module's closure, and the loader instantiates a fresh copy of
  * it for every page's context, so a page never sees another page's items — a second
- * page in a reused VM starts empty (cmd/lava/storage_isolation_test.odin).
+ * page in a reused VM starts empty (pkg/runtime/storage_isolation_test.odin).
  *
  * Deviations (docs/LARVA.md decision 1 asks each to be written down):
  *   - Nothing is persisted: localStorage lives as long as the page, exactly like

@@ -2,7 +2,7 @@
 // cleanup through the page's own loop, and none of that may show — not in the
 // constructor's source text, name, length, keys or prototype, not in subclassing or
 // Reflect.construct, and not as extra frames in a misuse's stack. The cleanup itself
-// needs a forced GC, which a page cannot ask for: cmd/lava/runloop_drive_test.odin.
+// needs a forced GC, which a page cannot ask for: pkg/runtime/runloop_drive_test.odin.
 const FR = FinalizationRegistry;
 function desc(o, k) {
   const d = Object.getOwnPropertyDescriptor(o, k);

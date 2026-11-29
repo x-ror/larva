@@ -316,7 +316,7 @@
    *   on the bare wrapper, table above) without Function.prototype.call being a
    *   way to break or steer URL, URLSearchParams, util.format, Buffer and
    *   TextDecoder (#450). Pinned by the Lava-only test
-   *   cmd/lava/function_call_lock_test.odin (main.function_call_lock).
+   *   pkg/runtime/function_call_lock_test.odin (lava_runtime.function_call_lock).
    */
   function lockIntrinsics() {
     lockMethod('call', call);

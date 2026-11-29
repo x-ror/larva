@@ -887,8 +887,8 @@ page_killed_result :: proc(kill: Kill_Reason) -> Result {
 //   No counterpart: Node has no per-script CPU limit, so the messages are Larva's.
 // Deviates:
 //   n/a (no oracle). Status, Result.kill and the message wording are pinned by
-//   cmd/lava/page_cpu_budget_test.odin, and for .Heap_Limit by
-//   cmd/lava/page_heap_limit_test.odin.
+//   pkg/runtime/page_cpu_budget_test.odin, and for .Heap_Limit by
+//   pkg/runtime/page_heap_limit_test.odin.
 @(private = "file")
 page_killed :: proc(kill: Kill_Reason) -> Result {
 	msg: string
@@ -921,7 +921,7 @@ page_killed :: proc(kill: Kill_Reason) -> Result {
 //   No counterpart: Chrome has no per-page heap limit a page can observe. The kill's
 //   Result is Larva's (page_killed).
 // Deviates:
-//   n/a (no oracle). Pinned by cmd/lava/page_heap_limit_test.odin.
+//   n/a (no oracle). Pinned by pkg/runtime/page_heap_limit_test.odin.
 //
 // Where: only between the page's steps, on the loop thread, with no entry open — after
 // its install, its top-level script, each page_eval and element script, and each tick

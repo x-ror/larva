@@ -19,6 +19,7 @@ Layering (never blur it):
 | TLS (BoringSSL bindings) | `pkg/tls`               | client SSL with Chrome ClientHello, shared by both stacks |
 | Client profiles          | `pkg/profile`           | browser UA, headers, and TLS ClientHello profiles         |
 | Server adapter           | `pkg/adapters`          | `lava serve` HTTP crawling adapter                        |
+| Test helpers             | `pkg/testutil`          | what several packages' Odin tests share; tests import it  |
 
 ---
 
@@ -112,9 +113,9 @@ make build            # ./scripts/build.sh → bin/lava
 make test             # Odin unit tests + the Chrome oracle suites
 make test-web         # tests/web cases vs their Chrome recordings
 make test-dom         # tests/dom (lava html) vs Chrome recordings
-make test-odin-green  # cmd/lava Odin tests, what CI runs
+make test-odin        # every package's Odin tests (cmd/lava, pkg/runtime, pkg/adapters, pkg/jsc)
 make test-fetch-html-smoke  # lava fetch end to end vs tests/dom recordings
-make test-odin-serial # cmd/lava tests on ONE runner thread (shared-thread defects)
+make test-odin-serial # the *_serial_test.odin tests on ONE runner thread (process-wide state)
 make test-mutation CHANGED=1  # recorded mutations this diff can affect (drop CHANGED for all)
 make bench-pages      # pages-per-thread throughput (report-only)
 ```
@@ -150,7 +151,7 @@ appears in CI, read the code or shrink the CPU set; do not just re-run.
   keyed by a JSC handle (context, object, string) must be swept when that handle
   dies — JSC recycles addresses, so a surviving entry silently resolves to an
   object in the _next_ VM. Sweep from `destroy_runtime_state`, while the context
-  is still alive. Pinned by `cmd/lava/repeated_eval_test.odin`.
+  is still alive. Pinned by `pkg/runtime/repeated_eval_test.odin`.
 - **Bind map/array backing explicitly.** A container that outlives the call must
   be `make`d with the owning allocator, never left to bind implicitly: Odin binds
   a zero-valued map's allocator on its first grow, capturing whatever ambient
@@ -159,7 +160,7 @@ appears in CI, read the code or shrink the CPU set; do not just re-run.
   S5; re-pin it the next time host-native tables change.
 - **FFI ABI.** JSC C API `_Bool` returns must be declared `-> bool` (1 byte), not
   `b32` — the historic "predicates are unreliable" bug. Pinned by
-  `cmd/lava/jsc_predicates_test.odin`.
+  `pkg/jsc/predicates_test.odin`.
 - **Private-ABI probes** latch failure only on a probe/self-test mismatch, never
   on a transient runtime allocation failure, and never permanently demote a whole
   process because of one bad call.
@@ -259,7 +260,7 @@ Rules that keep this from becoming ceremony:
   (`lockIntrinsics`, run by `bootstrap/loader.js`; #450): non-configurable
   accessors, so `Function.prototype.call = x` throws in both modes while
   `f.call = x` on an ordinary function still defines an own property, as in Chrome.
-  That is a §1 deviation, pinned by `cmd/lava/function_call_lock_test.odin`. What
+  That is a §1 deviation, pinned by `pkg/runtime/function_call_lock_test.odin`. What
   it buys: `Function.prototype.call = x` can no longer steer every `.call` at once.
   The held functions are locked too (#494): `call`/`apply`/`bind` and every
   method a primordials wrapper closes over (the set the `callerN`/fixed-arity
@@ -394,20 +395,37 @@ output under its oracle and under `bin/lava`. The oracle is output **recorded fr
 Chrome** (roadmap stage 0), kept with its source: page scripts in `tests/web/cases`
 (`make record-web`, `make test-web`) and HTML documents in `tests/dom/cases`
 (`make record-dom`, `make test-dom`); never hand-edit a `.expected`. Until a
-recording exists the behavior is unverified, not passing. Lava-only Odin tests (`cmd/lava/*_test.odin`,
-`pkg/runtime/*_test.odin`) are for what no oracle can see: allocator pairing, probe
-latching, pollution resistance, FFI ABI, and isolation between pages and VMs — a
-second page in a reused VM must see nothing of the first, which a single-page
-test cannot show.
+recording exists the behavior is unverified, not passing.
+
+**Which test, where.** Take the first row that can observe the behavior.
+
+| Kind                    | Lives in                                                                                                           | Use it for                                                                                                                                                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chrome oracle, script   | `tests/web/cases/<area>-<topic>.js` + `.expected`                                                                  | Anything one page's script can observe                                                                                                                                                                                                       |
+| Chrome oracle, document | `tests/dom/cases/*.html` (`*.page.html` for scripted pages)                                                        | Parsing, serialization, the DOM after load                                                                                                                                                                                                   |
+| Wire oracle             | `tests/{tls,h2,headers}`, read by `pkg/tls` and `pkg/http` tests                                                   | Bytes on the wire                                                                                                                                                                                                                            |
+| Odin unit test          | `pkg/<p>/<subject>_test.odin`, in the package that owns the code                                                   | Only what no oracle can see: allocator pairing, lifetimes, probe latching, FFI ABI, limits and kills, and isolation between pages and VMs — a second page in a reused VM must see nothing of the first, which a single-page test cannot show |
+| Odin serial test        | `pkg/<p>/<subject>_serial_test.odin`, gated on `testutil.RUNNER_THREADS == 1`                                      | Reads or changes process-wide state: the fd table, rlimits, fd 0–2, RSS, process-wide counters                                                                                                                                               |
+| Pinned §1 deviation     | the Odin test of the package that owns the code, named in the `Deviates:` line of its contract comment             | Behavior that deliberately differs from Chrome (§1). Pollution resistance is always this row: what a poisoned prototype cannot steer is a promise Chrome does not make (§5)                                                                  |
+| CLI test                | `cmd/lava/cli_test.odin`                                                                                           | Symbols of `cmd/lava` only (argument parsing)                                                                                                                                                                                                |
+| Process smoke           | `scripts/run-*-smoke.mjs`                                                                                          | Only what needs a real child: signals, flags, pipes, TLS end to end. Never re-asserts what a row above covers                                                                                                                                |
+| Build-tooling test      | `scripts/**/*.test.mjs`, `runtime/gates/*.test.mjs` (`node:test`, `make test-scripts`, run inside `make check-js`) | In-process by default; one subprocess test per CLI for its wiring                                                                                                                                                                            |
+
+- A behavior a known-gaps file names, or an oracle case covers, is not asserted again in Odin.
+- A serial test skips, and logs that it skips, on more than one runner thread;
+  `make test-odin-serial` runs exactly the tests in `*_serial_test.odin` (plus two
+  shared-thread canaries) on one, and fails if any of them did not run.
+- An assertion inside a callback or a promise reaction needs a sentinel that fails the
+  test when the callback never ran.
+- A test never reads a source file to assert on its text.
+- A sleep is a last resort, and carries a comment saying what it waits for and why
+  no signal exists.
+- A recorded mutation's `expect_detail` is the failing assertion's message, never the
+  test's own name.
 
 Widening `tests/web/known-gaps.txt` or `tests/dom/known-gaps.txt` is a regression
 and needs an explicit reason; each gap is pinned to its current Lava output, so a
 gap that changes fails too.
-
-One more kind:
-
-- **Build-tooling tests** — `scripts/**/*.test.mjs` under `node:test`,
-  `make test-scripts`, run inside `make check-js`.
 
 **Order: contract → red test → implementation.** Write the contract comment
 (§4/§5) from a real Chrome recording, then the tests, and watch them fail _before_

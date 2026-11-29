@@ -271,7 +271,7 @@ render_request_destroy :: proc(r: ^Render_Request) {
 //   and a static message naming the first problem; nothing stays allocated then.
 // Deviates:
 //   n/a: the contract above is this adapter's own (#15 keeps production's names
-//   private). Pinned by cmd/lava/serve_test.odin.
+//   private). Pinned by pkg/adapters/serve_lifecycle_test.odin.
 parse_render_query :: proc(
 	query: string,
 	cfg: Server_Config,

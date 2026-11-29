@@ -107,8 +107,9 @@ Runtime_State :: struct {
 	// `lava run` page's life HTML calls "not completely loaded", during which a
 	// fragment navigation replaces the session entry (internal/location).
 	top_script_running: bool,
-	// Embedded builtin factories compiled so far (builtin_compile_cb). Only an
-	// observable for cmd/lava/lazy_builtins_test.odin; nothing branches on it.
+	// Embedded builtin factories compiled so far (builtin_compile_cb). Nothing branches on
+	// it; its one reader, cmd/lava/lazy_builtins_test.odin, was deleted with the Node
+	// surface (S5), so nothing reads it either.
 	builtin_compiles:  int,
 	// The page's DOM (dom.odin), for an HTML page (page_html.odin); nil for a script page.
 	// Released by destroy_runtime_state through dom_release, while the context lives.
@@ -154,7 +155,7 @@ JS_Callback :: struct {
 	// its own, and free_js_callback depends on nothing but the binding. Taking the
 	// state's allocator rather than a hard-coded heap keeps bindings visible to the
 	// embedder's allocator, so a leaked binding shows up in a tracking test instead
-	// of vanishing into malloc. Pinned by cmd/lava/timer_binding_alloc_test.odin.
+	// of vanishing into malloc. Pinned by pkg/runtime/timer_binding_alloc_test.odin.
 	allocator: runtime.Allocator,
 }
 

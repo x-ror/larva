@@ -265,7 +265,7 @@
    *   (file comment) — Chrome reports a below-the-fold target not intersecting; and it
    *   is delivered before `load` when observe() ran before it (Larva's loop idles
    *   first), where Chrome's first rendering step comes after. Pinned by
-   *   cmd/lava/window_layout_test.odin. An explicit `root` is accepted and the
+   *   pkg/runtime/window_layout_test.odin. An explicit `root` is accepted and the
    *   viewport used in its place.
    */
   class IntersectionObserver {

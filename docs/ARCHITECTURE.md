@@ -304,7 +304,7 @@ and the module loader (`bootstrap/loader.js`) instantiates the internal modules 
 install fetch, URL, the Web Streams family, TextEncoder/TextDecoder, Blob/File,
 AbortController, DOMException, structuredClone, atob/btoa and crypto. Nothing Node
 names is reachable: tests/web/cases/globals-window.js pins the set against Chrome and
-`cmd/lava/global_surface_test.odin` the internal `__lava*` hooks. A source named
+`pkg/runtime/global_surface_test.odin` the internal `__lava*` hooks. A source named
 `*.mjs` is refused (exit 2): module scripts are not supported yet.
 
 ### 3.5 I/O transports (`pkg/http`, `pkg/tls`)
@@ -508,7 +508,7 @@ byte 0, upper bytes nonzero) read back truthy. The bindings already declare thes
 and the codebase already trusts `JSValueToBoolean` in dns/fetch/fs/buffer; only one
 stale workaround (sqlite `readBigInts`) and a few misleading comments remained.
 
-`cmd/lava/jsc_predicates_test.odin` now pins the full predicate matrix down,
+`pkg/jsc/predicates_test.odin` now pins the full predicate matrix down,
 including from inside a `proc "c"` callback (the context the comments blamed), so a
 regression to a wide return type fails loudly. The stale workaround and comments
 are gone. This closes the consistency issue.
@@ -551,7 +551,8 @@ This is the JS-layer analog of the native error-intrinsic capture (§4.4).
 arrays are copied/spliced via species-free helpers (`arrayClone`/`spliceOne`, array
 literal + index only) so a poisoned `Array[Symbol.species]` cannot reach `emit()`
 either. `cmd/lava/primordials_test.odin` (a Lava-only Odin test — Node's own
-EventEmitter is _not_ immune here, so this can't be a Node oracle) proves it stays
+EventEmitter is _not_ immune here, so this couldn't be a Node oracle; deleted with the
+Node surface in S5) proved it stayed
 correct while `Array.prototype.{push,unshift,slice,splice,map}`, `Object.create`,
 and `Array[Symbol.species]` are all overwritten. Remaining modules adopt primordials
 incrementally — the same grow-as-you-go model as the `ERR_*` taxonomy.
@@ -575,7 +576,7 @@ the loader calls `lockIntrinsics()` right after the primordials table is capture
 turning each into a non-configurable accessor in the shape of node's
 `--frozen-intrinsics` (assignment on `Function.prototype` throws in both modes;
 `f.call = x` on an ordinary function still defines an own property). That is a
-deliberate node deviation (#450), pinned by `cmd/lava/function_call_lock_test.odin`.
+deliberate node deviation (#450), pinned by `pkg/runtime/function_call_lock_test.odin`.
 It does **not** make `.call` safe on a captured INTRINSIC: user code holds the same
 object, so `Function.prototype.apply.call = evil` defines an own `call` that
 `apply.call(listener, …)` in `events.js` then runs, and `Array.prototype.push.call = evil`
@@ -592,15 +593,17 @@ code — the loader's `req()` roots closed over top-level requires, computed by
 `scripts/lib/js-graph.mjs` (the parser the graph rules in `lib/js-graph-check.mjs`
 also use). In a lazy module the factory runs on the user's first `require()`, so its
 capture counts (#333).
-`cmd/lava/lazy_builtins_test.odin` checks that set against what context init compiles.
+`cmd/lava/lazy_builtins_test.odin` checked that set against what context init compiles
+until it was deleted with the Node surface (S5); nothing checks it now.
 
 `make check-primordials` (part of `make check-js`) fails on any per-class
 increase, and `--update` refuses to raise a floor without `--allow-raise`. The
 detector self-tests against known-positive and known-negative fixtures on every
 run and refuses to report — or to rebaseline — if one regresses. Differential
 oracles `54-url-pollution.js` and `55-encoding-pollution.js` pin the behavior
-against Node, and `cmd/lava/encoding_pollution_test.odin` pins the axes where Lava
-is deliberately stronger than Node.
+against Node, and `cmd/lava/encoding_pollution_test.odin` pinned the axes where Lava
+is deliberately stronger than Node. The two oracles went with the Node surface (S5),
+the Odin test with #176.
 
 A baseline of 0 in a class means "no **counted** site of that class remains", not
 "immune" — the ratchet is a floor, not a proof. Per-class counts are what make

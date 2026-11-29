@@ -111,7 +111,7 @@
       // off RegExp said nothing about that. A gadget reporting 0x41 for CR and LF
       // is enough: measured, node rejects and Lava accepted
       // `a\r\nInjected: yes` as a header value. Pinned by `cc-value=` in
-      // cmd/lava/regexp_pollution_test.odin (and the headers.js mutation-manifest
+      // pkg/runtime/regexp_pollution_test.odin (and the headers.js mutation-manifest
       // entry). The same gadget on the HTTP response path is pinned by the
       // charcodeat phase of run-http-smoke.sh against http.js.
       var code = StringPrototypeCharCodeAt(value, i);

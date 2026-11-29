@@ -14,7 +14,7 @@ import eventloop "lava:pkg/runtime/eventloop"
 // window, after the page has closed with no execution limit armed, or on the reused VM
 // under the next page's limits (#97 review, safety F1/F2: a budget bypass, a thread
 // stall, and a kill charged to the wrong page; reproduced, pinned by
-// cmd/lava/wasm_page_test.odin). So these two replace the engine's and never touch the
+// pkg/runtime/wasm_page_test.odin). So these two replace the engine's and never touch the
 // RunLoop:
 //   - the module is compiled synchronously (`new WebAssembly.Module`, captured before
 //     page code) inside the caller's own entry: charged to its budget, under its limits;

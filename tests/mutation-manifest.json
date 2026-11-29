@@ -110,7 +110,7 @@
       "source": "pkg/runtime/js/internal/fetch/headers.js",
       "find": "    if (!reTest(VALID_HEADER_NAME, name)) {",
       "replace": "    if (!VALID_HEADER_NAME.test(name)) {",
-      "gate": "odin:cmd/lava:main.regexp_pollution_immunity",
+      "gate": "odin:pkg/runtime:lava_runtime.regexp_pollution_immunity",
       "expect_detail": "got inject=ACCEPTED"
     },
     {
@@ -119,7 +119,7 @@
       "source": "pkg/runtime/js/internal/fetch/headers.js",
       "find": "    while (start < end && isHttpWhitespace(StringPrototypeCharCodeAt(value, start))) start++;",
       "replace": "    if (/^[\\r\\n\\t ]+|[\\r\\n\\t ]+$/g.test(value)) value = value.replace(/^[\\r\\n\\t ]+|[\\r\\n\\t ]+$/g, '');\n    while (start < end && isHttpWhitespace(StringPrototypeCharCodeAt(value, start))) start++;",
-      "gate": "odin:cmd/lava:main.regexp_pollution_immunity",
+      "gate": "odin:pkg/runtime:lava_runtime.regexp_pollution_immunity",
       "expect_detail": "timed out",
       "timeout_ms": 30000
     },
@@ -129,7 +129,7 @@
       "source": "pkg/runtime/js/internal/fetch/headers.js",
       "find": "      var code = StringPrototypeCharCodeAt(value, i);",
       "replace": "      var code = value.charCodeAt(i);",
-      "gate": "odin:cmd/lava:main.regexp_pollution_immunity",
+      "gate": "odin:pkg/runtime:lava_runtime.regexp_pollution_immunity",
       "expect_detail": "got cc-value=ACCEPTED"
     },
     {
@@ -138,7 +138,7 @@
       "source": "pkg/runtime/js/internal/url.js",
       "find": "    if (!hasSurrogate) return str;\n    var out = StringPrototypeSlice(str, 0, i);",
       "replace": "    if (!hasSurrogate) return str;\n    var SPOL = /([\\uD800-\\uDBFF])([\\uDC00-\\uDFFF])?|([\\uDC00-\\uDFFF])/g;\n    return StringPrototypeReplace(str, SPOL, function (m, h, l, lone) {\n      return lone !== undefined || l === undefined ? '\\uFFFD' : m;\n    });\n    var out = StringPrototypeSlice(str, 0, i);",
-      "gate": "odin:cmd/lava:main.regexp_pollution_immunity",
+      "gate": "odin:pkg/runtime:lava_runtime.regexp_pollution_immunity",
       "expect_detail": [
         "timed out",
         "got usp=THREW:RangeError"
@@ -151,7 +151,7 @@
       "source": "pkg/runtime/js/internal/blob.js",
       "find": "utf8EncodeNative(nativeEndings ? toNativeEndings(part) : part)",
       "replace": "utf8EncodeNative(nativeEndings ? part.replace(/\\r?\\n/g, EOL) : part)",
-      "gate": "odin:cmd/lava:main.regexp_pollution_immunity",
+      "gate": "odin:pkg/runtime:lava_runtime.regexp_pollution_immunity",
       "expect_detail": [
         "timed out",
         "THREW:RangeError"
@@ -249,7 +249,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\t\t\tordered_remove(vms, i)\n\t\t\tappend(vms, vm)\n\t\t\tbreak",
       "replace": "\t\t\tbreak",
-      "gate": "odin:cmd/lava:main.vm_pool_reuses_most_recently_released",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_pool_reuses_most_recently_released",
       "expect_detail": "acquire returned the VM released first"
     },
     {
@@ -258,7 +258,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\t\tfree(vm, pool.allocator)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.vm_pool_destroy_frees_through_pool_allocator",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_pool_destroy_frees_through_pool_allocator",
       "expect_detail": "vm_pool_destroy leaked"
     },
     {
@@ -267,7 +267,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tif pool.retire_after_pages > 0 && vm.pages_hosted >= pool.retire_after_pages {",
       "replace": "\tif false {",
-      "gate": "odin:cmd/lava:main.vm_pool_retires_a_vm_at_its_page_cap",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_pool_retires_a_vm_at_its_page_cap",
       "expect_detail": "expected created to be 3, got 1"
     },
     {
@@ -276,7 +276,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tif vm_retire_due(vm) {",
       "replace": "\tif false {",
-      "gate": "odin:cmd/lava:main.runner_retires_a_vm_at_its_page_cap",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_retires_a_vm_at_its_page_cap",
       "expect_detail": "expected created to be 3, got 1"
     },
     {
@@ -285,7 +285,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\t\tpage.vm.heap_bytes = bytes\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_retires_a_vm_whose_sampled_heap_crossed_the_threshold",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_retires_a_vm_whose_sampled_heap_crossed_the_threshold",
       "expect_detail": "expected created to be 2, got 1"
     },
     {
@@ -294,7 +294,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "vm.heap_bytes >= pool.retire_heap_bytes",
       "replace": "vm.heap_bytes >= 0",
-      "gate": "odin:cmd/lava:main.runner_does_not_retire_on_heap_without_a_sample",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_does_not_retire_on_heap_without_a_sample",
       "expect_detail": "expected created to be 1, got 3"
     },
     {
@@ -303,7 +303,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tpool.retire_after_pages = VM_RETIRE_AFTER_PAGES\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.vm_pool_starts_with_the_retirement_defaults",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_pool_starts_with_the_retirement_defaults",
       "expect_detail": "expected pool.retire_after_pages to be 200, got 0"
     },
     {
@@ -312,7 +312,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tpool.retired += 1\n\tjsc.runloop_dispatch()",
       "replace": "\tpool.retired += 1",
-      "gate": "odin:cmd/lava:main.vm_retirement_closes_the_retired_vms_timerfd",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_retirement_closes_the_retired_vms_timerfd",
       "expect_detail": "timerfd(s) outlived the retired VM"
     },
     {
@@ -321,7 +321,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif bytes > vm.heap_limit {\n\t\tvm_heap_kill(vm)",
       "replace": "\tif false {\n\t\tvm_heap_kill(vm)",
-      "gate": "odin:cmd/lava:main.runner_kills_a_page_over_its_heap_limit_alone",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_kills_a_page_over_its_heap_limit_alone",
       "expect_detail": "grower: {done=true status=Ok"
     },
     {
@@ -330,7 +330,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif bytes > vm.heap_limit {\n\t\tvm_heap_kill(vm)",
       "replace": "\tif bytes > vm.heap_limit * 4 {\n\t\tvm_heap_kill(vm)",
-      "gate": "odin:cmd/lava:main.runner_kills_a_page_over_its_heap_limit_alone",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_kills_a_page_over_its_heap_limit_alone",
       "expect_detail": [
         "within 3x of it",
         "grower: {done=true status=Ok"
@@ -342,7 +342,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tif vm.heap_hit {\n\t\treturn true\n\t}\n\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_kills_a_page_over_its_heap_limit_alone",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_kills_a_page_over_its_heap_limit_alone",
       "expect_detail": "expected retired to be 1, got 0"
     },
     {
@@ -351,7 +351,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif bytes > vm.heap_limit {\n\t\tvm_heap_kill(vm)",
       "replace": "\tif bytes > 0 {\n\t\tvm_heap_kill(vm)",
-      "gate": "odin:cmd/lava:main.runner_heap_limit_spares_a_page_under_it",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_heap_limit_spares_a_page_under_it",
       "expect_detail": "kill=Heap_Limit"
     },
     {
@@ -360,7 +360,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\tjsc.collect_garbage_now(ctx)\n\t\tbytes, ok = jsc.heap_size_bytes(ctx)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_heap_limit_spares_a_page_that_only_churns_garbage",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_heap_limit_spares_a_page_that_only_churns_garbage",
       "expect_detail": "kill=Heap_Limit"
     },
     {
@@ -369,7 +369,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tjsc.JSContextGroupRelease(vm.group)\n\tfree(vm, pool.allocator)",
       "replace": "\tfree(vm, pool.allocator)",
-      "gate": "odin:cmd/lava:main.runner_churn_with_retirement_keeps_fds_flat_and_rss_bounded",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_churn_with_retirement_keeps_fds_flat_and_rss_bounded",
       "expect_detail": "descriptors grew from"
     },
     {
@@ -378,7 +378,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "vm_pool_unavailable(\"VM pool exhausted: every JavaScriptCore VM on this thread is busy\")",
       "replace": "native_runtime_unavailable()",
-      "gate": "odin:cmd/lava:main.eval_reports_exhausted_vm_pool",
+      "gate": "odin:pkg/runtime:lava_runtime.eval_reports_exhausted_vm_pool",
       "expect_detail": "install JavaScriptCoreGTK"
     },
     {
@@ -387,7 +387,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "cb := new(JS_Callback, allocator)",
       "replace": "cb := new(JS_Callback)",
-      "gate": "odin:cmd/lava:main.timer_binding_frees_through_its_own_allocator",
+      "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
       "expect_detail": "freed into the wrong allocator"
     },
     {
@@ -396,7 +396,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "args, err := make([]jsc.JSValueRef, n, allocator)",
       "replace": "args, err := make([]jsc.JSValueRef, n)",
-      "gate": "odin:cmd/lava:main.timer_binding_frees_through_its_own_allocator",
+      "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
       "expect_detail": "freed into the wrong allocator"
     },
     {
@@ -405,7 +405,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tif cb == nil {\n\t\treturn\n\t}\n\n\tfree_js_callback(cb)\n}",
       "replace": "\tif cb == nil {\n\t\treturn\n\t}\n}",
-      "gate": "odin:cmd/lava:main.timer_binding_frees_through_its_own_allocator",
+      "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
       "expect_detail": "timer bindings leaked"
     },
     {
@@ -414,7 +414,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tfree(cb, allocator)\n",
       "replace": "\tfree(cb)\n",
-      "gate": "odin:cmd/lava:main.timer_binding_frees_through_its_own_allocator",
+      "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
       "expect_detail": [
         "Signal caught:",
         "odin test exited -1"
@@ -426,7 +426,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tdelete(cb.args, allocator)\n",
       "replace": "\tdelete(cb.args)\n",
-      "gate": "odin:cmd/lava:main.timer_binding_frees_through_its_own_allocator",
+      "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
       "expect_detail": [
         "Signal caught:",
         "odin test exited -1"
@@ -438,7 +438,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "loop, alloc := state.loop, state.allocator\n\n\tfn := callback_arg(ctx, arguments[0])\n\n\tif fn == nil {\n\t\treturn jsc.JSValueMakeUndefined(ctx)\n\t}\n\n\t// Converted before anything is captured: a throwing conversion schedules nothing.\n\tdelay, ok := timer_delay_ms(",
       "replace": "loop, alloc := state.loop, context.allocator\n\n\tfn := callback_arg(ctx, arguments[0])\n\n\tif fn == nil {\n\t\treturn jsc.JSValueMakeUndefined(ctx)\n\t}\n\n\t// Converted before anything is captured: a throwing conversion schedules nothing.\n\tdelay, ok := timer_delay_ms(",
-      "gate": "odin:cmd/lava:main.timer_binding_frees_through_its_own_allocator",
+      "gate": "odin:pkg/runtime:lava_runtime.timer_binding_frees_through_its_own_allocator",
       "expect_detail": "made through the state allocator"
     },
     {
@@ -447,7 +447,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tvm_cpu_enter(page.vm)\n\tdid_work = eventloop.run_next(loop)",
       "replace": "\tdid_work = eventloop.run_next(loop)",
-      "gate": "odin:cmd/lava:main.cpu_budget_kills_timer_spinner",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_kills_timer_spinner",
       "expect_detail": "expected result.status to be Execution_Error, got Ok"
     },
     {
@@ -456,7 +456,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tvm.cpu_budget_ns = 0\n\tvm.cpu_used_ns = 0\n",
       "replace": "\tvm.cpu_used_ns = 0\n",
-      "gate": "odin:cmd/lava:main.cpu_budget_is_cleared_on_release",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
       "expect_detail": "budget survived release"
     },
     {
@@ -465,7 +465,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tif vm.armed_by_budget {\n\t\tvm.budget_hit = true",
       "replace": "\tif !vm.armed_by_budget {\n\t\tvm.budget_hit = true",
-      "gate": "odin:cmd/lava:main.cpu_budget_is_cleared_on_release",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
       "expect_detail": "budget kill misattributed to the entry limit"
     },
     {
@@ -474,7 +474,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "max(0.001, vm.armed_limit * 0.1)",
       "replace": "max(0.001, vm.armed_limit * 10)",
-      "gate": "odin:cmd/lava:main.cpu_budget_clamps_to_the_budget_left",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_clamps_to_the_budget_left",
       "expect_detail": "runaway entry was given"
     },
     {
@@ -483,7 +483,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tvm.cpu_depth += 1\n\n\tif vm.cpu_depth > 1 {\n\t\treturn\n\t}",
       "replace": "\tvm.cpu_depth += 1\n",
-      "gate": "odin:cmd/lava:main.cpu_nested_enter_charges_once",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_nested_enter_charges_once",
       "expect_detail": "of a ~0.1s stretch was charged"
     },
     {
@@ -492,7 +492,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "-> bool {\n\tif ended, result := page_ended(page); ended {\n\t\treturn page_fail(page, result)\n\t}\n\n\tmsg, allocated",
       "replace": "-> bool {\n\tmsg, allocated",
-      "gate": "odin:cmd/lava:main.entry_limit_kills_runaway_top_level",
+      "gate": "odin:pkg/runtime:lava_runtime.entry_limit_kills_runaway_top_level",
       "expect_detail": "expected result.kill to be Entry_Limit"
     },
     {
@@ -501,7 +501,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tvm_cpu_checkpoint(state.vm)\n\n\tif state.loop != nil && vm_slice_spent(state.vm) {\n",
       "replace": "\tif state.loop != nil && vm_slice_spent(state.vm) {\n",
-      "gate": "odin:cmd/lava:main.cpu_budget_kills_many_timers_in_one_tick",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_kills_many_timers_in_one_tick",
       "expect_detail": "past a 0.2s budget",
       "timeout_ms": 60000
     },
@@ -511,7 +511,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tcontext = runtime.default_context()\n\tvm_arm_kill_floor(vm)\n\treturn true\n",
       "replace": "\treturn true\n",
-      "gate": "odin:cmd/lava:main.cpu_budget_kill_latches_over_queued_microtasks",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_kill_latches_over_queued_microtasks",
       "expect_detail": "against a 0.5s budget"
     },
     {
@@ -520,7 +520,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tcontext = runtime.default_context()\n\tvm_arm_kill_floor(vm)\n\treturn true\n",
       "replace": "\treturn true\n",
-      "gate": "odin:cmd/lava:main.entry_limit_kill_latches_over_queued_microtasks",
+      "gate": "odin:pkg/runtime:lava_runtime.entry_limit_kill_latches_over_queued_microtasks",
       "expect_detail": "against a 0.3s entry limit"
     },
     {
@@ -529,7 +529,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tif state != nil && page_stop_if_killed(state) {\n\t\treturn jsc.JSValueMakeUndefined(ctx)\n\t}\n\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.cpu_budget_kills_many_timers_in_one_tick",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_kills_many_timers_in_one_tick",
       "expect_detail": "past a 0.2s budget",
       "timeout_ms": 60000
     },
@@ -539,7 +539,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\t\t\tvm.budget_hit = false\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.cpu_budget_is_cleared_on_release",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
       "expect_detail": "budget_hit survived release"
     },
     {
@@ -548,7 +548,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tif vm.armed_limit > 0 {\n\t\tjsc.JSContextGroupClearExecutionTimeLimit(vm.group)\n\t}\n\n\tvm.entry_limit = 0\n",
       "replace": "\tvm.entry_limit = 0\n",
-      "gate": "odin:cmd/lava:main.cpu_budget_is_cleared_on_release",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
       "expect_detail": "a cleared budget still terminated the next page"
     },
     {
@@ -557,7 +557,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tif vm.armed_limit > 0 {\n\t\tjsc.JSContextGroupClearExecutionTimeLimit(vm.group)\n\t}\n\n\tvm.entry_limit = 0\n",
       "replace": "\tvm.entry_limit = 0\n",
-      "gate": "odin:cmd/lava:main.vm_entry_limit_terminates_runaway_script",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_entry_limit_terminates_runaway_script",
       "expect_detail": "limit leaked past vm_release"
     },
     {
@@ -566,7 +566,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tif vm.armed_limit > 0 {\n\t\tjsc.JSContextGroupClearExecutionTimeLimit(vm.group)\n\t}\n\n\tvm.entry_limit = 0\n",
       "replace": "\tvm.entry_limit = 0\n",
-      "gate": "odin:cmd/lava:main.eval_after_a_killed_page_runs_unlimited",
+      "gate": "odin:pkg/runtime:lava_runtime.eval_after_a_killed_page_runs_unlimited",
       "expect_detail": "expected result.kill to be None, got Entry_Limit"
     },
     {
@@ -575,7 +575,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\trp.loop.never_block = true\n",
       "replace": "\trp.loop.never_block = false\n",
-      "gate": "odin:cmd/lava:main.runner_busy_page_is_not_held_up_by_a_waiting_sibling",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_busy_page_is_not_held_up_by_a_waiting_sibling",
       "expect_detail": "it waited on its sibling's timers"
     },
     {
@@ -584,7 +584,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\t\trunner_wait(runner)\n\t}\n\n\treturn false",
       "replace": "\t}\n\n\treturn false",
-      "gate": "odin:cmd/lava:main.runner_pages_wait_concurrently",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_wait_concurrently",
       "expect_detail": "runner spun"
     },
     {
@@ -602,7 +602,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\t\t\tpage_cancel(&runner.pages[len(runner.pages) - 1].page)\n",
       "replace": "\n",
-      "gate": "odin:cmd/lava:main.runner_destroy_reports_live_pages_cancelled",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_destroy_reports_live_pages_cancelled",
       "expect_detail": "expected o.kill to be Cancelled"
     },
     {
@@ -611,7 +611,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "runner_page = true,\n\t) {\n\t\trunner_finish(runner, index, deliver = false)",
       "replace": "runner_page = true,\n\t) {\n\t\trunner_finish(runner, index)",
-      "gate": "odin:cmd/lava:main.runner_reports_a_page_it_cannot_start",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_reports_a_page_it_cannot_start",
       "expect_detail": "reported from inside page_runner_open"
     },
     {
@@ -629,7 +629,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "if !(limits.cpu_budget > 0) {",
       "replace": "if limits.cpu_budget <= 0 {",
-      "gate": "odin:cmd/lava:main.runner_refuses_a_page_without_a_cpu_budget",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_refuses_a_page_without_a_cpu_budget",
       "expect_detail": "page_runner_live"
     },
     {
@@ -638,7 +638,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\tif !(limits.cpu_budget > 0) {\n\t\tappend(",
       "replace": "\tif false {\n\t\tappend(",
-      "gate": "odin:cmd/lava:main.runner_refuses_a_page_without_a_cpu_budget",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_refuses_a_page_without_a_cpu_budget",
       "expect_detail": "page_runner_live"
     },
     {
@@ -1113,7 +1113,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\tif l < best_load {",
       "replace": "\t\tif false {",
-      "gate": "odin:cmd/lava:main.dispatcher_picks_the_least_loaded_worker",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_picks_the_least_loaded_worker",
       "expect_detail": "got no pages / doubled up"
     },
     {
@@ -1122,7 +1122,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\tif l < best_load {",
       "replace": "\t\tif false {",
-      "gate": "odin:cmd/lava:main.dispatcher_busy_page_does_not_hold_other_workers",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_busy_page_does_not_hold_other_workers",
       "expect_detail": "the spinner was reported before the short pages"
     },
     {
@@ -1131,7 +1131,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\tfor page_runner_live(&w.runner) < d.pages_per_thread {",
       "replace": "\t\tfor true {",
-      "gate": "odin:cmd/lava:main.dispatcher_queues_past_capacity",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_queues_past_capacity",
       "expect_detail": "Native_Runtime_Unavailable"
     },
     {
@@ -1140,7 +1140,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\tsync.atomic_store(&w.cancel, cancel)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.dispatcher_cancel_shutdown_cancels_running_and_queued",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_cancel_shutdown_cancels_running_and_queued",
       "expect_detail": "not cancelled"
     },
     {
@@ -1149,7 +1149,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\treturn sync.atomic_load(&d.state) == .Open\n",
       "replace": "\treturn sync.atomic_load(&d.state) != .Closed\n",
-      "gate": "odin:cmd/lava:main.dispatcher_refuses_follow_ups_once_shutdown_begins",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_refuses_follow_ups_once_shutdown_begins",
       "expect_detail": [
         "no follow-up was refused",
         "initial +"
@@ -1161,7 +1161,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\tif stop && page_runner_live(&w.runner) == 0 {\n\t\t\treturn\n\t\t}",
       "replace": "\t\tif stop {\n\t\t\treturn\n\t\t}",
-      "gate": "odin:cmd/lava:main.dispatcher_drain_shutdown_reports_every_page_once",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_drain_shutdown_reports_every_page_once",
       "expect_detail": "not drained"
     },
     {
@@ -1170,7 +1170,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\tsrc, serr := strings.clone(source, d.allocator)",
       "replace": "\tsrc, serr := strings.clone(source)",
-      "gate": "odin:cmd/lava:main.dispatcher_allocations_pair_through_its_allocator",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_allocations_pair_through_its_allocator",
       "expect_detail": "bad free"
     },
     {
@@ -1179,7 +1179,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\thost_native_thread_teardown()\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.dispatcher_workers_give_back_their_host_tables",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_workers_give_back_their_host_tables",
       "expect_detail": "host-native table set"
     },
     {
@@ -1188,7 +1188,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\tif w.wake_read >= 0 {\n\t\t\tlinux.close(w.wake_read)\n\t\t}\n\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.dispatcher_closes_its_descriptors",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_closes_its_descriptors",
       "expect_detail": "descriptors open"
     },
     {
@@ -1197,7 +1197,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\tdispatcher_stop_and_free(d, cancel = true)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.dispatcher_init_failure_leaves_nothing_behind",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_init_failure_leaves_nothing_behind",
       "expect_detail": "left"
     },
     {
@@ -1206,7 +1206,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\t\tpage.result.heap_bytes = bytes\n",
       "replace": "\t\t\t_ = bytes\n",
-      "gate": "odin:cmd/lava:main.runner_heap_sampling_is_off_by_default",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_heap_sampling_is_off_by_default",
       "expect_detail": "heap not sampled"
     },
     {
@@ -1215,7 +1215,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t   page.vm.pages_hosted % heap_sample_every == 0 &&\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_samples_every_nth_page_per_vm",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_samples_every_nth_page_per_vm",
       "expect_detail": "sampled the wrong pages on one VM"
     },
     {
@@ -1224,7 +1224,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "&&\n\t   page.result.kill == .None {",
       "replace": "{",
-      "gate": "odin:cmd/lava:main.runner_does_not_sample_a_killed_page",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_does_not_sample_a_killed_page",
       "expect_detail": "a killed page was sampled"
     },
     {
@@ -1233,7 +1233,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\t\trunner_round(runner, idle_wait = false)",
       "replace": "\t\trunner_round(runner, idle_wait = true)",
-      "gate": "odin:cmd/lava:main.runner_run_returns_with_a_watched_fd_and_no_pages",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_run_returns_with_a_watched_fd_and_no_pages",
       "expect_detail": "with no page live"
     },
     {
@@ -1242,7 +1242,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\treturn runner_round(runner, idle_wait = true)",
       "replace": "\treturn runner_round(runner, idle_wait = false)",
-      "gate": "odin:cmd/lava:main.runner_step_wakes_on_a_watched_fd",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_step_wakes_on_a_watched_fd",
       "expect_detail": "did not block"
     },
     {
@@ -1251,7 +1251,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\t\tsync.atomic_exchange(&w.posted, false)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.dispatcher_wakes_an_idle_worker_again",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_wakes_an_idle_worker_again",
       "expect_detail": [
         "worker never woke",
         "timed out"
@@ -1264,7 +1264,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\tw.runner.heap_sample_every = d.heap_sample_every\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.dispatcher_forwards_heap_sampling",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_forwards_heap_sampling",
       "expect_detail": "was not sampled"
     },
     {
@@ -1273,7 +1273,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\t\tworker_drain_wake(w)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.dispatcher_idle_workers_sleep",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_idle_workers_sleep",
       "expect_detail": "spins instead of sleeping"
     },
     {
@@ -1282,7 +1282,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif report != nil {\n\t\treport(page.result, report_data)\n\t}\n\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.eval_reports_a_top_level_throw_before_teardown",
+      "gate": "odin:pkg/runtime:lava_runtime.eval_reports_a_top_level_throw_before_teardown",
       "expect_detail": "expected seen.calls to be 1, got 0"
     },
     {
@@ -1372,7 +1372,7 @@
       "source": "pkg/runtime/js/bootstrap/loader.js",
       "find": "  req('internal/primordials').lockIntrinsics();",
       "replace": "  req('internal/primordials');",
-      "gate": "odin:cmd/lava:main.function_call_lock",
+      "gate": "odin:pkg/runtime:lava_runtime.function_call_lock",
       "expect_detail": "want sloppy-call=THREW:TypeError got sloppy-call=assigned"
     },
     {
@@ -1381,7 +1381,7 @@
       "source": "pkg/runtime/js/internal/primordials.js",
       "find": "    lockMethod('call', call);\n    lockMethod('apply', apply);\n    lockMethod('bind', bind);",
       "replace": "    defineProperty(FunctionProto, 'call', { writable: false, configurable: false });\n    defineProperty(FunctionProto, 'apply', { writable: false, configurable: false });\n    defineProperty(FunctionProto, 'bind', { writable: false, configurable: false });",
-      "gate": "odin:cmd/lava:main.function_call_lock",
+      "gate": "odin:pkg/runtime:lava_runtime.function_call_lock",
       "expect_detail": "got own-strict=THREW:TypeError"
     },
     {
@@ -1390,7 +1390,7 @@
       "source": "pkg/runtime/js/internal/primordials.js",
       "find": "  function track(fn) {\n",
       "replace": "  function track(fn) {\n    if (fn === apply) return;\n",
-      "gate": "odin:cmd/lava:main.function_call_lock",
+      "gate": "odin:pkg/runtime:lava_runtime.function_call_lock",
       "expect_detail": "want ext=false,false,false got ext=false,true,false"
     },
     {
@@ -1399,7 +1399,7 @@
       "source": "pkg/runtime/js/internal/primordials.js",
       "find": "    for (var i = 0; i < wrappedCount; i++) preventExtensions(wrappedFns[i]);\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.function_call_lock",
+      "gate": "odin:pkg/runtime:lava_runtime.function_call_lock",
       "expect_detail": "want push-hijack=0 a=1&b=2&c=3 http://a/b?c got push-hijack="
     },
     {
@@ -1408,7 +1408,7 @@
       "source": "pkg/runtime/js/internal/domexception.js",
       "find": "    InvalidCharacterError: 5,\n",
       "replace": "    InvalidCharacterError: '5',\n",
-      "gate": "odin:cmd/lava:main.atob_invalid_character_shape",
+      "gate": "odin:pkg/runtime:lava_runtime.atob_invalid_character_shape",
       "expect_detail": [
         "code=string:5"
       ]
@@ -1760,7 +1760,7 @@
       "source": "pkg/runtime/js/internal/blob.js",
       "find": "    var off = typed ? TypedArrayPrototypeGetByteOffset(part) : DataViewPrototypeGetByteOffset(part);",
       "replace": "    var off = part.byteOffset;",
-      "gate": "odin:cmd/lava:main.blob_view_window_ignores_forged_accessors",
+      "gate": "odin:pkg/runtime:lava_runtime.blob_view_window_ignores_forged_accessors",
       "expect_detail": "view window came from forged accessors"
     },
     {
@@ -2401,7 +2401,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "vm_create_context :: proc(vm: ^VM, global_class: jsc.JSClassRef) -> jsc.JSGlobalContextRef {\n\treturn jsc.JSGlobalContextCreateInGroup(vm.group, global_class)\n}",
       "replace": "foreign import mutant_jsc \"system:javascriptcoregtk-6.0\"\n@(default_calling_convention = \"c\")\nforeign mutant_jsc {\n\tJSGlobalContextRetain :: proc(ctx: jsc.JSGlobalContextRef) -> jsc.JSGlobalContextRef ---\n}\nvm_create_context :: proc(vm: ^VM, global_class: jsc.JSClassRef) -> jsc.JSGlobalContextRef {\n\t@(static) kept: jsc.JSGlobalContextRef\n\tif kept == nil {\n\t\tkept = jsc.JSGlobalContextCreateInGroup(vm.group, global_class)\n\t}\n\treturn JSGlobalContextRetain(kept)\n}",
-      "gate": "odin:cmd/lava:main.runner_second_page_in_a_reused_vm_sees_nothing_of_a_finished_first",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_second_page_in_a_reused_vm_sees_nothing_of_a_finished_first",
       "expect_detail": "failed to initialize internal:loader: TypeError: Attempting to change the setter of an unconfigurable property"
     },
     {
@@ -2410,7 +2410,7 @@
       "source": "pkg/runtime/js/internal/deferred.js",
       "find": "      enqueue(cleanup, heldValue, registry);",
       "replace": "      cleanup(heldValue);",
-      "gate": "odin:cmd/lava:main.runner_second_page_in_a_reused_vm_sees_nothing_of_a_finished_first",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_second_page_in_a_reused_vm_sees_nothing_of_a_finished_first",
       "expect_detail": "second page: {done=true status=Execution_Error kill=Cpu_Budget"
     },
     {
@@ -2419,7 +2419,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\tfree(rp, runner.allocator)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_churn_of_mixed_fates_frees_everything_it_allocates",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_churn_of_mixed_fates_frees_everything_it_allocates",
       "expect_detail": "runner allocator leaked"
     },
     {
@@ -2428,7 +2428,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "message = msg, is_allocated = allocated})",
       "replace": "message = msg, is_allocated = false})",
-      "gate": "odin:cmd/lava:main.runner_churn_of_mixed_fates_frees_everything_it_allocates",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_churn_of_mixed_fates_frees_everything_it_allocates",
       "expect_detail": "runner allocator leaked"
     },
     {
@@ -2437,7 +2437,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\tfree(rp.loop, runtime.heap_allocator())\n",
       "replace": "\tfree(rp.loop)\n",
-      "gate": "odin:cmd/lava:main.runner_churn_of_mixed_fates_frees_everything_it_allocates",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_churn_of_mixed_fates_frees_everything_it_allocates",
       "expect_detail": "free(s) through the runner allocator of memory it never allocated"
     },
     {
@@ -2446,7 +2446,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "exception: jsc.JSValueRef) {\n\tif holder_ended(ctx) {\n\t\treturn\n\t}\n",
       "replace": "exception: jsc.JSValueRef) {\n",
-      "gate": "odin:cmd/lava:main.cpu_budget_spent_in_the_install_is_reported_by_the_result_alone",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_spent_in_the_install_is_reported_by_the_result_alone",
       "expect_detail": "the kill was reported as an install failure"
     },
     {
@@ -2455,7 +2455,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tfree_js_callback(cb)\n}\n\n// report_uncaught is HTML's",
       "replace": "\tfree_js_callback(cb, release_roots = false)\n}\n\n// report_uncaught is HTML's",
-      "gate": "odin:cmd/lava:main.runner_pages_leave_the_vm_protect_count_where_they_found_it",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
       "expect_detail": "left the VM's protect count"
     },
     {
@@ -2464,7 +2464,7 @@
       "source": "pkg/runtime/fetch.odin",
       "find": "\tjs_root_clear(f.ctx, &f.on_error)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_pages_leave_the_vm_protect_count_where_they_found_it",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
       "expect_detail": "fetch page left the VM's protect count"
     },
     {
@@ -2473,7 +2473,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif page.ctx != nil {\n\t\trelease_global_context_after_eval(page.ctx)\n\t}\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_pages_leave_the_vm_protect_count_where_they_found_it",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_pages_leave_the_vm_protect_count_where_they_found_it",
       "expect_detail": "left the VM's protect count"
     },
     {
@@ -2482,7 +2482,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\tjsc.JSValueUnprotect(ctx, page.eval_value)\n\t\tpage.eval_value = nil\n",
       "replace": "\t\tpage.eval_value = nil\n",
-      "gate": "odin:cmd/lava:main.page_eval_protects_one_value_at_a_time",
+      "gate": "odin:pkg/runtime:lava_runtime.page_eval_protects_one_value_at_a_time",
       "expect_detail": "the slot holds one value"
     },
     {
@@ -2491,7 +2491,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\tjsc.JSValueProtect(ctx, result)\n\t\tpage.eval_value = result\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.page_eval_protects_one_value_at_a_time",
+      "gate": "odin:pkg/runtime:lava_runtime.page_eval_protects_one_value_at_a_time",
       "expect_detail": "the slot holds one value"
     },
     {
@@ -2500,7 +2500,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif alloc_failure != \"\" || exception != nil {\n\t\treturn nil, false\n\t}\n",
       "replace": "\tif alloc_failure != \"\" || exception != nil {\n\t\treturn nil, page_fail(page, Result{status = .Execution_Error, exit_code = 1})\n\t}\n",
-      "gate": "odin:cmd/lava:main.page_eval_throw_leaves_the_page_usable",
+      "gate": "odin:pkg/runtime:lava_runtime.page_eval_throw_leaves_the_page_usable",
       "expect_detail": "a throwing page_eval finished the page"
     },
     {
@@ -2509,7 +2509,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\tpage_fail(page, end)\n",
       "replace": "\t\t_ = end\n",
-      "gate": "odin:cmd/lava:main.page_eval_cpu_budget_kill_finishes_the_page",
+      "gate": "odin:pkg/runtime:lava_runtime.page_eval_cpu_budget_kill_finishes_the_page",
       "expect_detail": "left the page running"
     },
     {
@@ -2518,7 +2518,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\teventloop.clear_timeout(loop, wake)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.page_run_until_met_after_a_timer",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_met_after_a_timer",
       "expect_detail": "the deadline timer is cleared"
     },
     {
@@ -2527,7 +2527,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\t\t\teventloop.timer_unref(loop, wake)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.page_run_until_idle_returns_before_the_deadline",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_idle_returns_before_the_deadline",
       "expect_detail": "expected stop to be Idle, got Deadline"
     },
     {
@@ -2536,7 +2536,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\t\t\twake = eventloop.set_timeout(loop, page_deadline_wake, deadline_at > now ? deadline_at - now : 0)\n",
       "replace": "\t\t\t\t_ = now\n",
-      "gate": "odin:cmd/lava:main.page_run_until_returns_at_the_deadline",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_returns_at_the_deadline",
       "expect_detail": "Deadline after"
     },
     {
@@ -2545,7 +2545,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif cond(page, user_data) {\n\t\treturn page_run_over(page) ? .Finished : .Met\n\t}\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.page_run_until_met_before_any_tick",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_met_before_any_tick",
       "expect_detail": "before Met"
     },
     {
@@ -2554,7 +2554,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\treturn page.finished || (page.loop != nil && (page.loop.backend_error || page.loop.force_exit))\n",
       "replace": "\treturn false\n",
-      "gate": "odin:cmd/lava:main.page_run_until_finished_by_a_kill",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_finished_by_a_kill",
       "expect_detail": "expected stop to be Finished, got Idle"
     },
     {
@@ -2563,7 +2563,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif page.state != nil {\n\t\tdestroy_runtime_state(ctx, page.state)\n\t}\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.page_api_lifecycle_frees_everything_it_allocates",
+      "gate": "odin:pkg/runtime:lava_runtime.page_api_lifecycle_frees_everything_it_allocates",
       "expect_detail": "the page leaked"
     },
     {
@@ -2572,7 +2572,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\tif deadline_ms > 0 && page_loop_now(loop) >= deadline_at {\n",
       "replace": "\t\tif false {\n",
-      "gate": "odin:cmd/lava:main.page_run_until_deadline_survives_page_js_clearing_it",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_deadline_survives_page_js_clearing_it",
       "expect_detail": "want Deadline"
     },
     {
@@ -2581,7 +2581,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\t\tif !eventloop.timer_is_live(loop, wake) {\n",
       "replace": "\t\t\tif wake == 0 {\n",
-      "gate": "odin:cmd/lava:main.page_run_until_deadline_survives_a_native_clear_of_its_wake",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_deadline_survives_a_native_clear_of_its_wake",
       "expect_detail": "the cleared wake-up was not re-armed"
     },
     {
@@ -2590,7 +2590,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "|| page.script_ran {",
       "replace": "{",
-      "gate": "odin:cmd/lava:main.page_run_script_runs_once",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_script_runs_once",
       "expect_detail": "a second page_run_script was accepted"
     },
     {
@@ -2599,7 +2599,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\t\teventloop.clear_timeout_owned(loop, id, js_callback_dispose)\n",
       "replace": "\t\teventloop.clear_timeout(loop, id)\n",
-      "gate": "odin:cmd/lava:main.js_clear_globals_cannot_cancel_native_handles",
+      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_cannot_cancel_native_handles",
       "expect_detail": "native timeout"
     },
     {
@@ -2836,7 +2836,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tjsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(ctx), nil)\n\tfree(state)\n",
       "replace": "\tjsc.JSObjectSetPrivate(jsc.JSContextGetGlobalObject(ctx), nil)\n",
-      "gate": "odin:cmd/lava:main.runner_churn_of_mixed_fates_frees_everything_it_allocates",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_churn_of_mixed_fates_frees_everything_it_allocates",
       "expect_detail": "runner allocator leaked"
     },
     {
@@ -2845,7 +2845,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\t\tx := math.mod(math.trunc(n), 4294967296)\n",
       "replace": "\t\tx := math.trunc(n)\n",
-      "gate": "odin:cmd/lava:main.js_clear_globals_read_an_id_like_chrome",
+      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
       "expect_detail": "N+2^33:fired"
     },
     {
@@ -2854,7 +2854,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tif value_is_bigint(ctx, p) {\n",
       "replace": "\tif false {\n",
-      "gate": "odin:cmd/lava:main.js_clear_globals_read_an_id_like_chrome",
+      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
       "expect_detail": "BigInt:cancelled"
     },
     {
@@ -2863,7 +2863,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "web_rethrow :: proc(thrown: jsc.JSValueRef, exception: ^jsc.JSValueRef) -> bool {\n\tif exception != nil {\n",
       "replace": "web_rethrow :: proc(thrown: jsc.JSValueRef, exception: ^jsc.JSValueRef) -> bool {\n\tif false {\n",
-      "gate": "odin:cmd/lava:main.js_clear_globals_read_an_id_like_chrome",
+      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
       "expect_detail": "throwing valueOf:fired no primitive"
     },
     {
@@ -2872,7 +2872,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tif jsc.JSValueGetType(ctx, p) == .Symbol {\n",
       "replace": "\tif false {\n",
-      "gate": "odin:cmd/lava:main.js_clear_globals_read_an_id_like_chrome",
+      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
       "expect_detail": "Symbol:fired throwing valueOf"
     },
     {
@@ -2881,7 +2881,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tif jsc.JSValueIsObject(ctx, v) {\n\t\tok: bool\n",
       "replace": "\tif false {\n\t\tok: bool\n",
-      "gate": "odin:cmd/lava:main.js_clear_globals_read_an_id_like_chrome",
+      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
       "expect_detail": "BigInt obj:cancelled"
     },
     {
@@ -2890,7 +2890,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\t\tmessage := strings.concatenate({\"Failed to execute '\", op, \"' on 'Window': \", detail})\n",
       "replace": "\t\tmessage := strings.concatenate({detail})\n",
-      "gate": "odin:cmd/lava:main.js_clear_globals_read_an_id_like_chrome",
+      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
       "expect_detail": "BigInt:fired (TypeError: Cannot convert a BigInt"
     },
     {
@@ -2899,7 +2899,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\treturn clear_timer_web(ctx, argument_count, arguments, exception, \"clearInterval\")\n",
       "replace": "\treturn clear_timer_web(ctx, argument_count, arguments, exception, \"clearTimeout\")\n",
-      "gate": "odin:cmd/lava:main.js_clear_globals_read_an_id_like_chrome",
+      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
       "expect_detail": "clearInterval(Symbol):TypeError: Failed to execute 'clearTimeout'"
     },
     {
@@ -2908,7 +2908,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\tjsc.JSValueProtect(ctx, key)\n\tstate.symbol_to_primitive = key\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.js_clear_globals_read_an_id_like_chrome",
+      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_read_an_id_like_chrome",
       "expect_detail": "bad toPrimitive:fired interval"
     },
     {
@@ -2917,7 +2917,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\t\tif x >= 2147483648 {\n\t\t\tx -= 4294967296\n\t\t}\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.js_clear_globals_on_web_cannot_name_an_id_past_2_31",
+      "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_on_web_cannot_name_an_id_past_2_31",
       "expect_detail": "got true:cancelled"
     },
     {
@@ -2926,7 +2926,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tdefer free_all(context.temp_allocator)\n\n\tctx := cast(jsc.JSContextRef)page.ctx\n",
       "replace": "\tctx := cast(jsc.JSContextRef)page.ctx\n",
-      "gate": "odin:cmd/lava:main.page_eval_leaves_the_temp_arena_empty",
+      "gate": "odin:pkg/runtime:lava_runtime.page_eval_leaves_the_temp_arena_empty",
       "expect_detail": "in the temp arena"
     },
     {
@@ -2999,7 +2999,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "\t\tstate.loop.yield_requested = true\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_sibling_ticks_between_slices_of_a_timer_heavy_page",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_sibling_ticks_between_slices_of_a_timer_heavy_page",
       "expect_detail": "waited out the hog's turn"
     },
     {
@@ -3008,7 +3008,7 @@
       "source": "pkg/runtime/eventloop/loop.odin",
       "find": "\t\t\tloop.resume_seq_limit = timer_phase_sequence_limit\n\t\t\treturn did_work\n",
       "replace": "\t\t\tloop.resume_seq_limit = timer_phase_sequence_limit\n\t\t\tready_push(loop, ready_pop(loop))\n\t\t\treturn did_work\n",
-      "gate": "odin:cmd/lava:main.runner_slicing_keeps_event_loop_order",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_slicing_keeps_event_loop_order",
       "expect_detail": "Uncaught Error: X,Z,Y,W,T"
     },
     {
@@ -3017,7 +3017,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\trp.page.vm.slice_ns = i64(max(runner.slice_us, 0)) * 1000\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_sibling_ticks_between_slices_of_a_timer_heavy_page",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_sibling_ticks_between_slices_of_a_timer_heavy_page",
       "expect_detail": "waited out the hog's turn"
     },
     {
@@ -3136,7 +3136,7 @@
       "source": "pkg/jsc/runloop_linux.odin",
       "find": "\tadopted := group != nil && runloop_self_test(group)\n",
       "replace": "\tadopted := group != nil\n",
-      "gate": "odin:cmd/lava:main.runloop_adopts_only_before_the_threads_first_vm",
+      "gate": "odin:pkg/runtime:lava_runtime.runloop_adopts_only_before_the_threads_first_vm",
       "expect_detail": "to be Not_Adopted"
     },
     {
@@ -3145,7 +3145,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\tif jsc.runloop_due() && jsc.runloop_dispatch() {",
       "replace": "\tif false {",
-      "gate": "odin:cmd/lava:main.runner_runs_a_finalization_cleanup_in_its_page",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_runs_a_finalization_cleanup_in_its_page",
       "expect_detail": "no FinalizationRegistry cleanup within 3 s"
     },
     {
@@ -3154,7 +3154,7 @@
       "source": "pkg/runtime/deferred.odin",
       "find": "\tif jsc.runloop_due() {\n\t\tjsc.runloop_dispatch()\n\t}\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.eval_runs_a_finalization_cleanup",
+      "gate": "odin:pkg/runtime:lava_runtime.eval_runs_a_finalization_cleanup",
       "expect_detail": "no FinalizationRegistry cleanup in 100 ticks"
     },
     {
@@ -3163,7 +3163,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tif len(pool.vms) > 0 {\n\t\tjsc.runloop_dispatch()\n\t}\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.vm_pool_releases_its_timerfds",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_pool_releases_its_timerfds",
       "expect_detail": "outlived their VMs"
     },
     {
@@ -3172,7 +3172,7 @@
       "source": "pkg/jsc/runloop_linux.odin",
       "find": "\t\t\t(transmute(Disable_GC_Timer_Proc)p)()\n",
       "replace": "\t\t\t_ = p\n",
-      "gate": "odin:cmd/lava:main.runner_churn_with_the_drive_does_not_crash",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_churn_with_the_drive_does_not_crash",
       "expect_detail": [
         "a GC activity timer is armed",
         "Signal caught:",
@@ -3186,7 +3186,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\t\tjsc.collect_garbage_now(cast(jsc.JSContextRef)ctx)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_collects_a_vm_whose_sampled_heap_was_large",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_collects_a_vm_whose_sampled_heap_was_large",
       "expect_detail": "was not collected"
     },
     {
@@ -3195,7 +3195,7 @@
       "source": "pkg/runtime/js/internal/deferred.js",
       "find": "      enqueue(cleanup, heldValue, registry);",
       "replace": "      cleanup(heldValue);",
-      "gate": "odin:cmd/lava:main.runner_charges_a_cleanup_to_its_own_page",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_charges_a_cleanup_to_its_own_page",
       "expect_detail": "were not charged to A"
     },
     {
@@ -3204,7 +3204,7 @@
       "source": "pkg/runtime/page_runner.odin",
       "find": "\t\tjsc.runloop_sync_stale(RUNNER_RUNLOOP_SYNC_INTERVAL)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runner_dispatches_the_runloop_while_every_round_is_busy",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_dispatches_the_runloop_while_every_round_is_busy",
       "expect_detail": "no FinalizationRegistry cleanup in 100 busy rounds"
     },
     {
@@ -3213,7 +3213,7 @@
       "source": "pkg/runtime/deferred.odin",
       "find": "\tfor end < len(state.deferred_cleanups) &&\n\t    state.deferred_cleanups[end].registry == state.deferred_cleanups[0].registry {",
       "replace": "\tfor end < len(state.deferred_cleanups) {",
-      "gate": "odin:cmd/lava:main.page_sees_finalization_cleanups_as_chrome_does",
+      "gate": "odin:pkg/runtime:lava_runtime.page_sees_finalization_cleanups_as_chrome_does",
       "expect_detail": "two registries, one task each false"
     },
     {
@@ -3258,7 +3258,7 @@
       "source": "pkg/runtime/wasm.odin",
       "find": "\tset_named(ctx, ns, \"instantiate\", cast(jsc.JSValueRef)instantiate)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.wasm_start_function_is_charged_to_its_page",
+      "gate": "odin:pkg/runtime:lava_runtime.wasm_start_function_is_charged_to_its_page",
       "expect_detail": "the start functions were not charged"
     },
     {
@@ -3267,7 +3267,7 @@
       "source": "pkg/runtime/wasm.odin",
       "find": "\tset_named(ctx, ns, \"compile\", cast(jsc.JSValueRef)compile)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.wasm_of_a_killed_page_runs_nothing_after_it",
+      "gate": "odin:pkg/runtime:lava_runtime.wasm_of_a_killed_page_runs_nothing_after_it",
       "expect_detail": "vector 1: the next page paid for A's wasm"
     },
     {
@@ -3276,7 +3276,7 @@
       "source": "pkg/runtime/wasm.odin",
       "find": "\tstate.wasm_scheduled = true\n\teventloop.async_begin(state.loop)\n",
       "replace": "\tstate.wasm_scheduled = true\n",
-      "gate": "odin:cmd/lava:main.runner_holds_a_page_until_its_wasm_settles",
+      "gate": "odin:pkg/runtime:lava_runtime.runner_holds_a_page_until_its_wasm_settles",
       "expect_detail": "exit=0"
     },
     {
@@ -3285,7 +3285,7 @@
       "source": "pkg/runtime/wasm.odin",
       "find": "\teventloop.post_async(state.loop, wasm_job_task, state)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.eval_settles_a_chain_of_wasm_compiles",
+      "gate": "odin:pkg/runtime:lava_runtime.eval_settles_a_chain_of_wasm_compiles",
       "expect_detail": "kill Entry_Limit"
     },
     {
@@ -3321,7 +3321,7 @@
       "source": "pkg/runtime/js/bootstrap/microtasks.js",
       "find": "  var dispatchCleanups = function dispatch(fns, values, count) {",
       "replace": "  var dispatchCleanups = function flush(fns, values, count) {",
-      "gate": "odin:cmd/lava:main.page_sees_finalization_cleanups_as_chrome_does",
+      "gate": "odin:pkg/runtime:lava_runtime.page_sees_finalization_cleanups_as_chrome_does",
       "expect_detail": "cleanup stack clean false"
     },
     {
@@ -3330,7 +3330,7 @@
       "source": "pkg/runtime/deferred.odin",
       "find": "\t\tdelete_named(ctx, global, \"FinalizationRegistry\")\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runloop_page_without_its_replacements_keeps_no_engine_original",
+      "gate": "odin:pkg/runtime:lava_runtime.runloop_page_without_its_replacements_keeps_no_engine_original",
       "expect_detail": "engine originals left: FinalizationRegistry"
     },
     {
@@ -3339,7 +3339,7 @@
       "source": "pkg/runtime/deferred.odin",
       "find": "\t\t\tdelete_named(ctx, cast(jsc.JSObjectRef)wasm, \"compile\")\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.runloop_page_without_its_replacements_keeps_no_engine_original",
+      "gate": "odin:pkg/runtime:lava_runtime.runloop_page_without_its_replacements_keeps_no_engine_original",
       "expect_detail": "engine originals left: compile"
     },
     {
@@ -3348,7 +3348,7 @@
       "source": "pkg/runtime/deferred.odin",
       "find": "\tif state == nil || state.loop == nil || state.loop.destroyed || state.fr_engine == nil {",
       "replace": "\tif state.loop == nil || state.loop.destroyed || state.fr_engine == nil {",
-      "gate": "odin:cmd/lava:main.deferred_enqueue_refuses_a_closed_page",
+      "gate": "odin:pkg/runtime:lava_runtime.deferred_enqueue_refuses_a_closed_page",
       "expect_detail": "exited"
     },
     {
@@ -3975,7 +3975,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "  ObjectDefineProperty(FunctionProto, 'toString', { __proto__: null, value: maskedToString });\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.native_shape_mask_is_per_page",
+      "gate": "odin:pkg/runtime:lava_runtime.native_shape_mask_is_per_page",
       "expect_detail": "atob: got op(_a) {"
     },
     {
@@ -4128,7 +4128,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tstate.page_origin = origin\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.run_file_threads_origin",
+      "gate": "odin:pkg/runtime:lava_runtime.run_file_threads_origin",
       "expect_detail": "minted blob:null/"
     },
     {
@@ -4137,7 +4137,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "page_runner_open(&w.runner, job.source, job.source_name, job.limits, job)",
       "replace": "page_runner_open(&w.runner, job.source, job.source_name, Page_Limits{cpu_budget = 30}, job)",
-      "gate": "odin:cmd/lava:main.dispatcher_runaway_page_is_killed_alone",
+      "gate": "odin:pkg/runtime:lava_runtime.dispatcher_runaway_page_is_killed_alone",
       "expect_detail": "runaway not killed by its budget"
     },
     {
@@ -4146,7 +4146,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif strings.has_suffix(source_name, \".mjs\") {",
       "replace": "\tif false && strings.has_suffix(source_name, \".mjs\") {",
-      "gate": "odin:cmd/lava:main.global_surface_web_rejects_mjs",
+      "gate": "odin:pkg/runtime:lava_runtime.global_surface_web_rejects_mjs",
       "expect_detail": "web .mjs status=Execution_Error (want Invalid_Input)"
     },
     {
@@ -4155,7 +4155,7 @@
       "source": "pkg/runtime/page.odin",
       "find": "\tif refusal, refused := page_preflight(source, source_name); refused {\n\t\treturn page_fail(page, refusal)\n\t}\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.page_create_then_run_script_ends_like_page_open",
+      "gate": "odin:pkg/runtime:lava_runtime.page_create_then_run_script_ends_like_page_open",
       "expect_detail": "create+run_script"
     },
     {
@@ -4281,7 +4281,7 @@
       "source": "pkg/runtime/dom.odin",
       "find": "\t\tjsc.JSObjectSetPrivate(wrapper, nil)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.dom_teardown_clears_wrappers_before_the_document_goes",
+      "gate": "odin:pkg/runtime:lava_runtime.dom_teardown_clears_wrappers_before_the_document_goes",
       "expect_detail": "dom_release left a wrapper pointing at its node"
     },
     {
@@ -4290,7 +4290,7 @@
       "source": "pkg/runtime/dom.odin",
       "find": "\tdom.wrappers[node] = wrapper\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.dom_wrapper_identity_and_a_second_page_sees_nothing_of_the_first",
+      "gate": "odin:pkg/runtime:lava_runtime.dom_wrapper_identity_and_a_second_page_sees_nothing_of_the_first",
       "expect_detail": "data-r=\"false,false"
     },
     {
@@ -4344,7 +4344,7 @@
       "source": "pkg/runtime/js/internal/location.js",
       "find": "    if (withoutFragment(href) !== withoutFragment(now)) return;\n",
       "replace": "    if (false) return;\n",
-      "gate": "odin:cmd/lava:main.window_env_cross_document_navigation_not_performed",
+      "gate": "odin:pkg/runtime:lava_runtime.window_env_cross_document_navigation_not_performed",
       "expect_detail": "cross-document"
     },
     {
@@ -4362,7 +4362,7 @@
       "source": "pkg/http/http.odin",
       "find": "DEFAULT_USER_AGENT :: profile.DEFAULT_USER_AGENT\n",
       "replace": "DEFAULT_USER_AGENT :: \"larva/0.1\"\n",
-      "gate": "odin:cmd/lava:main.window_env_reports_the_profile",
+      "gate": "odin:pkg/runtime:lava_runtime.window_env_reports_the_profile",
       "expect_detail": "larva/0.1"
     },
     {
@@ -4371,7 +4371,7 @@
       "source": "pkg/runtime/dom.odin",
       "find": "\t// The wrapper classes are not the page's to release (dom_create_classes).\n",
       "replace": "\tjsc.JSClassRelease(dom.class)\n",
-      "gate": "odin:cmd/lava:main.dom_wrapper_class_parent_outlives_its_page",
+      "gate": "odin:pkg/runtime:lava_runtime.dom_wrapper_class_parent_outlives_its_page",
       "expect_detail": [
         "classes they never had",
         "Signal caught: Segmentation_Fault",
@@ -4574,7 +4574,7 @@
       "source": "pkg/runtime/page_script.odin",
       "find": "\tfor &job in s.deferred {\n\t\tscript_job_free(s, &job)\n\t}\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.page_scripts_free_the_jobs_that_never_ran",
+      "gate": "odin:pkg/runtime:lava_runtime.page_scripts_free_the_jobs_that_never_ran",
       "expect_detail": "allocations outlived the page"
     },
     {
@@ -4583,7 +4583,7 @@
       "source": "pkg/runtime/page_script.odin",
       "find": "info.type != .Regular || ",
       "replace": "",
-      "gate": "odin:cmd/lava:main.page_script_src_reads_regular_files_only",
+      "gate": "odin:pkg/runtime:lava_runtime.page_script_src_reads_regular_files_only",
       "expect_detail": "load dev"
     },
     {
@@ -4601,7 +4601,7 @@
       "source": "pkg/runtime/page_script.odin",
       "find": "\t\t\tscript_fetch_start(dom, &job, absolute)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.page_network_scripts_run_in_document_order",
+      "gate": "odin:pkg/runtime:lava_runtime.page_network_scripts_run_in_document_order",
       "expect_detail": "the page saw"
     },
     {
@@ -4637,7 +4637,7 @@
       "source": "pkg/runtime/js/internal/navigator_apis.js",
       "find": "      case 'architecture':\n        return ua.architecture;",
       "replace": "      case 'architecture':\n        return ua.bitness;",
-      "gate": "odin:cmd/lava:main.window_env_reports_the_profile_client_hints",
+      "gate": "odin:pkg/runtime:lava_runtime.window_env_reports_the_profile_client_hints",
       "expect_detail": "high entropy"
     },
     {
@@ -4646,7 +4646,7 @@
       "source": "pkg/runtime/js/internal/navigator_apis.js",
       "find": "version: full ? b.fullVersion : b.version",
       "replace": "version: b.fullVersion",
-      "gate": "odin:cmd/lava:main.window_env_reports_the_profile_client_hints",
+      "gate": "odin:pkg/runtime:lava_runtime.window_env_reports_the_profile_client_hints",
       "expect_detail": "brands"
     },
     {
@@ -4664,7 +4664,7 @@
       "source": "pkg/runtime/fetch.odin",
       "find": "\tpage_net_begin(state)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.serve_waits_for_network_idle",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_waits_for_network_idle",
       "expect_detail": "the fetch and XHR renders are missing"
     },
     {
@@ -4673,7 +4673,7 @@
       "source": "pkg/runtime/page_script.odin",
       "find": "\tpage_net_begin(page.state)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.serve_network_idle_waits_for_script_fetches",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_network_idle_waits_for_script_fetches",
       "expect_detail": "captured before the script inserted at load ran"
     },
     {
@@ -4682,7 +4682,7 @@
       "source": "pkg/runtime/page_crawl.odin",
       "find": " || scripts_fetching(page)) {",
       "replace": ") {",
-      "gate": "odin:cmd/lava:main.serve_network_idle_waits_for_script_fetches",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_network_idle_waits_for_script_fetches",
       "expect_detail": "the async script did not delay load"
     },
     {
@@ -4691,7 +4691,7 @@
       "source": "pkg/runtime/page_crawl.odin",
       "find": "      body(_resolve, _reject, _delay, _scrollBottom).catch(_reject);",
       "replace": "      body(_resolve, _reject, _delay, _scrollBottom);",
-      "gate": "odin:cmd/lava:main.serve_runs_the_custom_script",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_runs_the_custom_script",
       "expect_detail": [
         "want script_error with \"TypeError: thrown\"",
         "Uncaught (in promise) TypeError: thrown"
@@ -4703,7 +4703,7 @@
       "source": "pkg/runtime/page_crawl.odin",
       "find": "\t\t\t\tif !found {\n",
       "replace": "\t\t\t\tif false {\n",
-      "gate": "odin:cmd/lava:main.serve_waits_for_a_selector_after_load",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_waits_for_a_selector_after_load",
       "expect_detail": "the waited-for element is missing"
     },
     {
@@ -4712,7 +4712,7 @@
       "source": "pkg/runtime/page_crawl.odin",
       "find": "\t\t\t\tjob.phase = .Settle\n\t\t\t\tjob.idle_since = time.tick_now()\n\t\t\t\treturn true, true",
       "replace": "\t\t\t\tjob.phase = .Actions\n\t\t\t\tcontinue",
-      "gate": "odin:cmd/lava:main.serve_runs_actions_after_load",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_runs_actions_after_load",
       "expect_detail": "{\"type\":\"eval\",\"ok\":true,\"value\":\"\"}"
     },
     {
@@ -4721,7 +4721,7 @@
       "source": "pkg/runtime/page_crawl_actions.odin",
       "find": "    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) fire(el, t, init);",
       "replace": "",
-      "gate": "odin:cmd/lava:main.serve_runs_actions_after_load",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_runs_actions_after_load",
       "expect_detail": "to be pointerdown,mousedown,pointerup,mouseup,click, got click"
     },
     {
@@ -4730,7 +4730,7 @@
       "source": "pkg/runtime/page_crawl_actions.odin",
       "find": "        throw new Unsupported('navigation is not supported: the click follows a link to ' + href);",
       "replace": "        return;",
-      "gate": "odin:cmd/lava:main.serve_reports_failed_actions",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_failed_actions",
       "expect_detail": "want 501 unsupported"
     },
     {
@@ -4739,7 +4739,7 @@
       "source": "pkg/runtime/page_crawl_actions.odin",
       "find": "        while (!find(a.selector)) {",
       "replace": "        while (false) {",
-      "gate": "odin:cmd/lava:main.serve_actions_wait_for_elements_and_network",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_actions_wait_for_elements_and_network",
       "expect_detail": "the awaited element is missing"
     },
     {
@@ -4748,7 +4748,7 @@
       "source": "pkg/adapters/serve.odin",
       "find": "\t\t\tconn_fail(c, .Page_Killed, job.message, job.rendered)",
       "replace": "\t\t\tconn_fail(c, .Engine_Unavailable, job.message, job.rendered)",
-      "gate": "odin:cmd/lava:main.serve_reports_a_page_killed_by_its_cpu_budget",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_a_page_killed_by_its_cpu_budget",
       "expect_detail": "want page_killed"
     },
     {
@@ -4757,7 +4757,7 @@
       "source": "pkg/adapters/serve.odin",
       "find": "\tdelete(job.document)\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.serve_allocations_pair_through_its_allocator",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_allocations_pair_through_its_allocator",
       "expect_detail": "the server leaked"
     },
     {
@@ -4766,7 +4766,7 @@
       "source": "pkg/adapters/serve.odin",
       "find": "\tif s.inflight >= s.cfg.max_inflight {",
       "replace": "\tif false {",
-      "gate": "odin:cmd/lava:main.serve_runs_requests_on_its_threads_concurrently",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_runs_requests_on_its_threads_concurrently",
       "expect_detail": "want over_capacity"
     },
     {
@@ -4775,7 +4775,7 @@
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "\t\t\tif job.driver.start != nil {",
       "replace": "\t\t\tif false {",
-      "gate": "odin:cmd/lava:main.serve_renders_the_document_after_load",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_renders_the_document_after_load",
       "expect_detail": "want 200"
     },
     {
@@ -4919,7 +4919,7 @@
       "source": "pkg/runtime/globals.odin",
       "find": "if script := vm_script(state.vm, name, embedded); script != nil {",
       "replace": "if script := jsc.JSScriptRef(nil); script != nil {",
-      "gate": "odin:cmd/lava:main.vm_script_cache_isolates_pages_and_is_reused",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_script_cache_isolates_pages_and_is_reused",
       "expect_detail": "the first page made no script on its VM"
     },
     {
@@ -4928,7 +4928,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\tvm_release_scripts(vm)\n\tjsc.JSContextGroupRelease(vm.group)\n\tfree(vm, pool.allocator)\n\tpool.retired += 1",
       "replace": "\tjsc.JSContextGroupRelease(vm.group)\n\tfree(vm, pool.allocator)\n\tpool.retired += 1",
-      "gate": "odin:cmd/lava:main.vm_scripts_go_with_a_retired_vm",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_scripts_go_with_a_retired_vm",
       "expect_detail": "scripts outlived their retired VM"
     },
     {
@@ -4937,7 +4937,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "\t\tvm_release_scripts(vm)\n\t\tjsc.JSContextGroupRelease(vm.group)",
       "replace": "\t\tjsc.JSContextGroupRelease(vm.group)",
-      "gate": "odin:cmd/lava:main.vm_script_cache_isolates_pages_and_is_reused",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_script_cache_isolates_pages_and_is_reused",
       "expect_detail": "expected jsc.script_live_count() to be"
     },
     {
@@ -4946,7 +4946,7 @@
       "source": "pkg/runtime/vm_pool.odin",
       "find": "if raw_data(entry.source) == raw_data(source) && len(entry.source) == len(source) {",
       "replace": "if true {",
-      "gate": "odin:cmd/lava:main.vm_script_refuses_another_text_under_a_cached_name",
+      "gate": "odin:pkg/runtime:lava_runtime.vm_script_refuses_another_text_under_a_cached_name",
       "expect_detail": "another text ran under a cached name"
     },
     {
@@ -4955,7 +4955,7 @@
       "source": "pkg/jsc/private_optimize.odin",
       "find": "\t\tg_never_optimize(ctx, fn)\n\t\treturn true",
       "replace": "\t\treturn true",
-      "gate": "odin:cmd/lava:main.never_optimize_keeps_install_helpers_out_of_the_dfg",
+      "gate": "odin:pkg/runtime:lava_runtime.never_optimize_keeps_install_helpers_out_of_the_dfg",
       "expect_detail": "a function marked never-optimize was DFG-compiled"
     },
     {
@@ -4964,7 +4964,7 @@
       "source": "pkg/runtime/js/internal/native_shape.js",
       "find": "    wrapOperation,\n    wrapGetter,\n",
       "replace": "    wrapGetter,\n",
-      "gate": "odin:cmd/lava:main.never_optimize_keeps_install_helpers_out_of_the_dfg",
+      "gate": "odin:pkg/runtime:lava_runtime.never_optimize_keeps_install_helpers_out_of_the_dfg",
       "expect_detail": "wrapOperation was DFG-compiled"
     },
     {
@@ -5018,7 +5018,7 @@
       "source": "pkg/runtime/js/internal/location.js",
       "find": "      firePopState(entries[target].state);\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.window_env_event_listeners_share_one_microtask_checkpoint",
+      "gate": "odin:pkg/runtime:lava_runtime.window_env_event_listeners_share_one_microtask_checkpoint",
       "expect_detail": "order: h1 h2 micro-h1"
     },
     {
@@ -5081,7 +5081,7 @@
       "source": "pkg/runtime/js/internal/observers.js",
       "find": "state = t.last === -1 || meets(",
       "replace": "state = meets(",
-      "gate": "odin:cmd/lava:main.window_layout_observers_drive_an_infinite_feed",
+      "gate": "odin:pkg/runtime:lava_runtime.window_layout_observers_drive_an_infinite_feed",
       "expect_detail": "feed:"
     },
     {
@@ -5090,7 +5090,7 @@
       "source": "pkg/runtime/js/internal/module_loader.js",
       "find": "    var rec = registry[url];\n    if (rec !== undefined) {",
       "replace": "    var rec = registry[url];\n    if (false) {",
-      "gate": "odin:cmd/lava:main.module_graph_evaluates_once_with_live_bindings_and_dynamic_import",
+      "gate": "odin:pkg/runtime:lava_runtime.module_graph_evaluates_once_with_live_bindings_and_dynamic_import",
       "expect_detail": "module graph"
     },
     {
@@ -5099,7 +5099,7 @@
       "source": "pkg/runtime/page_module.odin",
       "find": "\tif module_is_network(url) {\n\t\tcached, fetched := module_source(s, url)",
       "replace": "\tif false && module_is_network(url) {\n\t\tcached, fetched := module_source(s, url)",
-      "gate": "odin:cmd/lava:main.page_network_module_scripts_fetch_their_graph",
+      "gate": "odin:pkg/runtime:lava_runtime.page_network_module_scripts_fetch_their_graph",
       "expect_detail": "data-log=\"classic,dcl\""
     },
     {
@@ -5108,7 +5108,7 @@
       "source": "pkg/runtime/page_module.odin",
       "find": "\treturn len(job.imports) > 0 && module_graph_pending(s, job.imports)",
       "replace": "\treturn s.module_fetches > 0",
-      "gate": "odin:cmd/lava:main.page_network_module_scripts_fetch_their_graph",
+      "gate": "odin:pkg/runtime:lava_runtime.page_network_module_scripts_fetch_their_graph",
       "expect_detail": "dyn:dyn,inline:dep"
     },
     {
@@ -5117,7 +5117,7 @@
       "source": "pkg/adapters/serve.odin",
       "find": "\t\tcookie_jar    = &c.session.jar,\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.serve_sessions_share_cookies_across_requests",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_sessions_share_cookies_across_requests",
       "expect_detail": "captured cookies"
     },
     {
@@ -5126,7 +5126,7 @@
       "source": "pkg/runtime/page_script.odin",
       "find": "\t\tproxy          = page.state.proxy,\n",
       "replace": "",
-      "gate": "odin:cmd/lava:main.serve_routes_through_a_proxy",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_routes_through_a_proxy",
       "expect_detail": "proxied script"
     },
     {
@@ -5216,7 +5216,7 @@
       "source": "pkg/runtime/fetch.odin",
       "find": "\tfree(f, f.allocator)\n}\n",
       "replace": "\tfree(f)\n}\n",
-      "gate": "odin:cmd/lava:main.eval_fetch_requests_free_through_the_runtime_allocator",
+      "gate": "odin:pkg/runtime:lava_runtime.eval_fetch_requests_free_through_the_runtime_allocator",
       "expect_detail": "never went back to the runtime allocator"
     },
     {
@@ -5261,8 +5261,184 @@
       "source": "pkg/runtime/globals.odin",
       "find": "state.rejection_reporter != nil && argument_count >= 2 {",
       "replace": "state.rejection_reporter == nil && argument_count >= 2 {",
-      "gate": "odin:cmd/lava:main.error_events_decide_the_exit_code",
+      "gate": "odin:pkg/runtime:lava_runtime.error_events_decide_the_exit_code",
       "expect_detail": "first canceled rejection"
+    },
+    {
+      "name": "the serial-lane runner tests die when a run of fewer tests than planned passes",
+      "why": "ODIN_TEST_NAMES silently runs nothing for a name that matches no test, so a renamed or mistyped serial test would leave the lane green with that test never run.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  if (ran !== expected)\n    return { ok: false, detail: `ran ${ran} of ${expected} planned serial tests` };\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "fewer tests than planned fails: a name that matched nothing never ran",
+      "expect_detail": "a run of fewer tests than planned passed"
+    },
+    {
+      "name": "the serial-lane runner tests die when a skipped serial test passes",
+      "why": "A binary built without -define:ODIN_TEST_THREADS=1 (an env var instead, as once shipped) runs every census test as a logged skip: right count, all green, nothing tested.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  if (skip) return { ok: false, detail: `a serial test skipped on one thread: ${skip.trim()}` };\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "a serial test that logs a skip fails: the binary was not built single-threaded",
+      "expect_detail": "a serial run with a skipped test passed"
+    },
+    {
+      "name": "route-gates tests die when a routed gate is dropped from TIERS",
+      "why": "run-gates --all runs TIERS alone; a target the routing still asks for but TIERS lacks would silently never run in the full pass.",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "    'make test-odin',\n    'make test-odin-serial',\n  ],\n  L1: [",
+      "replace": "    'make test-odin',\n  ],\n  L1: [",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "every gate a path or the always-set can route to is in TIERS",
+      "expect_detail": "make test-odin-serial is routed but missing from TIERS"
+    },
+    {
+      "name": "host_native_create_survives_allocation_failure dies when the clone-failure rollback stops unprotecting",
+      "why": "The rollback only runs when the name clone fails, so nothing else in the suite reaches it; without the unprotect every failed injection leaves a GC root behind.",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "\tif clone_err != nil {\n\t\t// Raw unprotect on purpose, unlike the sweep below: a mid-run rollback of\n\t\t// the protect taken above, with the context fully healthy.\n\t\t// unprotect_before_eval_exit's Windows carve-out is about FINAL teardown\n\t\t// racing the VM's GC/JIT workers; using it here would leak a root instead.\n\t\tjsc.JSValueUnprotect(ctx, jsc.JSValueRef(fn))\n",
+      "replace": "\tif clone_err != nil {\n\t\t// Raw unprotect on purpose, unlike the sweep below: a mid-run rollback of\n\t\t// the protect taken above, with the context fully healthy.\n\t\t// unprotect_before_eval_exit's Windows carve-out is about FINAL teardown\n\t\t// racing the VM's GC/JIT workers; using it here would leak a root instead.\n",
+      "gate": "odin:pkg/runtime:lava_runtime.host_native_create_survives_allocation_failure",
+      "expect_detail": "expected after to be 1, got 2"
+    },
+    {
+      "name": "dom_wrapper_identity_and_a_second_page_sees_nothing_of_the_first dies when the pool retires its VM instead of reusing it",
+      "why": "The second page's isolation is only the claimed one if it ran in the SAME VM as the first; a pool that retired after every page would pass the isolation half on a fresh VM.",
+      "source": "pkg/runtime/vm_pool.odin",
+      "find": "\tif pool.retire_after_pages > 0 && vm.pages_hosted >= pool.retire_after_pages {\n",
+      "replace": "\tif pool.retire_after_pages > 0 {\n",
+      "gate": "odin:pkg/runtime:lava_runtime.dom_wrapper_identity_and_a_second_page_sees_nothing_of_the_first",
+      "expect_detail": "expected created_after to be 1, got 2"
+    },
+    {
+      "name": "host_throw_reports_whether_it_raised dies when host_throw claims it raised a nil exception",
+      "why": "host_dispatch and host_dispatch_fail branch on the return; a true for nil makes them hand back a value they only hope is an exception. (Deleting the guard outright is a SIGSEGV in the VM throw, not an assertion.)",
+      "source": "pkg/jsc/host_function.odin",
+      "find": "\t\tif !g_host_ok || value == nil {\n\t\t\treturn false\n",
+      "replace": "\t\tif !g_host_ok || value == nil {\n\t\t\treturn true\n",
+      "gate": "odin:pkg/jsc:jsc.host_throw_reports_whether_it_raised",
+      "expect_detail": "host_throw claimed it raised a nil exception"
+    },
+    {
+      "name": "fetch_times_out_while_the_body_decodes fails instead of hanging when on_done never releases the busy pool",
+      "why": "Until the gate is released every pool worker is parked and eventloop.run never returns; without the watchdog this mutation hung the suite (killed at 40 s, one local run).",
+      "source": "pkg/http/transfer_test.odin",
+      "find": "\t\ts.resp = resp\n\t\tbusy_gate_release(&s.gate)\n",
+      "replace": "\t\ts.resp = resp\n",
+      "gate": "odin:pkg/http:larva_http.fetch_times_out_while_the_body_decodes",
+      "expect_detail": "on_done never released the busy pool",
+      "timeout_ms": 60000
+    },
+    {
+      "name": "the serial-lane runner tests die when a run with no summary line passes",
+      "why": "A crash before the runner prints its summary would otherwise count as a green lane.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  if (!m) return { ok: false, detail: 'no all-green summary line from the runner' };\n",
+      "replace": "  if (!m) return { ok: true, detail: '' };\n",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "no summary line fails",
+      "expect_detail": "a run with no summary line passed"
+    },
+    {
+      "name": "the serial-lane runner tests die when canaries for a package with no serial file are dropped",
+      "why": "Canaries are only run inside a package the plan visits; without the refusal a canary whose package lost its serial file silently stops running.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "    if (!plan.some((p) => p.dir === dir))\n      throw new Error(`canaries for ${dir}, which has no *_serial_test.odin`);\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "canaries for a package with no serial file are refused, not run nowhere",
+      "expect_detail": "canaries for a package with no serial file were dropped"
+    },
+    {
+      "name": "the serial-lane runner tests die when a one-thread guard outside *_serial_test.odin is accepted",
+      "why": "Such a test skips in the threaded lane and is never named in the serial one, so it never asserts anything.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "      else if (GUARD_RE.test(src) && !WHOLLY_SERIAL.includes(dir)) {\n",
+      "replace": "      else if (false) {\n",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "a one-thread skip guard outside *_serial_test.odin is refused: it would never assert",
+      "expect_detail": "a guarded test outside the serial lane was accepted"
+    },
+    {
+      "name": "the serial-lane runner tests die when the exit status stops being checked",
+      "why": "The summary alone cannot vouch for the run: a crash after the all-green line must still fail the lane.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  if (status !== 0) return { ok: false, detail: `odin test exited ${status}` };\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "the exit status and the summary are each checked on their own",
+      "expect_detail": "a crash after an all-green summary passed"
+    },
+    {
+      "name": "the serial-lane runner tests die when any summary line counts as all green",
+      "why": "The exit status alone cannot vouch for the run either: a zero exit whose summary reports failures must fail the lane.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "(All tests were successful|The test was successful)\\./,",
+      "replace": "(.*)/,",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "the exit status and the summary are each checked on their own",
+      "expect_detail": "a zero exit with a failing summary passed"
+    },
+    {
+      "name": "the serial-lane runner tests die when the lane is built without one runner thread",
+      "why": "That define IS the lane: without it the binary keeps one thread per core and every census test skips.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "      '-define:ODIN_TEST_THREADS=1',\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "the CLI builds each package with one runner thread and exactly the planned names",
+      "expect_detail": "built without one runner thread"
+    },
+    {
+      "name": "route-gates tests die when picohttpparser stops routing the serve smoke",
+      "why": "`lava serve` parses its request heads with picohttpparser; a change there must run the CLI smoke that drives it.",
+      "source": "runtime/gates/route-gates.mjs",
+      "find": "      'make test-odin',\n      'make test-serve-smoke',\n    ],\n  },\n  {\n    // The BoringSSL",
+      "replace": "      'make test-odin',\n    ],\n  },\n  {\n    // The BoringSSL",
+      "gate": "node-test:runtime/gates/route-gates.test.mjs",
+      "test": "TLS, picohttpparser, and profile route http tests, smokes, and serve/web",
+      "expect_detail": "picohttpparser.odin does not route make test-serve-smoke"
+    },
+    {
+      "name": "host_tables_outlive_the_allocator_of_the_first_eval dies when a host-native table binds implicitly to the ambient allocator",
+      "why": "#317's first shape: a zero-valued thread_local map binds on its first insert to whatever allocator is live, the first eval's, and later writes and the teardown go through it after it died.",
+      "source": "pkg/runtime/host_natives.odin",
+      "find": "\tg_host_native_fns, _ = make(map[Host_Native_Key]jsc.JSObjectRef, 64, runtime.default_allocator())\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.host_tables_outlive_the_allocator_of_the_first_eval",
+      "expect_detail": "went through the first eval's allocator after it died"
+    },
+    {
+      "name": "the serial-lane runner tests die when only the RUNNER_THREADS != 1 guard shape is refused",
+      "why": "eventloop_worker_pool_test.odin guards with `when TEST_THREADS == 1`: any comparison of the runner thread count makes a test assert nothing in the threaded lane, so every such shape outside *_serial_test.odin must fail the plan.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  /^\\s*(?:when|if)\\b[^\\n{]*\\b(?:\\w+\\.)?(?:RUNNER_THREADS|ODIN_TEST_THREADS|TEST_THREADS)\\s*(?:[!=]=|[<>]=?)\\s*\\d/m;\n",
+      "replace": "  /^\\s*when\\s+(?:\\w+\\.)?RUNNER_THREADS\\s*!=\\s*1\\b/m;\n",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "every guard on the runner's thread count outside *_serial_test.odin is refused",
+      "expect_detail": "a test guarded by `when TEST_THREADS == 1 {` outside the serial lane was accepted"
+    },
+    {
+      "name": "the serial-lane runner tests die when a plan with no serial file is accepted",
+      "why": "An empty lane runs nothing and reports green; a moved or renamed serial file must fail it.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "  if (plan.length === 0) throw new Error('no *_serial_test.odin under cmd/ or pkg/');\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "no serial file anywhere is refused: an empty lane would pass on nothing",
+      "expect_detail": "a plan with no serial file was accepted"
+    },
+    {
+      "name": "the serial-lane runner tests die when a canary no test file declares is accepted",
+      "why": "ODIN_TEST_NAMES runs nothing for an unknown name, so a renamed canary would leave the count short only by luck of the summary check; refusing it names the stale canary.",
+      "source": "scripts/run-odin-serial.mjs",
+      "find": "      if (!e.all.has(n)) throw new Error(`canary ${n}: no *_test.odin in ${dir} declares it`);\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-odin-serial.test.mjs",
+      "test": "a canary no *_test.odin of its package declares is refused, not dropped",
+      "expect_detail": "a canary no test file declares was accepted"
     }
   ]
 }

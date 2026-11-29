@@ -303,7 +303,7 @@ page_runner_open :: proc(
 //
 // Deviates:
 //   n/a (no oracle): a Lava-only seam, pinned through `lava serve` by
-//   cmd/lava/serve_test.odin.
+//   pkg/adapters/serve_*_test.odin.
 page_runner_open_driven :: proc(
 	runner: ^Page_Runner,
 	driver: Page_Driver,

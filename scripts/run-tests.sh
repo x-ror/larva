@@ -15,7 +15,10 @@ printf '%s\n' '== Odin tests =='
 # cmd/lava links the runtime, which links the vendored C deps (picohttpparser). Build
 # them first so the Odin test link succeeds even before `make build` has run.
 "$ROOT_DIR/scripts/build-native-deps.sh"
+# Each package's tests live in that package (CLAUDE.md §6): cmd/lava keeps the CLI's,
+# pkg/jsc the engine ABI's. pkg/runtime and pkg/adapters follow below.
 "$ODIN" test "$ROOT_DIR/cmd/lava" -collection:lava="$ROOT_DIR"
+"$ODIN" test "$ROOT_DIR/pkg/jsc" -collection:lava="$ROOT_DIR"
 # ONE runner thread, matching `make test-eventloop-odin` and for the reason stated
 # there: the loop owns process-wide resources, so concurrent tests turn one
 # another's fd allocation into spurious failures and skip the two cases that need
@@ -28,13 +31,18 @@ printf '%s\n' '== Odin tests =='
 "$ODIN" test "$ROOT_DIR/pkg/runtime" -collection:lava="$ROOT_DIR"
 # pkg/html links lexbor, which is built for Linux only (pkg/html/lexbor.odin). pkg/http's
 # tests are Linux only, as its transport is; the flags match `make test-http-odin`, so a
-# leak fails here as it does there.
+# leak fails here as it does there. pkg/adapters (`lava serve`) is Linux only past its
+# refusing stub, and so are its tests.
 if [ "$(uname -s)" = Linux ]; then
+	"$ODIN" test "$ROOT_DIR/pkg/adapters" -collection:lava="$ROOT_DIR"
 	"$ODIN" test "$ROOT_DIR/pkg/html"
 	"$ODIN" test "$ROOT_DIR/pkg/http" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/http/cookie" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/http/proxy" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	"$ODIN" test "$ROOT_DIR/pkg/tls" -collection:lava="$ROOT_DIR" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	# The serial lane: the *_serial_test.odin tests, which skipped above, on one runner
+	# thread (`make test-odin-serial`; every one of them is Linux only).
+	ODIN="$ODIN" node "$ROOT_DIR/scripts/run-odin-serial.mjs"
 fi
 
 printf '%s\n' 'all tests passed'

@@ -126,22 +126,28 @@ jobs:
       - name: Build
         run: make build
 
-      # cmd/lava's tests; a red one fails the job.
+      # Each package's Odin tests, once, on the runner's thread pool (CLAUDE.md §6).
       - name: Test (Odin, cmd/lava)
-        run: make test-odin-green
-
-      # The Odin runner gives each test its own thread by default; on one thread the
-      # eval call sites share the thread-local host-native registry and JSC's recycled
-      # context addresses. That sharing is the shape of two already-fixed defects, and
-      # nothing else in CI produces it.
-      - name: Test (Odin, cmd/lava, single runner thread)
-        run: make test-odin-green SERIAL=1
-
-      - name: Test (Odin, event loop)
-        run: make test-eventloop-odin
+        run: make test-cli-odin
 
       - name: Test (Odin, pkg/runtime)
         run: make test-runtime-odin
+
+      # `lava serve` (#15) over loopback against a fixture origin.
+      - name: Test (Odin, pkg/adapters)
+        run: make test-adapters-odin
+
+      - name: Test (Odin, pkg/jsc)
+        run: make test-jsc-odin
+
+      # The tests that need the process to themselves (descriptor census, fd 2, rlimit,
+      # process-wide counters) skipped above; they run here on one runner thread, with
+      # two shared-thread canaries. Fails if any planned test did not run.
+      - name: Test (Odin, serial lane)
+        run: make test-odin-serial
+
+      - name: Test (Odin, event loop)
+        run: make test-eventloop-odin
 
       - name: Test (Odin, pkg/html)
         run: make test-html-odin
@@ -157,8 +163,8 @@ jobs:
       - name: Pages bench smoke
         run: make test-bench-pages-smoke
 
-      # `lava serve` (#15): its Odin tests already ran above in test-odin-green (both
-      # parallel and SERIAL=1); this runs only the CLI SIGTERM/SIGINT smoke process.
+      # `lava serve` (#15): its Odin tests ran above (pkg/adapters, and the serial lane's
+      # census); this runs only the CLI SIGTERM/SIGINT smoke process.
       - name: Serve SIGTERM smoke
         run: make test-serve-smoke
 
