@@ -1816,7 +1816,7 @@
     },
     {
       "name": "deep_trees_serialize_without_recursion dies when write_children recurses into a template's content",
-      "why": "One stack frame per nesting level of templates overflows the stack at `<template>`x200000 and SIGSEGVs the process — every page in it (#183). The crash is either caught by the Odin runner and named, or kills it (status -1).",
+      "why": "One stack frame per nesting level of templates overflows the stack at `<template>`x200000 and SIGSEGVs the process — every page in it (#183). The kill is a stack overflow (exit 139, mapped to -1), so it holds while RLIMIT_STACK is at most 32 MB: measured 139 at 8/16/32 MB, and at 64 MB the serialize revert passes. CI runs 8 MB.",
       "source": "pkg/html/serialize.odin",
       "find": "\t\t\t\tif inside := first_child(template_content(n)); inside != nil {\n\t\t\t\t\tn = inside\n\t\t\t\t\tcontinue\n\t\t\t\t}\n",
       "replace": "\t\t\t\twrite_children(o, n)\n",
@@ -1828,7 +1828,7 @@
     },
     {
       "name": "deep_trees_dump_without_recursion dies when the dump walk recurses into an element's children",
-      "why": "The pre-#183 dump took a stack frame per level and crashed `lava html --tree` at 50000 nested <div>; the capped allocator does not save it, because a recursion keeps descending after the first refused write.",
+      "why": "The pre-#183 dump took a stack frame per level and crashed `lava html --tree` at 50000 nested <div>; the capped allocator does not save it, because a recursion keeps descending after the first refused write. The kill is a stack overflow (exit 139, mapped to -1), so it holds while RLIMIT_STACK is at most 32 MB: measured 139 at 8/16/32 MB, and at 64 MB the serialize revert passes. CI runs 8 MB.",
       "source": "pkg/html/dump.odin",
       "find": "\t\tif first := first_child(n); first != nil {\n\t\t\tn = first\n\t\t\tdepth += 1\n\t\t\tcontinue\n\t\t}\n",
       "replace": "\t\tif first_child(n) != nil {\n\t\t\twalk(d, n) or_return\n\t\t}\n",
@@ -1837,6 +1837,15 @@
         "Signal caught:",
         "odin test exited -1"
       ]
+    },
+    {
+      "name": "a_refused_dump_stops_walking dies when the dump walk goes on after a refused write",
+      "why": "put no longer skips writes after a failure, so the walk's check is the only stop: without it a refused dump still visits every node and writes every indent, O(depth^2) refused writes — a hang at 500000 levels with the same ok=false result.",
+      "source": "pkg/html/dump.odin",
+      "find": "\tfor n != nil && !d.failed {",
+      "replace": "\tfor n != nil {",
+      "gate": "odin:pkg/html:larva_html.a_refused_dump_stops_walking",
+      "expect_detail": "the dump went on after its first refused write"
     },
     {
       "name": "test-dom dies when the serializer does not climb from a template's content to the template",
