@@ -919,6 +919,96 @@
       "expect_detail": "--shard="
     },
     {
+      "name": "the runner's own tests die when a web: gate runs the whole suite instead of its case",
+      "why": "Both oracle runners read an empty argv as every case, so a gate that drops the case silently pays for the whole suite per entry again and lets any case kill the mutant.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  const r = capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`), name], {",
+      "replace": "  const r = capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`)], {",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a web: gate runs the web oracle on its one case, against the mutant build",
+      "expect_detail": "the oracle must get the case alone"
+    },
+    {
+      "name": "the runner's own tests die when a web: mutant is not built before its gate",
+      "why": "The oracle runner only runs bin/lava; without the per-entry build it judges the baseline binary and every web:/dom: entry reads SURVIVED.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      if (buildsBinary(m)) build();",
+      "replace": "      if (m.rebuild === true) build();",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a web: gate runs the web oracle on its one case, against the mutant build",
+      "expect_detail": "the gate must judge the mutant build"
+    },
+    {
+      "name": "the runner's own tests die when a web: run leaves the mutant binary on disk",
+      "why": "A web:/dom: gate builds bin/lava from patched source; without the restore build a filtered run ends with a clean tree, a success message and a mutant binary.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "const dirtiesBinary = selected.some((m) => buildsBinary(m) || m.gate.startsWith('make:'));",
+      "replace": "const dirtiesBinary = selected.some((m) => m.gate.startsWith('make:'));",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a web: gate runs the web oracle on its one case, against the mutant build",
+      "expect_detail": "binary must be rebuilt"
+    },
+    {
+      "name": "the runner's own tests die when a dom: gate runs the web oracle",
+      "why": "The suite in the gate picks the runner; a hardcoded runner judges a dom case against the web suite, which has no such case.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "join(ROOT, 'scripts', `run-${suite}-oracle.mjs`)",
+      "replace": "join(ROOT, 'scripts', 'run-web-oracle.mjs')",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a dom: gate runs the dom oracle on its one case",
+      "expect_detail": "the dom oracle must run"
+    },
+    {
+      "name": "the runner's own tests die when an oracle run of no case counts as a green baseline",
+      "why": "A run that judged nothing exits 0; read by status alone it is a green baseline and every mutation of that entry reads SURVIVED for a case nobody ran.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (!sm || Number(sm[1]) + Number(sm[2]) === 0) {",
+      "replace": "  if (!sm) {",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an oracle run that reports no case is a red baseline, not a pass",
+      "expect_detail": "a run of no case must not be a green baseline"
+    },
+    {
+      "name": "the runner's own tests die when a web:/dom: gate with no case is accepted",
+      "why": "An empty case reaches the oracle runner as an empty argv, which it reads as every case: the entry silently widens back to the whole suite.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (/^(?:web|dom):$/.test(m.gate)) {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a web: or dom: gate that names no case is refused",
+      "expect_detail": "with no case must be refused before it runs"
+    },
+    {
+      "name": "the runner's own tests die when a Makefile change selects every entry again",
+      "why": "Only make: gates read a Makefile recipe; treating the Makefile as machinery re-runs all ~540 entries for every Makefile edit.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "const MACHINERY = ['scripts/run-mutations.mjs', 'scripts/build.sh'];",
+      "replace": "const MACHINERY = ['scripts/run-mutations.mjs', 'scripts/build.sh', 'Makefile'];",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed: a Makefile change adds only the make: entries",
+      "expect_detail": "a Makefile change must not select non-make: entries"
+    },
+    {
+      "name": "the runner's own tests die when a Makefile change stops selecting the make: entries",
+      "why": "A make: gate's recipe is its gate; a Makefile edit that no entry notices lets --changed pass a smoke target it never ran.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    if (kind === 'make') return makefileChanged;\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--changed: a Makefile change adds only the make: entries",
+      "expect_detail": "a Makefile change must select the make: entry"
+    },
+    {
+      "name": "the runner's own tests die when --report drops an entry's row",
+      "why": "The TSV is what a baseline and a before/after comparison join on; a missing row reads as an entry that was never run.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  appendFileSync(reportPath, row.map(tsvField).join('\\t') + '\\n');",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "--report writes one TSV row per entry with its verdict and seconds",
+      "expect_detail": "one row per entry"
+    },
+    {
       "name": "test-bench-pages-smoke dies when a failed page no longer fails the pages bench",
       "why": "After #26 every page the bench opened was refused for want of a CPU budget, returned from page_runner_open at once, and was timed as a fast start-up; if failed pages stop setting the exit status, run.sh takes medians over refused pages again and nothing in CI notices.",
       "source": "bench/pages/main.odin",
