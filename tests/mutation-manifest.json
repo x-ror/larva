@@ -8115,6 +8115,56 @@
       "expect_detail": "close_notify: None TLS"
     },
     {
+      "name": "handshake_refuses_a_certificate_it_cannot_verify dies when the peer is not verified",
+      "why": "Any certificate would do: whoever is on the path reads and rewrites every https page and its cookies.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tSSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, nil)\n",
+      "replace": "",
+      "gate": "odin:pkg/tls:lava_tls.handshake_refuses_a_certificate_it_cannot_verify",
+      "expect_detail": "an untrusted certificate at verify.larva.test: want Failed (verify 20), got Ok"
+    },
+    {
+      "name": "handshake_refuses_a_certificate_it_cannot_verify dies when the host name is not checked",
+      "why": "Any site's valid certificate would do for any other: a certificate for a domain of one's own is free.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": " || SSL_set1_host(ssl, chost) != 1",
+      "replace": "",
+      "gate": "odin:pkg/tls:lava_tls.handshake_refuses_a_certificate_it_cannot_verify",
+      "expect_detail": "a trusted certificate at other.larva.test: want Failed (verify 62), got Ok"
+    },
+    {
+      "name": "handshake_refuses_a_certificate_it_cannot_verify dies when an IP literal is not checked",
+      "why": "https://<ip>/ takes another path through new_client than a name; without its check any trusted certificate would do there.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "if X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), chost) != 1 {",
+      "replace": "if false {",
+      "gate": "odin:pkg/tls:lava_tls.handshake_refuses_a_certificate_it_cannot_verify",
+      "expect_detail": "a trusted certificate at 192.0.2.2: want Failed (verify 64), got Ok"
+    },
+    {
+      "name": "a_session_does_not_vouch_for_another_host dies when a host is offered any host's session",
+      "why": "A resumed handshake carries no certificate: a session offered to another host lets the two share one verification.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tif sess, ok := cache.sessions[host]; ok {\n\t\tSSL_set_session",
+      "replace": "\tfor _, sess in cache.sessions {\n\t\tSSL_set_session",
+      "gate": "odin:pkg/tls:lava_tls.a_session_does_not_vouch_for_another_host",
+      "expect_detail": "another host, over the first one's session: want refused, got"
+    },
+    {
+      "name": "tls_verifies_the_url_host_through_a_tunnel dies when the certificate is checked against a fixed host",
+      "why": "Checked against what the socket is connected to, every origin behind a proxy would pass with a certificate for the proxy.",
+      "class": "security",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "uintptr(t.fd), t.url.host,",
+      "replace": "uintptr(t.fd), \"127.0.0.1\",",
+      "gate": "odin:pkg/http:larva_http.tls_verifies_the_url_host_through_a_tunnel",
+      "expect_detail": "https://other.larva.test: want TLS, got None"
+    },
+    {
       "name": "cpu_budget_is_cleared_on_release dies when vm_acquire keeps the kill",
       "why": "A reused VM that keeps its last holder's kill reports the next page killed before it runs: one page's state leaking into the next in a reused VM.",
       "class": "isolation",

@@ -837,6 +837,46 @@ tls_sessions_stay_in_their_session :: proc(t: ^testing.T) {
 	}
 }
 
+// The certificate is checked against the URL's host, not against what the socket is
+// connected to: the proxy here is at 127.0.0.1, which the origin's certificate is for. What
+// a mismatch is, and that it is refused, is pkg/tls's (verify_test.odin).
+@(test)
+tls_verifies_the_url_host_through_a_tunnel :: proc(t: ^testing.T) {
+	s, ok := h2_server_start(t)
+	defer h2_server_stop(s)
+
+	if !ok {
+		return
+	}
+
+	Case :: struct {
+		host: string,
+		want: Error,
+	}
+	for tc in ([]Case{{"localhost", .None}, {"other.larva.test", .TLS}}) {
+		tunnel: Tunnel
+
+		if !tunnel_start(t, &tunnel) {
+			return
+		}
+
+		resp, _ := run_fetch(
+			{url = fmt.tprintf("https://%s:%d/headers", tc.host, s.port), proxy_override = tunnel.proxy, timeout_ms = 5_000},
+		)
+		defer response_destroy(&resp)
+		tunnel_stop(&tunnel)
+		// Bytes both ways: the refusal, like the answer, is the TLS layer's.
+		testing.expectf(
+			t,
+			tunnel.to_origin > 0 && tunnel.to_client > 0,
+			"https://%s: no TLS through the tunnel (%v)",
+			tc.host,
+			resp.error,
+		)
+		testing.expectf(t, resp.error == tc.want, "https://%s: want %v, got %v", tc.host, tc.want, resp.error)
+	}
+}
+
 // Tunnel is a CONNECT proxy for one connection, on a thread of its own, and what that
 // connection did. The thread alone writes the latter; a test reads it after tunnel_stop.
 @(private = "file")
@@ -905,8 +945,9 @@ serve_one_tunnel :: proc(tunnel: ^Tunnel) {
 	line := strings.truncate_to_byte(string(head[:n]), '\r')
 	tunnel.connect_len = copy(tunnel.connect[:], line)
 	authority := strings.split(line, " ", context.temp_allocator)[1]
-	target, _ := strings.replace(authority, "localhost", "127.0.0.1", 1, context.temp_allocator)
-	ep, ep_ok := net.parse_endpoint(target)
+	// Every name is this machine's: a test may ask for a host that resolves nowhere.
+	port := authority[strings.last_index_byte(authority, ':') + 1:]
+	ep, ep_ok := net.parse_endpoint(fmt.tprintf("127.0.0.1:%s", port))
 
 	if !ep_ok {
 		return
