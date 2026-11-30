@@ -19,7 +19,7 @@ Callback :: proc(loop: ^Loop, user_data: rawptr)
 // given handle dispose and a normal one-shot fire are mutually exclusive; a
 // repeating timer never frees on fire, so dispose is always its release path.
 Dispose :: proc(user_data: rawptr)
-Timer_ID :: u64
+Timer_ID :: distinct u64
 
 Backend :: enum {
 	Unavailable,

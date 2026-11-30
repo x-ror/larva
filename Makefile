@@ -129,6 +129,9 @@ check: check-odin-graph check-cli check-runtime
 	$(ODIN) check bench/pages -collection:lava=.
 	$(ODIN) check bench/html -collection:lava=.
 	$(ODIN) check bench/jsc-vm
+	# Run by hand, with Chrome, when a recording is refreshed (scripts/record-h2-preface.mjs):
+	# nothing else compiles it, and it broke unseen when pkg/tls made its bindings private.
+	$(ODIN) check scripts/record-alps
 
 # Which package may import which (scripts/lib/odin-graph-check.mjs, LAYERS): the compiler
 # rejects an import cycle and nothing else.

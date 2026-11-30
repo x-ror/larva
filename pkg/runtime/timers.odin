@@ -390,6 +390,6 @@ clear_timer_web :: proc(
 @(private = "file")
 clear_timer_owned_id :: proc(ctx: jsc.JSContextRef, id: u64) {
 	if loop := get_loop_from_ctx(ctx); loop != nil {
-		eventloop.clear_timeout_owned(loop, id, js_callback_dispose)
+		eventloop.clear_timeout_owned(loop, eventloop.Timer_ID(id), js_callback_dispose)
 	}
 }

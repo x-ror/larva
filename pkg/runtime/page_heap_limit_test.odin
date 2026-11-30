@@ -6,6 +6,7 @@ package lava_runtime
 import "core:log"
 import "core:mem"
 import "core:testing"
+import "core:time"
 
 // The per-page heap limit (Page_Limits.heap_bytes, docs/LARVA.md decision 2): a page
 // whose heap, after a full collection, is over its limit is killed alone with
@@ -85,7 +86,7 @@ runner_kills_a_page_over_its_heap_limit_alone :: proc(t: ^testing.T) {
 	runner.pool.retire_after_pages = 0
 	runner.pool.retire_heap_bytes = 0
 	limits := Page_Limits {
-		cpu_budget = 30,
+		cpu_budget = 30 * time.Second,
 		heap_bytes = HEAP_LIMIT,
 	}
 	counter := 0
@@ -178,7 +179,7 @@ runner_heap_limit_spares_a_page_under_it :: proc(t: ^testing.T) {
 		&runner,
 		`globalThis.keep = Array.from({ length: 20000 }, (_, i) => ({ i })); setTimeout(() => {}, 1);`,
 		"<under>",
-		{cpu_budget = 30, heap_bytes = 4 * HEAP_LIMIT},
+		{cpu_budget = 30 * time.Second, heap_bytes = 4 * HEAP_LIMIT},
 		&out,
 	)
 	page_runner_run(&runner)
@@ -211,7 +212,7 @@ runner_heap_limit_spares_a_page_that_only_churns_garbage :: proc(t: ^testing.T) 
 			if (++r < 8) setTimeout(churn, 0);
 		})();`,
 		"<churn>",
-		{cpu_budget = 30, heap_bytes = 4 * HEAP_LIMIT},
+		{cpu_budget = 30 * time.Second, heap_bytes = 4 * HEAP_LIMIT},
 		&out,
 	)
 	page_runner_run(&runner)

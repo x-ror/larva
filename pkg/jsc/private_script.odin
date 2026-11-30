@@ -31,14 +31,6 @@ JSScriptRef :: distinct rawptr
 // belongs to the script's VM, so a script never outlives or leaves its VM: callers keep
 // them on the VM record and release them before the group (vm_pool.odin).
 when ODIN_OS == .Linux {
-	foreign import libdl_script "system:dl"
-
-	@(default_calling_convention = "c")
-	foreign libdl_script {
-		@(private = "file", link_name = "dlsym")
-		script_dlsym :: proc(handle: rawptr, name: cstring) -> rawptr ---
-	}
-
 	@(private = "file")
 	Script_Create_Proc :: #type proc "c" (
 		group: JSContextGroupRef,
@@ -77,9 +69,9 @@ when ODIN_OS == .Linux {
 	script_resolve :: proc "contextless" () -> bool {
 		if !g_script_checked {
 			g_script_checked = true
-			c := script_dlsym(nil, "JSScriptCreateFromString")
-			e := script_dlsym(nil, "JSScriptEvaluate")
-			r := script_dlsym(nil, "JSScriptRelease")
+			c := private_symbol("JSScriptCreateFromString")
+			e := private_symbol("JSScriptEvaluate")
+			r := private_symbol("JSScriptRelease")
 
 			if c != nil && e != nil && r != nil {
 				g_script_create = transmute(Script_Create_Proc)c

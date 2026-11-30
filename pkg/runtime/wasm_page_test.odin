@@ -76,7 +76,7 @@ wasm_start_function_is_charged_to_its_page :: proc(t: ^testing.T) {
 			WebAssembly.instantiate(bytes, { m: { f() { burn(2e8); } } }).then(next);
 		})();`,
 		"<wasm-charged>",
-		{entry_limit = 2, cpu_budget = 1},
+		{entry_limit = 2 * time.Second, cpu_budget = time.Second},
 		&o,
 	)
 	page_runner_run(&runner)
@@ -105,7 +105,7 @@ open_b_on_a_done :: proc(runner: ^Page_Runner, user_data: rawptr, result: Result
 		runner,
 		`let k = 0; (function tick() { if (++k < 30) setTimeout(tick, 10); })();`,
 		"<wasm-next>",
-		{entry_limit = 0.5, cpu_budget = 5},
+		{entry_limit = 500 * time.Millisecond, cpu_budget = 5 * time.Second},
 		p,
 	)
 }
@@ -156,7 +156,7 @@ wasm_of_a_killed_page_runs_nothing_after_it :: proc(t: ^testing.T) {
 			&runner,
 			src,
 			"<wasm-killed>",
-			{entry_limit = 0.3, cpu_budget = 5},
+			{entry_limit = 300 * time.Millisecond, cpu_budget = 5 * time.Second},
 			&p,
 		)
 		page_runner_run(&runner)
@@ -199,7 +199,7 @@ runner_holds_a_page_until_its_wasm_settles :: proc(t: ^testing.T) {
 			WASM_EMPTY_MODULE +
 			").then((m) => { if (m instanceof WebAssembly.Module) throw new Error('settled'); }, () => {});",
 			"<wasm-compile>",
-			{cpu_budget = 30},
+			{cpu_budget = 30 * time.Second},
 			&compiled,
 		)
 		page_runner_open(
@@ -208,7 +208,7 @@ runner_holds_a_page_until_its_wasm_settles :: proc(t: ^testing.T) {
 			WASM_EMPTY_MODULE +
 			").then((r) => { if (r.instance instanceof WebAssembly.Instance) throw new Error('settled'); }, () => {});",
 			"<wasm-instantiate>",
-			{cpu_budget = 30},
+			{cpu_budget = 30 * time.Second},
 			&instantiated,
 		)
 		testing.expect(t, run_for(&runner, 10), "the pages never finished")
@@ -245,7 +245,7 @@ eval_settles_a_chain_of_wasm_compiles :: proc(t: ^testing.T) {
 			})();`,
 			"<wasm-eval>",
 			.Real_Time,
-			limits = {entry_limit = 1, cpu_budget = 30},
+			limits = {entry_limit = time.Second, cpu_budget = 30 * time.Second},
 		)
 		defer result_destroy(&result)
 		elapsed := time.duration_seconds(time.tick_since(start))

@@ -629,8 +629,8 @@ on_navigated :: proc(resp: http.Response, user_data: rawptr) {
 		script        = c.req.script,
 		script_result = c.req.script_result,
 		network_idle  = c.req.network_idle,
-		idle_ms       = c.req.idle_ms,
-		idle_inflight     = c.req.idle_inflight,
+		idle          = time.Duration(c.req.idle_ms) * time.Millisecond,
+		idle_inflight = c.req.idle_inflight,
 		deadline      = time.tick_add(c.admitted, time.Duration(c.req.timeout_ms) * time.Millisecond),
 		network       = c.network,
 		allocator     = s.allocator,
@@ -638,7 +638,7 @@ on_navigated :: proc(resp: http.Response, user_data: rawptr) {
 	c.job = job
 	c.state = .Rendering
 	limits := lava.Page_Limits {
-		cpu_budget = f64(s.cfg.cpu_budget_ms) / 1000,
+		cpu_budget = time.Duration(s.cfg.cpu_budget_ms) * time.Millisecond,
 	}
 	// Before the submit: a worker may post the completion before submit even returns.
 	eventloop.async_begin(s.loop)

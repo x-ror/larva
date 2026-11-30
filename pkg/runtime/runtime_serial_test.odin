@@ -18,6 +18,7 @@ import "core:strings"
 import "core:sync"
 import "core:sys/linux"
 import "core:testing"
+import "core:time"
 import jsc "lava:pkg/jsc"
 import testutil "lava:pkg/testutil"
 
@@ -426,7 +427,7 @@ cpu_budget_spent_in_the_install_is_reported_by_the_result_alone :: proc(t: ^test
 		linux.dup2(capture, 2)
 
 		page: Page
-		live := page_create(&page, "<install-kill>", {clock = .Real_Time}, limits = {cpu_budget = 1e-6})
+		live := page_create(&page, "<install-kill>", {clock = .Real_Time}, limits = {cpu_budget = time.Microsecond})
 		loader_reached := page.state != nil && page.state.roots[.Loader] != nil
 		result := page_close(&page)
 		defer result_destroy(&result)

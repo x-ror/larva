@@ -84,11 +84,11 @@ of the form "one thread = one VM = one program" is a bug candidate.
   when a thread had one VM; now it is shared by every page on that thread. Each
   one must be keyed by context/VM or swept on page teardown.
 - **Reuse hygiene.** Whatever a page left on its VM — protected values, an
-  execution limit, `limit_hit`, pending microtasks, a mutated shared prototype
+  execution limit, `VM.kill`, pending microtasks, a mutated shared prototype
   — must not be visible to the next page. Check what `vm_acquire`/`vm_release`
   reset and what the diff adds that they do not.
 - **Kill vs exception.** A watchdog termination must be told apart from a thrown
-  error (`limit_hit`), and the VM must stay usable after the limit is cleared.
+  error (`VM.kill`), and the VM must stay usable after the limit is cleared.
   The CPU budget sums `CLOCK_THREAD_CPUTIME_ID` around **every** entry into the
   VM; a new entry path (callback, timer, microtask drain) that skips the
   accounting lets a page escape its budget.

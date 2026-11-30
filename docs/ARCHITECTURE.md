@@ -63,8 +63,8 @@ Two design decisions shape the whole system:
                 │                                     │
 ┌───────────────▼─────────────┐      ┌────────────────▼─────────────────┐
 │  pkg/jsc  (engine FFI)       │      │  pkg/eventloop                    │
-│   bindings_{linux,darwin,    │      │   loop.odin   timers, poll,       │
-│     windows}.odin            │      │     immediates, async handoff     │
+│   bindings.odin  JSC C API,  │      │   loop.odin   timers, poll,       │
+│     every target             │      │     immediates, async handoff     │
 │   jsc_init* (Windows bring-  │      │   loop_{linux,darwin,windows}     │
 │     up + locked typed-array) │      │     io_uring/epoll · kqueue · IOCP│
 └──────────────────────────────┘      └───────────────────────────────────┘

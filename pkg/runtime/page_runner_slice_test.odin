@@ -3,6 +3,7 @@
 package lava_runtime
 
 import "core:testing"
+import "core:time"
 
 // The page runner's CPU quantum (#35, Page_Runner.slice_us) from the outside: no oracle
 // can see it, because `lava run` and the oracle suites evaluate one page at a time and a
@@ -161,7 +162,7 @@ runner_slicing_keeps_event_loop_order :: proc(t: ^testing.T) {
 
 		runner.slice_us = 1
 		outcome: Page_Outcome
-		page_runner_open(&runner, c.source, c.name, {cpu_budget = 30}, &outcome)
+		page_runner_open(&runner, c.source, c.name, {cpu_budget = 30 * time.Second}, &outcome)
 		page_runner_run(&runner)
 		page_runner_destroy(&runner)
 		testing.expectf(
@@ -224,8 +225,8 @@ runner_sibling_ticks_between_slices_of_a_timer_heavy_page :: proc(t: ^testing.T)
 	hog := Finished {
 		reported = &reported,
 	}
-	page_runner_open(&runner, SIBLING_PAGE, "<sibling>", {cpu_budget = 30}, &sibling)
-	page_runner_open(&runner, HOG_PAGE, "<hog>", {cpu_budget = 30}, &hog)
+	page_runner_open(&runner, SIBLING_PAGE, "<sibling>", {cpu_budget = 30 * time.Second}, &sibling)
+	page_runner_open(&runner, HOG_PAGE, "<hog>", {cpu_budget = 30 * time.Second}, &hog)
 	page_runner_run(&runner)
 
 	testing.expectf(

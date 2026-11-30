@@ -6,6 +6,7 @@ package lava_runtime
 
 import "core:strings"
 import "core:testing"
+import "core:time"
 import jsc "lava:pkg/jsc"
 
 @(private = "file")
@@ -28,7 +29,7 @@ cpu_budget_kills_timer_spinner :: proc(t: ^testing.T) {
 	setTimeout(spin, 0);
 	`
 	before := thread_cpu_seconds()
-	result := eval_limited(src, {entry_limit = 1, cpu_budget = 0.2})
+	result := eval_limited(src, {entry_limit = time.Second, cpu_budget = 200 * time.Millisecond})
 	defer result_destroy(&result)
 	spent := thread_cpu_seconds() - before
 
@@ -44,7 +45,7 @@ cpu_budget_kills_timer_spinner :: proc(t: ^testing.T) {
 // clamped to what is left, even with no per-entry limit at all.
 @(test)
 cpu_budget_clamps_a_single_entry :: proc(t: ^testing.T) {
-	result := eval_limited("while (true) {}", {cpu_budget = 0.15})
+	result := eval_limited("while (true) {}", {cpu_budget = 150 * time.Millisecond})
 	defer result_destroy(&result)
 	testing.expect_value(t, result.status, Status.Execution_Error)
 	testing.expect_value(t, result.kill, Kill_Reason.Cpu_Budget)
@@ -53,7 +54,7 @@ cpu_budget_clamps_a_single_entry :: proc(t: ^testing.T) {
 // The per-entry limit kills a runaway top-level script and says so.
 @(test)
 entry_limit_kills_runaway_top_level :: proc(t: ^testing.T) {
-	result := eval_limited("while (true) {}", {entry_limit = 0.1, cpu_budget = 30})
+	result := eval_limited("while (true) {}", {entry_limit = 100 * time.Millisecond, cpu_budget = 30 * time.Second})
 	defer result_destroy(&result)
 	testing.expect_value(t, result.status, Status.Execution_Error)
 	testing.expect_value(t, result.kill, Kill_Reason.Entry_Limit)
@@ -73,7 +74,7 @@ entry_limit_kill_in_callback_stops_the_page :: proc(t: ^testing.T) {
 	setInterval(() => {}, 1);
 	setTimeout(() => { while (true) {} }, 5);
 	`
-	result := eval_limited(src, {entry_limit = 0.1})
+	result := eval_limited(src, {entry_limit = 100 * time.Millisecond})
 	defer result_destroy(&result)
 	testing.expect_value(t, result.status, Status.Execution_Error)
 	testing.expect_value(t, result.kill, Kill_Reason.Entry_Limit)
@@ -83,7 +84,7 @@ entry_limit_kill_in_callback_stops_the_page :: proc(t: ^testing.T) {
 @(test)
 cpu_budget_spares_a_page_under_budget :: proc(t: ^testing.T) {
 	src := `let k = 0; for (let i = 0; i < 20; i++) setTimeout(() => { k++; }, 0);`
-	result := eval_limited(src, {entry_limit = 1, cpu_budget = 5})
+	result := eval_limited(src, {entry_limit = time.Second, cpu_budget = 5 * time.Second})
 	defer result_destroy(&result)
 	testing.expect_value(t, result.status, Status.Ok)
 	testing.expect_value(t, result.kill, Kill_Reason.None)
@@ -114,24 +115,25 @@ cpu_budget_is_cleared_on_release :: proc(t: ^testing.T) {
 		testing.fail_now(t, "no VM")
 	}
 
-	vm_set_cpu_budget(vm, 0.1)
+	vm_set_cpu_budget(vm, 100 * time.Millisecond)
 	ctx := vm_create_context(vm, nil)
 	vm_cpu_enter(vm)
 	s := jsc.JSStringCreateWithUTF8CString("while (true) {}")
 	exc: jsc.JSValueRef
 	jsc.JSEvaluateScript(cast(jsc.JSContextRef)ctx, s, nil, nil, 1, &exc)
 	jsc.JSStringRelease(s)
+	// The watchdog's own verdict: vm_cpu_exit would replace a wrong one with the budget.
+	testing.expect(t, vm.kill == .Cpu_Budget, "budget kill misattributed to the entry limit")
 	vm_cpu_exit(vm)
 	testing.expect(t, exc != nil, "runaway entry was not terminated by the budget")
-	testing.expect(t, vm.budget_hit, "termination not attributed to the budget")
-	testing.expect(t, !vm.limit_hit, "budget kill misattributed to the entry limit")
+	testing.expect(t, vm.kill == .Cpu_Budget, "termination not attributed to the budget")
 	testing.expect_value(t, vm_kill_reason(vm), Kill_Reason.Cpu_Budget)
 	jsc.JSGlobalContextRelease(ctx)
 	vm_release(vm)
 
 	vm2, _ := vm_acquire(&pool)
 	testing.expect(t, vm2 == vm, "pool did not reuse its only VM")
-	testing.expect(t, !vm2.budget_hit, "budget_hit survived release")
+	testing.expect(t, vm2.kill == .None, "the kill survived release")
 	testing.expect_value(t, vm_kill_reason(vm2), Kill_Reason.None)
 	testing.expect(t, vm2.cpu_budget_ns == 0, "budget survived release")
 	testing.expect_value(t, vm2.cpu_used_ns, 0)
@@ -165,7 +167,7 @@ cpu_budget_clamps_to_the_budget_left :: proc(t: ^testing.T) {
 	setTimeout(spin, 0);
 	`
 	before := thread_cpu_seconds()
-	result := eval_limited(src, {cpu_budget = 1.0})
+	result := eval_limited(src, {cpu_budget = time.Second})
 	defer result_destroy(&result)
 	spent := thread_cpu_seconds() - before
 	testing.expect_value(t, result.kill, Kill_Reason.Cpu_Budget)
@@ -186,7 +188,7 @@ cpu_nested_enter_charges_once :: proc(t: ^testing.T) {
 	}
 
 	defer vm_release(vm)
-	vm_set_cpu_budget(vm, 100)
+	vm_set_cpu_budget(vm, 100 * time.Second)
 
 	burn :: proc(seconds: f64) {
 		s := thread_cpu_seconds()
@@ -221,7 +223,7 @@ cpu_nested_enter_charges_once :: proc(t: ^testing.T) {
 // write keeps the loop observable, so neither tier can drop it.
 @(test)
 eval_after_a_killed_page_runs_unlimited :: proc(t: ^testing.T) {
-	killed := eval_limited("while (true) {}", {cpu_budget = 0.05})
+	killed := eval_limited("while (true) {}", {cpu_budget = 50 * time.Millisecond})
 	result_destroy(&killed)
 	result := eval("var x = 0; for (var i = 0; i < 3e8; i++) x = (x + i) | 0;", "<after-kill>", .Real_Time, false)
 	defer result_destroy(&result)
@@ -240,7 +242,7 @@ cpu_budget_kills_many_timers_in_one_tick :: proc(t: ^testing.T) {
 	for (let i = 0; i < 5000; i++) setTimeout(() => { const s = Date.now(); while (Date.now() - s < 2) {} }, 0);
 	`
 	before := thread_cpu_seconds()
-	result := eval_limited(src, {cpu_budget = 0.2})
+	result := eval_limited(src, {cpu_budget = 200 * time.Millisecond})
 	defer result_destroy(&result)
 	spent := thread_cpu_seconds() - before
 	testing.expect_value(t, result.kill, Kill_Reason.Cpu_Budget)
@@ -263,7 +265,7 @@ cpu_budget_kill_latches_over_queued_microtasks :: proc(t: ^testing.T) {
 	while (true) {}
 	`
 	before := thread_cpu_seconds()
-	result := eval_limited(src, {cpu_budget = 0.5})
+	result := eval_limited(src, {cpu_budget = 500 * time.Millisecond})
 	defer result_destroy(&result)
 	spent := thread_cpu_seconds() - before
 	testing.expect_value(t, result.kill, Kill_Reason.Cpu_Budget)
@@ -282,7 +284,7 @@ entry_limit_kill_latches_over_queued_microtasks :: proc(t: ^testing.T) {
 	while (true) {}
 	`
 	before := thread_cpu_seconds()
-	result := eval_limited(src, {entry_limit = 0.3, cpu_budget = 30})
+	result := eval_limited(src, {entry_limit = 300 * time.Millisecond, cpu_budget = 30 * time.Second})
 	defer result_destroy(&result)
 	spent := thread_cpu_seconds() - before
 	testing.expect_value(t, result.kill, Kill_Reason.Entry_Limit)

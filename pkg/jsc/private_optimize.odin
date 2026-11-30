@@ -32,14 +32,6 @@ package jsc
 // Effect on a FunctionExecutable that already tiered up: none for code already
 // compiled. Callers mark a function right after creating it, before its first call.
 when ODIN_OS == .Linux {
-	foreign import libdl_optimize "system:dl"
-
-	@(default_calling_convention = "c")
-	foreign libdl_optimize {
-		@(private = "file", link_name = "dlsym")
-		optimize_dlsym :: proc(handle: rawptr, name: cstring) -> rawptr ---
-	}
-
 	@(private = "file")
 	Set_Never_Optimize_Proc :: #type proc "c" (ctx: JSContextRef, fn: JSValueRef) -> JSValueRef
 
@@ -57,7 +49,7 @@ when ODIN_OS == .Linux {
 
 		if !g_never_optimize_checked {
 			g_never_optimize_checked = true
-			p := optimize_dlsym(nil, "_ZN3JSC16setNeverOptimizeEPK15OpaqueJSContextPK13OpaqueJSValue")
+			p := private_symbol("_ZN3JSC16setNeverOptimizeEPK15OpaqueJSContextPK13OpaqueJSValue")
 			g_never_optimize = transmute(Set_Never_Optimize_Proc)p
 		}
 

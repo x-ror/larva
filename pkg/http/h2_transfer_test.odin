@@ -14,7 +14,6 @@ import "core:thread"
 import eventloop "lava:pkg/eventloop"
 import proxy "lava:pkg/http/proxy"
 import net_session "lava:pkg/session"
-import openssl "lava:pkg/tls"
 
 // fetch() over HTTP/2 end to end (#7): an in-process TLS server (BoringSSL, the archives
 // pkg/tls links, plus nghttp2's server side) on 127.0.0.1 selects h2 by ALPN and answers
@@ -52,7 +51,7 @@ SSL_TLSEXT_ERR_NOACK :: 3
 
 @(private = "file")
 Alpn_Select_Proc :: #type proc "c" (
-	ssl: openssl.SSL,
+	ssl: SSL,
 	out: ^[^]u8,
 	out_len: ^u8,
 	input: [^]u8,
@@ -60,22 +59,40 @@ Alpn_Select_Proc :: #type proc "c" (
 	arg: rawptr,
 ) -> c.int
 
-// The server half of BoringSSL, which production code never needs.
+// The server half of BoringSSL, which production code never needs, and what drives it:
+// pkg/tls keeps its own bindings to itself.
 foreign import boringssl_server {
 	"../../.deps/boringssl/lib/libssl.a",
 	"../../.deps/boringssl/lib/libcrypto.a",
 	"system:stdc++",
 }
 
+@(private = "file")
+SSL_CTX :: distinct rawptr
+@(private = "file")
+SSL :: distinct rawptr
+
 @(default_calling_convention = "c", private = "file")
 foreign boringssl_server {
-	SSL_CTX_use_certificate_chain_file :: proc(ctx: openssl.SSL_CTX, file: cstring) -> c.int ---
-	SSL_CTX_use_PrivateKey_file :: proc(ctx: openssl.SSL_CTX, file: cstring, type: c.int) -> c.int ---
-	SSL_CTX_set_alpn_select_cb :: proc(ctx: openssl.SSL_CTX, cb: Alpn_Select_Proc, arg: rawptr) ---
-	SSL_accept :: proc(ssl: openssl.SSL) -> c.int ---
-	SSL_session_reused :: proc(ssl: openssl.SSL) -> c.int ---
-	SSL_has_application_settings :: proc(ssl: openssl.SSL) -> c.int ---
-	SSL_get0_peer_application_settings :: proc(ssl: openssl.SSL, out_data: ^[^]u8, out_len: ^c.size_t) ---
+	TLS_method :: proc() -> rawptr ---
+	SSL_CTX_new :: proc(method: rawptr) -> SSL_CTX ---
+	SSL_CTX_free :: proc(ctx: SSL_CTX) ---
+	SSL_new :: proc(ctx: SSL_CTX) -> SSL ---
+	SSL_free :: proc(ssl: SSL) ---
+	SSL_shutdown :: proc(ssl: SSL) -> c.int ---
+	SSL_set_fd :: proc(ssl: SSL, fd: c.int) -> c.int ---
+	SSL_read :: proc(ssl: SSL, buf: rawptr, num: c.int) -> c.int ---
+	SSL_write :: proc(ssl: SSL, buf: rawptr, num: c.int) -> c.int ---
+	SSL_get0_alpn_selected :: proc(ssl: SSL, out_data: ^[^]u8, out_len: ^c.uint) ---
+	SSL_add_application_settings :: proc(ssl: SSL, proto: [^]u8, proto_len: c.size_t, settings: [^]u8, settings_len: c.size_t) -> c.int ---
+	ERR_clear_error :: proc() ---
+	SSL_CTX_use_certificate_chain_file :: proc(ctx: SSL_CTX, file: cstring) -> c.int ---
+	SSL_CTX_use_PrivateKey_file :: proc(ctx: SSL_CTX, file: cstring, type: c.int) -> c.int ---
+	SSL_CTX_set_alpn_select_cb :: proc(ctx: SSL_CTX, cb: Alpn_Select_Proc, arg: rawptr) ---
+	SSL_accept :: proc(ssl: SSL) -> c.int ---
+	SSL_session_reused :: proc(ssl: SSL) -> c.int ---
+	SSL_has_application_settings :: proc(ssl: SSL) -> c.int ---
+	SSL_get0_peer_application_settings :: proc(ssl: SSL, out_data: ^[^]u8, out_len: ^c.size_t) ---
 }
 
 @(private = "file")
@@ -103,7 +120,7 @@ H2_Server :: struct {
 	listener: net.TCP_Socket,
 	port:     int,
 	thread:   ^thread.Thread,
-	ctx:      openssl.SSL_CTX,
+	ctx:      SSL_CTX,
 	// The ALPN protocol the server selects when the client offers it.
 	alpn:     string,
 	// Skip nghttp2's HTTP messaging checks, which reset a stream carrying a
@@ -120,6 +137,13 @@ H2_Server :: struct {
 	// count is written after the flag, so a test that reads it first sees that flag.
 	resumed:  bool,
 	accepted: int,
+	// How an HTTP/1.1 reply's body ends: at its Content-Length, or with the connection —
+	// with a close_notify before it, or the TCP close alone.
+	h1_end:   enum {
+		Length,
+		Close_Notify,
+		Bare_Close,
+	},
 }
 
 // One HTTP/2 connection's server state; one request stream at a time is all the client
@@ -176,7 +200,7 @@ h2_server_start :: proc(t: ^testing.T, alpn := "h2", lax := false) -> (s: ^H2_Se
 	s = new(H2_Server, runtime.heap_allocator())
 	s.alpn = alpn
 	s.lax = lax
-	s.ctx = openssl.SSL_CTX_new(openssl.TLS_method())
+	s.ctx = SSL_CTX_new(TLS_method())
 
 	if !testing.expect(t, s.ctx != nil, "SSL_CTX_new") ||
 	   !testing.expect(t, SSL_CTX_use_certificate_chain_file(s.ctx, TEST_CERT) == 1, "server certificate") ||
@@ -207,7 +231,7 @@ h2_server_stop :: proc(s: ^H2_Server) {
 	}
 
 	if s.ctx != nil {
-		openssl.SSL_CTX_free(s.ctx)
+		SSL_CTX_free(s.ctx)
 	}
 
 	free(s, runtime.heap_allocator())
@@ -215,7 +239,7 @@ h2_server_stop :: proc(s: ^H2_Server) {
 
 @(private = "file")
 select_alpn :: proc "c" (
-	ssl: openssl.SSL,
+	ssl: SSL,
 	out: ^[^]u8,
 	out_len: ^u8,
 	input: [^]u8,
@@ -232,7 +256,7 @@ select_alpn :: proc "c" (
 			out_len^ = u8(n)
 
 			if s.alpn == "h2" {
-				openssl.SSL_add_application_settings(ssl, raw_data(list[i + 1:]), 2, nil, 0)
+				SSL_add_application_settings(ssl, raw_data(list[i + 1:]), 2, nil, 0)
 			}
 
 			return SSL_TLSEXT_ERR_OK
@@ -259,9 +283,9 @@ h2_serve :: proc(s: ^H2_Server) {
 }
 
 @(private = "file")
-ssl_write_all :: proc(ssl: openssl.SSL, data: []byte) -> bool {
+ssl_write_all :: proc(ssl: SSL, data: []byte) -> bool {
 	for off := 0; off < len(data); {
-		n := openssl.SSL_write(ssl, raw_data(data[off:]), c.int(len(data) - off))
+		n := SSL_write(ssl, raw_data(data[off:]), c.int(len(data) - off))
 
 		if n <= 0 {
 			return false
@@ -275,12 +299,12 @@ ssl_write_all :: proc(ssl: openssl.SSL, data: []byte) -> bool {
 
 @(private = "file")
 serve_conn :: proc(s: ^H2_Server, client: net.TCP_Socket) {
-	ssl := openssl.SSL_new(s.ctx)
-	defer openssl.SSL_free(ssl)
-	openssl.SSL_set_fd(ssl, c.int(client))
+	ssl := SSL_new(s.ctx)
+	defer SSL_free(ssl)
+	SSL_set_fd(ssl, c.int(client))
 
 	if SSL_accept(ssl) != 1 {
-		openssl.ERR_clear_error()
+		ERR_clear_error()
 		return
 	}
 
@@ -301,11 +325,15 @@ serve_conn :: proc(s: ^H2_Server, client: net.TCP_Socket) {
 		s.alps_len = strings.builder_len(sb)
 	}
 
-	if openssl.tls_alpn_selected(ssl) != "h2" {
+	alpn: [^]u8
+	alpn_len: c.uint
+	SSL_get0_alpn_selected(ssl, &alpn, &alpn_len)
+
+	if string(alpn[:alpn_len]) != "h2" {
 		// HTTP/1.1: read the head, answer, close.
 		n := 0
 		for !strings.contains(string(buf[:n]), "\r\n\r\n") {
-			got := openssl.SSL_read(ssl, raw_data(buf[n:]), c.int(len(buf) - n))
+			got := SSL_read(ssl, raw_data(buf[n:]), c.int(len(buf) - n))
 
 			if got <= 0 {
 				return
@@ -314,7 +342,17 @@ serve_conn :: proc(s: ^H2_Server, client: net.TCP_Socket) {
 			n += int(got)
 		}
 
-		ssl_write_all(ssl, transmute([]byte)string("HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello h1.1\n"))
+		if s.h1_end == .Length {
+			ssl_write_all(ssl, transmute([]byte)string("HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello h1.1\n"))
+			return
+		}
+
+		ssl_write_all(ssl, transmute([]byte)string("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nhello h1.1\n"))
+
+		if s.h1_end == .Close_Notify {
+			SSL_shutdown(ssl)
+		}
+
 		return
 	}
 
@@ -349,7 +387,7 @@ serve_conn :: proc(s: ^H2_Server, client: net.TCP_Socket) {
 			return
 		}
 
-		got := openssl.SSL_read(ssl, raw_data(buf[:]), len(buf))
+		got := SSL_read(ssl, raw_data(buf[:]), len(buf))
 
 		if got <= 0 || nghttp2_session_mem_recv(conn.session, raw_data(buf[:]), c.size_t(got)) < 0 {
 			return
@@ -913,4 +951,31 @@ serve_one_tunnel :: proc(tunnel: ^Tunnel) {
 			}
 		}
 	}
+}
+
+// A body framed by the connection's end is whole only when the end is the server's: a
+// close_notify. A TCP close alone is what anyone on the path can forge to cut the body
+// short, so it is a failure, not a shorter document.
+@(test)
+tls_body_to_close_ends_with_a_close_notify :: proc(t: ^testing.T) {
+	s, ok := h2_server_start(t, "http/1.1")
+	defer h2_server_stop(s)
+
+	if !ok {
+		return
+	}
+
+	url := fmt.aprintf("https://localhost:%d/", s.port)
+	defer delete(url)
+
+	s.h1_end = .Close_Notify
+	whole, whole_err := run_fetch({url = url})
+	defer response_destroy(&whole)
+	testing.expectf(t, whole_err == .None && whole.error == .None, "close_notify: %v %v", whole_err, whole.error)
+	testing.expectf(t, string(whole.body[:]) == "hello h1.1\n", "close_notify: body %q", string(whole.body[:]))
+
+	s.h1_end = .Bare_Close
+	cut, cut_err := run_fetch({url = url})
+	defer response_destroy(&cut)
+	testing.expectf(t, cut_err == .None && cut.error == .TLS, "bare close: want TLS, got %v %v", cut_err, cut.error)
 }

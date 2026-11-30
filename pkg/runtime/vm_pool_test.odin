@@ -7,6 +7,7 @@ package lava_runtime
 import "core:mem"
 import "core:strings"
 import "core:testing"
+import "core:time"
 import jsc "lava:pkg/jsc"
 
 @(private = "file")
@@ -56,18 +57,18 @@ vm_entry_limit_terminates_runaway_script :: proc(t: ^testing.T) {
 		return
 	}
 
-	vm_set_entry_limit(vm, 0.1)
+	vm_set_entry_limit(vm, 100 * time.Millisecond)
 
 	ctx := vm_create_context(vm, nil)
-	testing.expect(t, !eval_source(ctx, "while (true) {}"), "runaway script was not terminated")
-	testing.expect(t, vm.limit_hit, "termination not attributed to the watchdog")
+	testing.expect(t, !eval_source(cast(jsc.JSContextRef)ctx, "while (true) {}"), "runaway script was not terminated")
+	testing.expect(t, vm.kill == .Entry_Limit, "termination not attributed to the watchdog")
 	jsc.JSGlobalContextRelease(ctx)
 	vm_release(vm)
 
 	vm2, err2 := vm_acquire(&pool)
 	testing.expect_value(t, err2, VM_Pool_Error.None)
 	testing.expect(t, vm2 == vm, "pool did not reuse its only VM")
-	testing.expect(t, !vm2.limit_hit, "limit_hit not cleared on acquire")
+	testing.expect(t, vm2.kill == .None, "kill not cleared on acquire")
 	ctx2 := vm_create_context(vm2, nil)
 	// Released VMs drop their limit, so a long-but-finite script now completes. The kill
 	// latched the watchdog at its 1 ms floor, so the script spins on thread CPU, not
@@ -228,11 +229,11 @@ vm_watchdog_cut_job_chain_does_not_outlive_the_next_api_exits :: proc(t: ^testin
 	}
 
 	defer vm_release(vm)
-	vm_set_entry_limit(vm, 0.05)
+	vm_set_entry_limit(vm, 50 * time.Millisecond)
 	ctx1 := vm_create_context(vm, nil)
 	defer jsc.JSGlobalContextRelease(ctx1)
-	eval_source(ctx1, "globalThis.n = 0; (function f() { n++; Promise.resolve().then(f); })();")
-	testing.expect(t, vm.limit_hit, "the chain was not cut by the watchdog")
+	eval_source(cast(jsc.JSContextRef)ctx1, "globalThis.n = 0; (function f() { n++; Promise.resolve().then(f); })();")
+	testing.expect(t, vm.kill == .Entry_Limit, "the chain was not cut by the watchdog")
 	// Stand-ins for page_close's own C-API calls on the dead context.
 	read_n(ctx1)
 	read_n(ctx1)
@@ -243,7 +244,7 @@ vm_watchdog_cut_job_chain_does_not_outlive_the_next_api_exits :: proc(t: ^testin
 	vm_set_entry_limit(vm, 0)
 	ctx2 := vm_create_context(vm, nil)
 	defer jsc.JSGlobalContextRelease(ctx2)
-	testing.expect(t, eval_source(ctx2, "var s = Date.now(); while (Date.now() - s < 20) {}"), "second context failed")
+	testing.expect(t, eval_source(cast(jsc.JSContextRef)ctx2, "var s = Date.now(); while (Date.now() - s < 20) {}"), "second context failed")
 	testing.expectf(
 		t,
 		read_n(ctx1) == settled,

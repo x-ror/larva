@@ -81,9 +81,9 @@ Crawl_Config :: struct {
 	// Capture the value given to `_resolve`, JSON-serialized, instead of the document.
 	script_result: bool,
 	// Wait for network idle after `load`: no more than idle_inflight requests in
-	// flight for idle_ms (> 0) of wall time.
+	// flight for `idle` (> 0) of wall time.
 	network_idle:  bool,
-	idle_ms:       int,
+	idle:          time.Duration,
 	idle_inflight: int,
 	// When the job times out, on the monotonic clock.
 	deadline:      time.Tick,
@@ -485,7 +485,7 @@ crawl_network_idle :: proc(job: ^Crawl_Job, page: ^lava.Page) -> bool {
 		last = activity
 	}
 
-	left := time.Duration(job.idle_ms) * time.Millisecond - time.tick_since(last)
+	left := job.idle - time.tick_since(last)
 
 	if left <= 0 {
 		return true

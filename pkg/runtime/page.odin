@@ -2,6 +2,7 @@ package lava_runtime
 
 import "base:runtime"
 import "core:strings"
+import "core:time"
 import eventloop "lava:pkg/eventloop"
 import proxy "lava:pkg/http/proxy"
 import jsc "lava:pkg/jsc"
@@ -560,7 +561,7 @@ page_run_element_script :: proc(page: ^Page, source, source_name: string) -> boo
 	return true
 }
 
-// page_run_until ticks a live page until `cond` holds, its loop idles, `deadline_ms`
+// page_run_until ticks a live page until `cond` holds, its loop idles, `deadline`
 // passes, or the page ends.
 //
 // Params:
@@ -568,8 +569,10 @@ page_run_element_script :: proc(page: ^Page, source, source_name: string) -> boo
 //                tick — and after every tick. It may page_eval the page; it must not
 //                close or destroy it (page_close, or anything that frees the loop).
 //   user_data    Passed to `cond`.
-//   deadline_ms  Bound on the call, measured on the page loop's clock (wall clock
-//                for a real_time loop, which every Lava page loop is). 0: no bound.
+//   deadline     Bound on the call from now, on the page loop's clock (wall clock for a
+//                real_time loop, which every Lava page loop is), which counts whole
+//                milliseconds: a part of one is rounded up. 0: no bound; below 0, as a
+//                caller's elapsed budget can be: one tick, then .Deadline.
 // Returns:
 //   Why it stopped (Run_Stop). After .Met, .Idle and .Deadline the page is live; after
 //   .Finished it has ended and page_close returns its Result. A finished page answers
@@ -591,7 +594,7 @@ page_run_element_script :: proc(page: ^Page, source, source_name: string) -> boo
 // `cond` broke the contract and closed the page. A
 // tick is page_tick, limits and all, so a run that crosses many ticks is charged
 // exactly like eval's loop. Single page only: the page runner drives its own loop.
-page_run_until :: proc(page: ^Page, cond: Run_Until_Cond, user_data: rawptr = nil, deadline_ms: u64 = 0) -> Run_Stop {
+page_run_until :: proc(page: ^Page, cond: Run_Until_Cond, user_data: rawptr = nil, deadline: time.Duration = 0) -> Run_Stop {
 	if page_run_over(page) {
 		return .Finished
 	}
@@ -606,7 +609,13 @@ page_run_until :: proc(page: ^Page, cond: Run_Until_Cond, user_data: rawptr = ni
 		return .Idle
 	}
 
-	deadline_at := page_loop_now(loop) + deadline_ms
+	bounded := deadline != 0
+	deadline_at := page_loop_now(loop)
+
+	if deadline > 0 {
+		deadline_at += u64((deadline - 1) / time.Millisecond) + 1
+	}
+
 	wake: eventloop.Timer_ID
 
 	defer if wake != 0 && page.loop == loop {
@@ -614,7 +623,7 @@ page_run_until :: proc(page: ^Page, cond: Run_Until_Cond, user_data: rawptr = ni
 	}
 
 	for {
-		if deadline_ms > 0 {
+		if bounded {
 			if !eventloop.timer_is_live(loop, wake) {
 				now := page_loop_now(loop)
 				wake = eventloop.set_timeout(loop, page_deadline_wake, deadline_at > now ? deadline_at - now : 0)
@@ -642,7 +651,7 @@ page_run_until :: proc(page: ^Page, cond: Run_Until_Cond, user_data: rawptr = ni
 			return .Idle
 		}
 
-		if deadline_ms > 0 && page_loop_now(loop) >= deadline_at {
+		if bounded && page_loop_now(loop) >= deadline_at {
 			return .Deadline
 		}
 	}

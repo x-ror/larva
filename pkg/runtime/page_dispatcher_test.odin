@@ -25,7 +25,7 @@ import "core:time"
 // passing page spends, so reaching it is itself a failure.
 @(private)
 DISPATCH_LIMITS :: Page_Limits {
-	cpu_budget = 30,
+	cpu_budget = 30 * time.Second,
 }
 
 // Dispatch_Tally is shared by every page of a test; Dispatch_Rec is one page's own
@@ -226,7 +226,13 @@ dispatcher_busy_page_does_not_hold_other_workers :: proc(t: ^testing.T) {
 	spinner := Dispatch_Rec {
 		tally = &tally,
 	}
-	page_dispatcher_submit(&d, "while (true) {}", "<spinner>", {entry_limit = 2, cpu_budget = 30}, &spinner)
+	page_dispatcher_submit(
+		&d,
+		"while (true) {}",
+		"<spinner>",
+		{entry_limit = 2 * time.Second, cpu_budget = 30 * time.Second},
+		&spinner,
+	)
 	short: [5]Dispatch_Rec
 	for &r, i in short {
 		r.tally = &tally
@@ -282,10 +288,10 @@ dispatcher_runaway_page_is_killed_alone :: proc(t: ^testing.T) {
 		tally = &tally,
 	}
 	good: [6]Dispatch_Rec
-	page_dispatcher_submit(&d, SPINNER, "<spinner>", {entry_limit = 1, cpu_budget = 0.2}, &bad)
+	page_dispatcher_submit(&d, SPINNER, "<spinner>", {entry_limit = time.Second, cpu_budget = 200 * time.Millisecond}, &bad)
 	for &r in good {
 		r.tally = &tally
-		page_dispatcher_submit(&d, STEADY, "<steady>", {entry_limit = 1, cpu_budget = 5}, &r)
+		page_dispatcher_submit(&d, STEADY, "<steady>", {entry_limit = time.Second, cpu_budget = 5 * time.Second}, &r)
 	}
 	testing.expect(t, dispatch_wait_done(&tally, 7, 60), "pages never finished")
 	page_dispatcher_shutdown(&d)

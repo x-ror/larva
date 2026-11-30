@@ -2,6 +2,7 @@
 package lava_runtime
 
 import "core:testing"
+import "core:time"
 import eventloop "lava:pkg/eventloop"
 import jsc "lava:pkg/jsc"
 
@@ -117,7 +118,7 @@ clear_id_forms_report :: proc(
 ) {
 	page: Page
 
-	if !page_create(&page, "<js-clear-id-forms>", {clock = .Real_Time}, limits = {cpu_budget = 30}) {
+	if !page_create(&page, "<js-clear-id-forms>", {clock = .Real_Time}, limits = {cpu_budget = 30 * time.Second}) {
 		testing.fail_now(t, "page_create refused the page")
 	}
 

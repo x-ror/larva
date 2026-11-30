@@ -233,8 +233,8 @@ page_runner_destroy :: proc(runner: ^Page_Runner) {
 //           refused with .Invalid_Input before it takes a loop or a VM. The budget,
 //           not the entry limit, is what bounds a page's whole life — an endless
 //           chain of short callbacks never trips an entry limit — and so what makes
-//           "a page that spins is killed alone" hold for every caller. Negative and
-//           NaN read as "no budget" to vm_set_cpu_budget, and are refused alike.
+//           "a page that spins is killed alone" hold for every caller. A negative one
+//           reads as "no budget" to vm_set_cpu_budget, and is refused alike.
 //           Pinned by runner_refuses_a_page_without_a_cpu_budget. heap_bytes is
 //           optional (0 = none): a page over it is reported .Execution_Error with
 //           Kill_Reason.Heap_Limit, like a budget kill (page_heap_check, page.odin).
@@ -325,8 +325,7 @@ runner_page_admit :: proc(runner: ^Page_Runner, limits: Page_Limits, user_data: 
 		return nil, -1
 	}
 
-	// `!(x > 0)`, not `x <= 0`: NaN compares false both ways.
-	if !(limits.cpu_budget > 0) {
+	if limits.cpu_budget <= 0 {
 		append(
 			&runner.done,
 			Done_Page {

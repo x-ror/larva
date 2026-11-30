@@ -501,8 +501,8 @@
       "why": "The watchdog is clamped to the remaining budget; if its kill is attributed to the entry limit the caller is told the wrong limit ended the page.",
       "class": "lifetime",
       "source": "pkg/runtime/vm_pool.odin",
-      "find": "\tif vm.armed_by_budget {\n\t\tvm.budget_hit = true",
-      "replace": "\tif !vm.armed_by_budget {\n\t\tvm.budget_hit = true",
+      "find": "\tif vm.armed_by_budget {\n\t\tvm.kill = .Cpu_Budget",
+      "replace": "\tif !vm.armed_by_budget {\n\t\tvm.kill = .Cpu_Budget",
       "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
       "expect_detail": "budget kill misattributed to the entry limit"
     },
@@ -577,16 +577,6 @@
       "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_kills_many_timers_in_one_tick",
       "expect_detail": "past a 0.2s budget",
       "timeout_ms": 60000
-    },
-    {
-      "name": "cpu_budget_is_cleared_on_release dies when vm_acquire keeps budget_hit",
-      "why": "A reused VM that keeps its last holder's budget_hit reports the next page killed before it runs: one page's state leaking into the next in a reused VM.",
-      "class": "isolation",
-      "source": "pkg/runtime/vm_pool.odin",
-      "find": "\t\t\tvm.budget_hit = false\n",
-      "replace": "",
-      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
-      "expect_detail": "budget_hit survived release"
     },
     {
       "name": "vm_entry_limit_terminates_runaway_script dies when vm_release keeps the armed watchdog",
@@ -669,12 +659,12 @@
       "expect_detail": "did not wake the outer epoll"
     },
     {
-      "name": "runner_refuses_a_page_without_a_cpu_budget dies when a NaN budget slips past the refusal",
-      "why": "vm_set_cpu_budget reads NaN as no budget; a `<= 0` check lets it through and the page runs unbounded.",
+      "name": "runner_refuses_a_page_without_a_cpu_budget dies when a negative budget slips past the refusal",
+      "why": "vm_set_cpu_budget reads a negative budget as none; a `== 0` check lets it through and the page runs unbounded.",
       "class": "lifetime",
       "source": "pkg/runtime/page_runner.odin",
-      "find": "if !(limits.cpu_budget > 0) {",
-      "replace": "if limits.cpu_budget <= 0 {",
+      "find": "if limits.cpu_budget <= 0 {",
+      "replace": "if limits.cpu_budget == 0 {",
       "gate": "odin:pkg/runtime:lava_runtime.runner_refuses_a_page_without_a_cpu_budget",
       "expect_detail": "page_runner_live"
     },
@@ -683,7 +673,7 @@
       "why": "Without it, 'a page that spins is killed alone' holds only for callers who passed a budget.",
       "class": "lifetime",
       "source": "pkg/runtime/page_runner.odin",
-      "find": "\tif !(limits.cpu_budget > 0) {\n\t\tappend(",
+      "find": "\tif limits.cpu_budget <= 0 {\n\t\tappend(",
       "replace": "\tif false {\n\t\tappend(",
       "gate": "odin:pkg/runtime:lava_runtime.runner_refuses_a_page_without_a_cpu_budget",
       "expect_detail": "page_runner_live"
@@ -2886,10 +2876,30 @@
       "why": "Page JS can clearTimeout the deadline timer by id, so a run that only ends when that timer fires never ends on such a page.",
       "class": "lifetime",
       "source": "pkg/runtime/page.odin",
-      "find": "\t\tif deadline_ms > 0 && page_loop_now(loop) >= deadline_at {\n",
+      "find": "\t\tif bounded && page_loop_now(loop) >= deadline_at {\n",
       "replace": "\t\tif false {\n",
       "gate": "odin:pkg/runtime:lava_runtime.page_run_until_deadline_survives_page_js_clearing_it",
       "expect_detail": "want Deadline"
+    },
+    {
+      "name": "page_run_until_bounds_a_tiny_and_a_past_deadline dies when a past deadline is no bound",
+      "why": "A driver that computes what is left of its own deadline passes a negative one once it is late; read as no bound, the call waits for as long as the page keeps its loop busy.",
+      "class": "lifetime",
+      "source": "pkg/runtime/page.odin",
+      "find": "\tbounded := deadline != 0\n",
+      "replace": "\tbounded := deadline > 0\n",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_bounds_a_tiny_and_a_past_deadline",
+      "expect_detail": "stopped with Idle, want Deadline"
+    },
+    {
+      "name": "page_run_until_bounds_a_tiny_and_a_past_deadline dies when a past deadline returns without a tick",
+      "why": "A driver whose own budget is spent passes a negative deadline and is promised one tick; answered Deadline with none, the page makes no progress however often it calls.",
+      "class": "lifetime",
+      "source": "pkg/runtime/page.odin",
+      "find": "\tbounded := deadline != 0\n",
+      "replace": "\tbounded := deadline != 0\n\n\tif deadline < 0 {\n\t\treturn .Deadline\n\t}\n",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_bounds_a_tiny_and_a_past_deadline",
+      "expect_detail": "the loop ticked 0 time(s), want 1"
     },
     {
       "name": "page_run_until_deadline_survives_a_native_clear_of_its_wake dies when a cleared wake-up timer is not re-armed",
@@ -2917,8 +2927,8 @@
       "why": "Page JS clearing ids 1..n disposes runtime-internal handles sharing the loop's id counter: a pkg/http transfer finishes .Cancelled, a TLS handshake loses its timeout (#92).",
       "class": "isolation",
       "source": "pkg/runtime/timers.odin",
-      "find": "\t\teventloop.clear_timeout_owned(loop, id, js_callback_dispose)\n",
-      "replace": "\t\teventloop.clear_timeout(loop, id)\n",
+      "find": "\t\teventloop.clear_timeout_owned(loop, eventloop.Timer_ID(id), js_callback_dispose)\n",
+      "replace": "\t\teventloop.clear_timeout(loop, eventloop.Timer_ID(id))\n",
       "gate": "odin:pkg/runtime:lava_runtime.js_clear_globals_cannot_cancel_native_handles",
       "expect_detail": "native timeout"
     },
@@ -4666,7 +4676,7 @@
       "class": "isolation",
       "source": "pkg/runtime/page_dispatcher.odin",
       "find": "page_runner_open(&w.runner, job.source, job.source_name, job.limits, job)",
-      "replace": "page_runner_open(&w.runner, job.source, job.source_name, Page_Limits{cpu_budget = 30}, job)",
+      "replace": "page_runner_open(&w.runner, job.source, job.source_name, Page_Limits{cpu_budget = 30_000_000_000}, job)",
       "gate": "odin:pkg/runtime:lava_runtime.dispatcher_runaway_page_is_killed_alone",
       "expect_detail": "runaway not killed by its budget"
     },
@@ -5350,6 +5360,16 @@
       "expect_detail": "want page_killed"
     },
     {
+      "name": "serve_reports_a_page_killed_by_its_cpu_budget dies when cpu_budget_ms is read as seconds",
+      "why": "The page's CPU budget is what ends one synchronous entry: read in the wrong unit, a spinning page holds its worker for 1000 times the bound the operator configured.",
+      "class": "lifetime",
+      "source": "pkg/adapters/serve.odin",
+      "find": "\t\tcpu_budget = time.Duration(s.cfg.cpu_budget_ms) * time.Millisecond,\n",
+      "replace": "\t\tcpu_budget = time.Duration(s.cfg.cpu_budget_ms) * time.Second,\n",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_a_page_killed_by_its_cpu_budget",
+      "expect_detail": "10 s of script outlived a 200 ms CPU budget"
+    },
+    {
       "name": "serve_allocations_pair_through_its_allocator dies when a request's decoded document is not freed",
       "why": "Every rendered request would leak its whole document on a long-running server.",
       "class": "lifetime",
@@ -5700,16 +5720,6 @@
       "expect_detail": "got:  \"<pre id=\\\"log\\\">parsed href=\\\"http://127.0.0.1/up/x%20y.html?a=1#frag\\\" origin=\\\"http://127.0.0.1\\\" protocol=\\\"ht"
     },
     {
-      "name": "clienthello_matches_chrome_158 dies when tls_configure_ctx stops enabling GREASE",
-      "why": "Chrome GREASEs its ciphers, groups, versions, signature algorithms and extensions; JA4 drops GREASE values, so without this check a ClientHello with none would still hash like Chrome's while every GREASE-aware fingerprinter tells it apart.",
-      "class": "parity",
-      "source": "pkg/tls/tls.odin",
-      "find": "\tSSL_CTX_set_grease_enabled(ctx, c.int(p.grease))\n",
-      "replace": "",
-      "gate": "odin:pkg/tls:lava_tls.clienthello_matches_chrome_158",
-      "expect_detail": "first cipher is not GREASE"
-    },
-    {
       "name": "window_layout_observers_drive_an_infinite_feed dies when a first observation is geometric",
       "why": "Lazy loaders need every observed element reported intersecting on its first observation; judged by the estimate alone, everything below the fold never loads.",
       "class": "parity",
@@ -5804,7 +5814,7 @@
       "why": "The h2-only origin then sees HTTP/1.1 bytes on an h2 connection and every h2 check fails: lava fetch could not reach an h2-only site.",
       "class": "parity",
       "source": "pkg/http/transfer_linux.odin",
-      "find": "\t\tif openssl.tls_alpn_selected(t.ssl) == \"h2\" {\n",
+      "find": "\t\tif tls.client_alpn(&t.tls) == \"h2\" {\n",
       "replace": "\t\tif false {\n",
       "gate": "make:test-fetch-html-smoke",
       "expect_detail": "FAIL h2: served 0 HTTP/2 streams, want 10"
@@ -6257,16 +6267,6 @@
       "replace": "\tif (true) {",
       "gate": "odin:pkg/html:larva_html.a_foreign_fragment_context_is_a_foreign_element",
       "expect_detail": "\"svg foreignObject\": context named \"foreignobject\""
-    },
-    {
-      "name": "attr_without_a_value_is_present dies when destroy keeps the parser input buffer",
-      "why": "pkg/html is leak-checked (scripts/leak-checked.mk), in its make target and its odin: gates alike, so a parser that keeps its input buffer past destroy fails the first test that parses a document; without the define the runner only reports the leak and passes.",
-      "class": "lifetime",
-      "source": "pkg/html/parser.odin",
-      "find": "\tdelete(p.input.buf)\n",
-      "replace": "",
-      "gate": "odin:pkg/html:larva_html.attr_without_a_value_is_present",
-      "expect_detail": "Memory failure in `larva_html.attr_without_a_value_is_present`"
     },
     {
       "name": "the DOM oracle runner leaves corpus gaps to the corpus test",
@@ -7196,7 +7196,7 @@
       "why": "A server that selected http/1.1 gets an HTTP/2 preface it cannot read, and the fetch fails instead of falling back.",
       "class": "parity",
       "source": "pkg/http/transfer_linux.odin",
-      "find": "if openssl.tls_alpn_selected(t.ssl) == \"h2\" {",
+      "find": "if tls.client_alpn(&t.tls) == \"h2\" {",
       "replace": "if true {",
       "gate": "odin:pkg/http:larva_http.h2_offered_but_http11_selected_speaks_http11",
       "expect_detail": "expected resp.error to be None, got Read"
@@ -7255,7 +7255,7 @@
       "name": "jsc_value_predicates dies when JSValueToBoolean is declared to return b32",
       "why": "The C API returns a one-byte _Bool; read as four bytes the upper three are garbage from the register, so false reads as true (#159).",
       "class": "lifetime",
-      "source": "pkg/jsc/bindings_linux.odin",
+      "source": "pkg/jsc/bindings.odin",
       "find": "\tJSValueToBoolean :: proc(ctx: JSContextRef, value: JSValueRef) -> bool ---",
       "replace": "\tJSValueToBoolean :: proc(ctx: JSContextRef, value: JSValueRef) -> b32 ---",
       "gate": "odin:pkg/jsc:jsc.jsc_value_predicates",
@@ -7771,174 +7771,6 @@
       "expect_detail": "--list did not list the site"
     },
     {
-      "name": "mutation-select's table dies when an odin: package claims its subpackages' test files",
-      "why": "A string-prefix package match made a package claim the packages nested under it: before #189 an event-loop test edit selected every pkg/runtime entry (184 selected where 36 belonged; audit F9).",
-      "class": "gate",
-      "source": "scripts/lib/mutation-select.mjs",
-      "find": "  if (f.endsWith('_test.odin') && dirname(f) === pkg) return true;",
-      "replace": "  if (f.endsWith('_test.odin') && f.startsWith(pkg + '/')) return true;",
-      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
-      "test": "--changed: a nested package test file (pkg/http/cookie/jar_test.odin) selects cookie, http make",
-      "expect_detail": "pkg/http/cookie/jar_test.odin selected the wrong entries"
-    },
-    {
-      "name": "mutation-select's table dies when a make: gate sees only the Makefile",
-      "why": "Before the inputs table, editing the test file a make: recipe runs selected none of its entries (audit F2), so CHANGED=1 passed a weakened assertion unseen.",
-      "class": "gate",
-      "source": "scripts/lib/mutation-select.mjs",
-      "find": "      if (makefileChanged) return true;\n      const inputs",
-      "replace": "      return makefileChanged;\n      const inputs",
-      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
-      "test": "--changed: a pkg/http test file (pkg/http/content_coding_test.odin) selects http make, http odin",
-      "expect_detail": "pkg/http/content_coding_test.odin selected the wrong entries"
-    },
-    {
-      "name": "mutation-select's table dies when a make: target with no inputs row is dropped",
-      "why": "A target the table does not describe must ride along on every diff; dropping it selects too little and reports a pass nobody earned.",
-      "class": "gate",
-      "source": "scripts/lib/mutation-select.mjs",
-      "find": "      if (inputs === undefined) return true;",
-      "replace": "      if (inputs === undefined) return false;",
-      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
-      "test": "--changed keeps a make: entry whose target has no inputs row, on any diff",
-      "expect_detail": "a make: target with no inputs row was dropped"
-    },
-    {
-      "name": "mutation-select's table dies when a package's compiled-in data outside it is ignored",
-      "why": "pkg/http's tests #load tests/headers; without ODIN_PACKAGE_DATA a recorded header set change selected none of the entries it can flip (audit F2).",
-      "class": "gate",
-      "source": "scripts/lib/mutation-select.mjs",
-      "find": "  return (ODIN_PACKAGE_DATA[pkg] ?? []).some((c) => under(f, c));",
-      "replace": "  return false;",
-      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
-      "test": "--changed: a recorded header set (tests/headers/chrome-158-linux.h2.json) selects http make, http odin, h2 smoke",
-      "expect_detail": "tests/headers/chrome-158-linux.h2.json selected the wrong entries"
-    },
-    {
-      "name": "mutation-select's table dies when a machinery change no longer selects everything",
-      "why": "A changed runner or build script means no earlier verdict is evidence; without the machinery rule such a change ran only the entries naming it.",
-      "class": "gate",
-      "source": "scripts/lib/mutation-select.mjs",
-      "find": "  if (machinery.length > 0) return { machinery, kept: entries };",
-      "replace": "",
-      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
-      "test": "--changed: machinery scripts/lib/hang-bound.mjs (scripts/lib/hang-bound.mjs) selects runtime, cookie, http make, http odin, h2 smoke, corpus, html other, html make, node, web",
-      "expect_detail": "scripts/lib/hang-bound.mjs selected the wrong entries"
-    },
-    {
-      "name": "the cap tests die when MUTATION_MEMORY_MAX=off is not read as no cap",
-      "why": "`off` is the documented way to run uncapped; without it the only escape from a cap that misfires is an invalid value, which stops the run.",
-      "class": "gate",
-      "source": "scripts/lib/mutation-cap.mjs",
-      "find": "  if (raw === 'off') return null;\n",
-      "replace": "",
-      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
-      "test": "MUTATION_MEMORY_MAX: unset is the 8G default, off is no cap, a size is taken, a typo throws",
-      "expect_detail": "MUTATION_MEMORY_MAX=off: want a size"
-    },
-    {
-      "name": "the cap tests die when any substring of a cap kill's detail satisfies an entry",
-      "why": "A cap kill says the mutant grew, not which assertion caught it; an entry recording '' or 'killed' would score a runaway mutant as killed as recorded.",
-      "class": "gate",
-      "source": "scripts/lib/mutation-cap.mjs",
-      "find": "  return alts.some((s) => s.includes(CAP_WORDS) && detail.includes(s));",
-      "replace": "  return alts.some((s) => detail.includes(s));",
-      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
-      "test": "a cap kill satisfies only an expect_detail that names the memory cap",
-      "expect_detail": "accepted a cap kill"
-    },
-    {
-      "name": "the cap tests die when a failed systemd probe still caps the gates",
-      "why": "Where systemd-run --user --scope does not work (CI runners without a user manager) every capped gate fails to start, so the whole run would die at its first baseline instead of running uncapped.",
-      "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "  if (probe.ok) {\n    CAP = capWanted;",
-      "replace": "  if (true) {\n    CAP = capWanted;",
-      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
-      "test": "without a working systemd-run the run goes on uncapped and says so once",
-      "expect_detail": "want one line saying the run is uncapped"
-    },
-    {
-      "name": "the runner tests die when an odin: gate stops building a leak-checked package with the leak define",
-      "why": "Without FAIL_ON_BAD_MEMORY core/testing only reports a leak, so every entry pinning a leak in pkg/http or pkg/html would pass its gate and read SURVIVED — or, recorded as WRONG REASON, push it back to a whole make: target.",
-      "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "      ...(LEAK_CHECKED.has(",
-      "replace": "      ...(!LEAK_CHECKED.has(",
-      "gate": "node-test:scripts/run-mutations.test.mjs",
-      "test": "an odin: gate in a leak-checked package fails on a leak; one outside it does not",
-      "expect_detail": "a leak-checked package's gate was built without the leak define"
-    },
-    {
-      "name": "leak-checked.test dies when a leak list without its line reads as no package",
-      "why": "A mangled scripts/leak-checked.mk read as an empty list would silently drop leak checking from every odin: gate while the Makefile (which would fail on it) is never asked.",
-      "class": "gate",
-      "source": "scripts/lib/leak-checked.mjs",
-      "find": "  if (!m) throw new Error(",
-      "replace": "  if (!m) return [];\n  if (!m) throw new Error(",
-      "gate": "node-test:scripts/lib/leak-checked.test.mjs",
-      "test": "a file without the line throws rather than reading as an empty list",
-      "expect_detail": "a malformed leak list read as no package"
-    },
-    {
-      "name": "the runner tests die when a quarantined survivor counts as a failure",
-      "why": "Quarantine exists so two flaky entries stop holding the whole mutation job non-blocking; counted as failures they fail every run they flake in, and the summary no longer names them apart.",
-      "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "  if (m.quarantine) quarantinedMisses.push(m);\n  else failures++;",
-      "replace": "  failures++;",
-      "gate": "node-test:scripts/run-mutations.test.mjs",
-      "test": "a quarantined survivor is printed and counted apart, and does not fail the run",
-      "expect_detail": "the summary did not count the quarantined survivor apart"
-    },
-    {
-      "name": "the runner tests die when quarantine shelters every survivor",
-      "why": "A quarantine is per entry; one that swallowed any non-kill would make the whole gate as non-blocking as continue-on-error did.",
-      "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "  if (m.quarantine) quarantinedMisses.push(m);",
-      "replace": "  if (true) quarantinedMisses.push(m);",
-      "gate": "node-test:scripts/run-mutations.test.mjs",
-      "test": "a quarantine covers only its own entry: another survivor still fails the run",
-      "expect_detail": "wrong failure count"
-    },
-    {
-      "name": "the runner tests die when a quarantine without an issue reference is accepted",
-      "why": "A quarantine nothing tracks is a silent deletion of the entry from the gate.",
-      "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "    if (why) die(`mutation \"${m.name}\": ${why}`);",
-      "replace": "    if (false) die(`mutation \"${m.name}\": ${why}`);",
-      "gate": "node-test:scripts/run-mutations.test.mjs",
-      "test": "a quarantine with no issue reference is refused",
-      "expect_detail": [
-        "was accepted",
-        "a refused quarantine still ran a gate"
-      ]
-    },
-    {
-      "name": "the runner tests die when a web: entry's timeout_ms no longer reaches the oracle runner",
-      "why": "Without it a web: mutant case that prints its verdict and never ends waits out the oracle runner's 30 s default per entry, and as the gate bound instead it would cut the runner off before it reports the got: line the entry records.",
-      "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "      ...(caseMs === undefined ? {} : { CASE_TIMEOUT_SEC: String(caseMs / 1000) }),",
-      "replace": "      ...{},",
-      "gate": "node-test:scripts/run-mutations.test.mjs",
-      "test": "a web: entry's timeout_ms reaches the oracle runner as its case bound, the mutant run only",
-      "expect_detail": "did not reach the oracle runner as CASE_TIMEOUT_SEC"
-    },
-    {
-      "name": "the runner tests die when an odin: gate reads the memory tracker's [ERROR] line as why a test died",
-      "why": "Under the leak define a panicking or crashing test also lists its live allocations as [ERROR] lines; taken as the detail, every panic and segfault pin in a leak-checked package read WRONG REASON.",
-      "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "  const lines = text.split('\\n').filter((l) => !ODIN_TRACKER_LINE.test(l));",
-      "replace": "  const lines = text.split('\\n');",
-      "gate": "node-test:scripts/run-mutations.test.mjs",
-      "test": "an odin: gate reads past the memory tracker's [ERROR] lines to why the test died",
-      "expect_detail": "the tracker's line was read as why"
-    },
-    {
       "name": "eval_reports_exhausted_vm_pool dies when a page makes its loop before it has a VM",
       "why": "A page refused for want of a VM would open the loop's descriptors, and nothing closes them.",
       "class": "lifetime",
@@ -8057,7 +7889,7 @@
       "why": "Chrome resumes; a client that never does pays a full handshake per connection and shows it.",
       "class": "isolation",
       "source": "pkg/tls/tls.odin",
-      "find": "\t\t\ttls_resume_session(ssl, cache, host)\n",
+      "find": "\t\t\tresume_session(ssl, cache, host)\n",
       "replace": "",
       "gate": "odin:pkg/http:larva_http.tls_sessions_stay_in_their_session",
       "expect_detail": "a's second request: resumed=false"
@@ -8068,7 +7900,7 @@
       "class": "isolation",
       "source": "pkg/http/transfer_linux.odin",
       "find": "\t\tt.tickets = &s.tickets\n",
-      "replace": "\t\t@(static) shared: openssl.Session_Cache\n\t\tt.tickets = &shared\n",
+      "replace": "\t\t@(static) shared: tls.Session_Cache\n\t\tt.tickets = &shared\n",
       "gate": "odin:pkg/http:larva_http.tls_sessions_stay_in_their_session",
       "expect_detail": "another session's request: resumed=true"
     },
@@ -8251,6 +8083,224 @@
       "replace": "\t@(static) shared: f64\n\n\tif shared == 0 {\n\t\tshared = f64(time.to_unix_nanoseconds(time.now())) / 1e6\n\t}\n\n\tstate.perf_time_origin_ms = shared\n",
       "gate": "odin:pkg/runtime:lava_runtime.performance_time_origin_is_the_pages",
       "expect_detail": "the second page's timeOrigin is"
+    },
+    {
+      "name": "clienthello_matches_chrome_158 dies when configure_ctx stops enabling GREASE",
+      "why": "Chrome GREASEs its ciphers, groups, versions, signature algorithms and extensions; JA4 drops GREASE values, so without this check a ClientHello with none would still hash like Chrome's while every GREASE-aware fingerprinter tells it apart.",
+      "class": "parity",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tSSL_CTX_set_grease_enabled(ctx, c.int(p.grease))\n",
+      "replace": "",
+      "gate": "odin:pkg/tls:lava_tls.clienthello_matches_chrome_158",
+      "expect_detail": "first cipher is not GREASE"
+    },
+    {
+      "name": "tls_body_to_close_ends_with_a_close_notify dies when a TCP close without one is an orderly end",
+      "why": "Anyone on the path can forge a FIN and cut a page short; the truncated body would be reported as the whole document.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "\t\treturn .Unclean_EOF if ret == 0 else .Failed\n",
+      "replace": "\t\treturn .Closed if ret == 0 else .Failed\n",
+      "gate": "odin:pkg/http:larva_http.tls_body_to_close_ends_with_a_close_notify",
+      "expect_detail": "bare close: want TLS, got"
+    },
+    {
+      "name": "tls_body_to_close_ends_with_a_close_notify dies when a close_notify is not an orderly end",
+      "why": "Every HTTPS response without Content-Length or chunks would fail, though the server ended it properly.",
+      "class": "parity",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tcase SSL_ERROR_ZERO_RETURN:\n\t\treturn .Closed\n",
+      "replace": "\tcase SSL_ERROR_ZERO_RETURN:\n\t\treturn .Failed\n",
+      "gate": "odin:pkg/http:larva_http.tls_body_to_close_ends_with_a_close_notify",
+      "expect_detail": "close_notify: None TLS"
+    },
+    {
+      "name": "cpu_budget_is_cleared_on_release dies when vm_acquire keeps the kill",
+      "why": "A reused VM that keeps its last holder's kill reports the next page killed before it runs: one page's state leaking into the next in a reused VM.",
+      "class": "isolation",
+      "source": "pkg/runtime/vm_pool.odin",
+      "find": "\t\t\tvm.kill = .None\n",
+      "replace": "",
+      "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
+      "expect_detail": "the kill survived release"
+    },
+    {
+      "name": "attr_without_a_value_is_present dies when destroy keeps the parser input buffer",
+      "why": "pkg/html is leak-checked (scripts/leak-checked.mk), in its make target and its odin: gates alike, so a parser that keeps its input buffer past destroy fails the first test that parses a document; without the define the runner only reports the leak and passes.",
+      "class": "lifetime",
+      "source": "pkg/html/parser.odin",
+      "find": "\tdelete(p.input.buf)\n",
+      "replace": "",
+      "gate": "odin:pkg/html:larva_html.attr_without_a_value_is_present",
+      "expect_detail": "Memory failure in `larva_html.attr_without_a_value_is_present`"
+    },
+    {
+      "name": "mutation-select's table dies when an odin: package claims its subpackages' test files",
+      "why": "A string-prefix package match made a package claim the packages nested under it: before #189 an event-loop test edit selected every pkg/runtime entry (184 selected where 36 belonged; audit F9).",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  if (f.endsWith('_test.odin') && dirname(f) === pkg) return true;",
+      "replace": "  if (f.endsWith('_test.odin') && f.startsWith(pkg + '/')) return true;",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: a nested package test file (pkg/http/cookie/jar_test.odin) selects cookie, http make",
+      "expect_detail": "pkg/http/cookie/jar_test.odin selected the wrong entries"
+    },
+    {
+      "name": "mutation-select's table dies when a make: gate sees only the Makefile",
+      "why": "Before the inputs table, editing the test file a make: recipe runs selected none of its entries (audit F2), so CHANGED=1 passed a weakened assertion unseen.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "      if (makefileChanged) return true;\n      const inputs",
+      "replace": "      return makefileChanged;\n      const inputs",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: a pkg/http test file (pkg/http/content_coding_test.odin) selects http make, http odin",
+      "expect_detail": "pkg/http/content_coding_test.odin selected the wrong entries"
+    },
+    {
+      "name": "mutation-select's table dies when a make: target with no inputs row is dropped",
+      "why": "A target the table does not describe must ride along on every diff; dropping it selects too little and reports a pass nobody earned.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "      if (inputs === undefined) return true;",
+      "replace": "      if (inputs === undefined) return false;",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed keeps a make: entry whose target has no inputs row, on any diff",
+      "expect_detail": "a make: target with no inputs row was dropped"
+    },
+    {
+      "name": "mutation-select's table dies when a package's compiled-in data outside it is ignored",
+      "why": "pkg/http's tests #load tests/headers; without ODIN_PACKAGE_DATA a recorded header set change selected none of the entries it can flip (audit F2).",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  return (ODIN_PACKAGE_DATA[pkg] ?? []).some((c) => under(f, c));",
+      "replace": "  return false;",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: a recorded header set (tests/headers/chrome-158-linux.h2.json) selects http make, http odin, h2 smoke",
+      "expect_detail": "tests/headers/chrome-158-linux.h2.json selected the wrong entries"
+    },
+    {
+      "name": "mutation-select's table dies when a machinery change no longer selects everything",
+      "why": "A changed runner or build script means no earlier verdict is evidence; without the machinery rule such a change ran only the entries naming it.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  if (machinery.length > 0) return { machinery, kept: entries };",
+      "replace": "",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: machinery scripts/lib/hang-bound.mjs (scripts/lib/hang-bound.mjs) selects runtime, cookie, http make, http odin, h2 smoke, corpus, html other, html make, node, web",
+      "expect_detail": "scripts/lib/hang-bound.mjs selected the wrong entries"
+    },
+    {
+      "name": "the cap tests die when MUTATION_MEMORY_MAX=off is not read as no cap",
+      "why": "`off` is the documented way to run uncapped; without it the only escape from a cap that misfires is an invalid value, which stops the run.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "  if (raw === 'off') return null;\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "MUTATION_MEMORY_MAX: unset is the 8G default, off is no cap, a size is taken, a typo throws",
+      "expect_detail": "MUTATION_MEMORY_MAX=off: want a size"
+    },
+    {
+      "name": "the cap tests die when any substring of a cap kill's detail satisfies an entry",
+      "why": "A cap kill says the mutant grew, not which assertion caught it; an entry recording '' or 'killed' would score a runaway mutant as killed as recorded.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "  return alts.some((s) => s.includes(CAP_WORDS) && detail.includes(s));",
+      "replace": "  return alts.some((s) => detail.includes(s));",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a cap kill satisfies only an expect_detail that names the memory cap",
+      "expect_detail": "accepted a cap kill"
+    },
+    {
+      "name": "the cap tests die when a failed systemd probe still caps the gates",
+      "why": "Where systemd-run --user --scope does not work (CI runners without a user manager) every capped gate fails to start, so the whole run would die at its first baseline instead of running uncapped.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (probe.ok) {\n    CAP = capWanted;",
+      "replace": "  if (true) {\n    CAP = capWanted;",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "without a working systemd-run the run goes on uncapped and says so once",
+      "expect_detail": "want one line saying the run is uncapped"
+    },
+    {
+      "name": "the runner tests die when an odin: gate stops building a leak-checked package with the leak define",
+      "why": "Without FAIL_ON_BAD_MEMORY core/testing only reports a leak, so every entry pinning a leak in pkg/http or pkg/html would pass its gate and read SURVIVED — or, recorded as WRONG REASON, push it back to a whole make: target.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      ...(LEAK_CHECKED.has(",
+      "replace": "      ...(!LEAK_CHECKED.has(",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate in a leak-checked package fails on a leak; one outside it does not",
+      "expect_detail": "a leak-checked package's gate was built without the leak define"
+    },
+    {
+      "name": "leak-checked.test dies when a leak list without its line reads as no package",
+      "why": "A mangled scripts/leak-checked.mk read as an empty list would silently drop leak checking from every odin: gate while the Makefile (which would fail on it) is never asked.",
+      "class": "gate",
+      "source": "scripts/lib/leak-checked.mjs",
+      "find": "  if (!m) throw new Error(",
+      "replace": "  if (!m) return [];\n  if (!m) throw new Error(",
+      "gate": "node-test:scripts/lib/leak-checked.test.mjs",
+      "test": "a file without the line throws rather than reading as an empty list",
+      "expect_detail": "a malformed leak list read as no package"
+    },
+    {
+      "name": "the runner tests die when a quarantined survivor counts as a failure",
+      "why": "Quarantine exists so two flaky entries stop holding the whole mutation job non-blocking; counted as failures they fail every run they flake in, and the summary no longer names them apart.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (m.quarantine) quarantinedMisses.push(m);\n  else failures++;",
+      "replace": "  failures++;",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a quarantined survivor is printed and counted apart, and does not fail the run",
+      "expect_detail": "the summary did not count the quarantined survivor apart"
+    },
+    {
+      "name": "the runner tests die when quarantine shelters every survivor",
+      "why": "A quarantine is per entry; one that swallowed any non-kill would make the whole gate as non-blocking as continue-on-error did.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (m.quarantine) quarantinedMisses.push(m);",
+      "replace": "  if (true) quarantinedMisses.push(m);",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a quarantine covers only its own entry: another survivor still fails the run",
+      "expect_detail": "wrong failure count"
+    },
+    {
+      "name": "the runner tests die when a quarantine without an issue reference is accepted",
+      "why": "A quarantine nothing tracks is a silent deletion of the entry from the gate.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    if (why) die(`mutation \"${m.name}\": ${why}`);",
+      "replace": "    if (false) die(`mutation \"${m.name}\": ${why}`);",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a quarantine with no issue reference is refused",
+      "expect_detail": [
+        "was accepted",
+        "a refused quarantine still ran a gate"
+      ]
+    },
+    {
+      "name": "the runner tests die when a web: entry's timeout_ms no longer reaches the oracle runner",
+      "why": "Without it a web: mutant case that prints its verdict and never ends waits out the oracle runner's 30 s default per entry, and as the gate bound instead it would cut the runner off before it reports the got: line the entry records.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      ...(caseMs === undefined ? {} : { CASE_TIMEOUT_SEC: String(caseMs / 1000) }),",
+      "replace": "      ...{},",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a web: entry's timeout_ms reaches the oracle runner as its case bound, the mutant run only",
+      "expect_detail": "did not reach the oracle runner as CASE_TIMEOUT_SEC"
+    },
+    {
+      "name": "the runner tests die when an odin: gate reads the memory tracker's [ERROR] line as why a test died",
+      "why": "Under the leak define a panicking or crashing test also lists its live allocations as [ERROR] lines; taken as the detail, every panic and segfault pin in a leak-checked package read WRONG REASON.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  const lines = text.split('\\n').filter((l) => !ODIN_TRACKER_LINE.test(l));",
+      "replace": "  const lines = text.split('\\n');",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate reads past the memory tracker's [ERROR] lines to why the test died",
+      "expect_detail": "the tracker's line was read as why"
     },
     {
       "name": "the cap tests die when a cap kill reads as a timeout again",
