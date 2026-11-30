@@ -83,6 +83,28 @@ test('relative: an import without a collection', () => {
   assert.deepEqual(check({ 'pkg/high/x.odin': src }), ['relative pkg/high/x.odin:2']);
 });
 
+test("test-init: a test file's init proc without #+test", () => {
+  const src = (tag, attr) => `#+build linux\n${tag}package low\n\n${attr}\nf :: proc() {}\n`;
+  const run = (tag, attr) => check({ 'pkg/low/x_test.odin': src(tag, attr) });
+  for (const attr of [
+    '@(init)',
+    '@(init, private = "file")',
+    '@(private = "file", init)',
+    '@init',
+    '@(fini)',
+  ]) {
+    assert.deepEqual(
+      run('', attr),
+      ['test-init pkg/low/x_test.odin'],
+      `an untagged ${attr} was not reported`,
+    );
+    assert.deepEqual(run('#+test\n', attr), [], `a tagged ${attr} was reported`);
+  }
+  assert.deepEqual(run('', '@(private = "file")'), []);
+  // A production file's init is production's.
+  assert.deepEqual(check({ 'pkg/low/x.odin': src('', '@(init)') }), []);
+});
+
 test('stale: an edge no source uses, a test file not counting', () => {
   const overrides = {
     'pkg/high/high.odin': 'package high\n',

@@ -1,4 +1,5 @@
 #+build linux
+#+test
 package larva_http
 
 import "base:runtime"
@@ -19,7 +20,7 @@ import net_session "lava:pkg/session"
 // pkg/tls links, plus nghttp2's server side) on 127.0.0.1 selects h2 by ALPN and answers
 // by path, and the tests drive a real transfer through the event loop. The client trusts
 // the server through SSL_CERT_FILE, which BoringSSL's default verify paths honour
-// (testdata/h2: a test CA and a leaf for 127.0.0.1, valid for a century; the key is a
+// (testdata/h2: a test CA and a leaf for 127.0.0.1 and localhost, valid for a century; the key is a
 // test fixture, never used for anything else).
 //
 // What these pin is the transport's own: that redirects, cookies, request bodies, flow
@@ -174,7 +175,8 @@ Srv_Conn :: struct {
 // https fetch of this process builds pkg/tls's shared context. An init proc, so it runs
 // before the test runner starts its threads: setenv beside another thread's getenv is a
 // data race in glibc, and a test that set it on first use did so while the package's
-// other tests ran on sibling threads.
+// other tests ran on sibling threads. #+test above is what keeps it out of lava: a
+// _test.odin name does not, and lava then started by replacing the operator's trust store.
 @(init, private = "file")
 trust_test_ca :: proc "contextless" () {
 	posix.setenv("SSL_CERT_FILE", TEST_CA, true)

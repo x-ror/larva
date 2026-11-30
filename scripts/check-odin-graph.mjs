@@ -10,6 +10,7 @@
 //   unlisted    a directory holds Odin sources and is not in LAYERS
 //   unresolved  a "lava:" import names no package under pkg/ or cmd/
 //   relative    an import without a collection, which hides the package it reaches
+//   test-init   a test file's @(init) or @(fini) without #+test, so it runs in lava too
 //   stale       LAYERS names a package or an edge the sources no longer have
 //
 // Usage: node scripts/check-odin-graph.mjs [root]   (exit 1 on any violation)

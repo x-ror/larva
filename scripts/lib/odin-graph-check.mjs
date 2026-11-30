@@ -121,6 +121,13 @@ export function odinImports(source) {
   return out;
 }
 
+// `odin build` compiles a _test.odin file like any other; what it leaves out is a file
+// tagged #+test. Unreferenced procedures are dropped, but an init proc is called at
+// startup: one that set SSL_CERT_FILE for pkg/http's tests ran in lava, which then trusted
+// the test CA and ignored the operator's.
+const INIT_PROC = /^@(?:\((?:[^)\n]*[\s,(])?(?:init|fini)\s*[,)]|(?:init|fini)\b)/m;
+const TEST_TAG = /^#\+test\s*$/m;
+
 /** Every violation in the tree at `root`: `{ rule, where, msg }`. */
 export function checkOdinGraph(root, layers = LAYERS) {
   const violations = [];
@@ -139,7 +146,11 @@ export function checkOdinGraph(root, layers = LAYERS) {
   for (const file of files) {
     const pkg = packageOf(file);
     const isTest = file.endsWith('_test.odin');
-    for (const { path, line } of odinImports(readFileSync(join(root, file), 'utf8'))) {
+    const source = readFileSync(join(root, file), 'utf8');
+    if (isTest && INIT_PROC.test(source) && !TEST_TAG.test(source)) {
+      add('test-init', file, '@(init)/@(fini) in a test file without #+test runs in every build');
+    }
+    for (const { path, line } of odinImports(source)) {
       const where = `${file}:${line}`;
       // No collection is a relative path, which reaches a package under a name the
       // table cannot see.

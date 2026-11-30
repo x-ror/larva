@@ -1,7 +1,9 @@
 #+build linux
+#+test
 package lava_tls
 
 import "core:c"
+import "core:sync"
 import "core:sys/posix"
 import "core:testing"
 import profile "lava:pkg/profile"
@@ -12,8 +14,8 @@ import profile "lava:pkg/profile"
 //
 // The server is BoringSSL's, at the other end of a socketpair and driven from the test's
 // own thread a step at a time, so no name is resolved and nothing is timed. testdata is a
-// test CA, a leaf it signed, and a self-signed certificate that differs from the leaf in
-// its signature alone: all of one key, for verify.larva.test, 192.0.2.1 and 2001:db8::1,
+// test CA, a leaf it signed, and a self-signed certificate of the same key, names and
+// usages as the leaf. Both are verify.larva.test, 192.0.2.1 and 2001:db8::1,
 // valid for a century. The key is a fixture, used for nothing else; the CA's was not kept.
 
 @(private = "file")
@@ -51,15 +53,22 @@ foreign boringssl_server {
 	SSL_CTX_use_PrivateKey_file :: proc(ctx: SSL_CTX, file: cstring, type: c.int) -> c.int ---
 	SSL_accept :: proc(ssl: SSL) -> c.int ---
 	SSL_session_reused :: proc(ssl: SSL) -> c.int ---
+	SSL_get_SSL_CTX :: proc(ssl: SSL) -> SSL_CTX ---
+	SSL_CTX_load_verify_locations :: proc(ctx: SSL_CTX, ca_file: cstring, ca_dir: cstring) -> c.int ---
 	SSL_get_verify_result :: proc(ssl: SSL) -> c.long ---
 }
 
-// trust_test_ca points BoringSSL's default verify paths at the test CA before the shared
-// context is built: in an init proc, because setenv beside another thread's getenv is a
-// data race in glibc.
-@(init, private = "file")
-trust_test_ca :: proc "contextless" () {
-	posix.setenv("SSL_CERT_FILE", TEST_CA, true)
+@(private = "file")
+g_trust_once: sync.Once
+
+// trust_test_ca adds the test CA to the shared client context's roots, once. Not through
+// SSL_CERT_FILE: that is the process's, read when the context is first built, so a test
+// would have to set it before the runner starts its threads.
+@(private = "file")
+trust_test_ca :: proc(client: ^Client) {
+	sync.once_do(&g_trust_once, proc(data: rawptr) {
+		SSL_CTX_load_verify_locations(SSL_get_SSL_CTX((cast(^Client)data).ssl), TEST_CA, nil)
+	}, client)
 }
 
 @(private = "file")
@@ -103,6 +112,7 @@ connect :: proc(t: ^testing.T, ctx: SSL_CTX, host: string, cache: ^Session_Cache
 	}
 
 	defer client_destroy(&client)
+	trust_test_ca(&client)
 
 	// Far more steps than a handshake's flights; it ends when the client's half does.
 	for _ in 0 ..< 32 {
@@ -172,8 +182,20 @@ handshake_refuses_a_certificate_it_cannot_verify :: proc(t: ^testing.T) {
 	}
 }
 
+// "192.0.2.9." is an address to core:net and not to BoringSSL: a host that cannot be
+// checked gets no connection, rather than one that checks nothing.
+@(test)
+a_host_that_cannot_be_checked_gets_no_connection :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	client: Client
+	defer client_destroy(&client)
+	made := client_init(&client, 0, "192.0.2.9.", &profile.default_profile().tls, nil)
+	testing.expect(t, !made, "192.0.2.9.: client_init made a connection")
+}
+
 // A resumed handshake carries no certificate, so nothing verifies it: a session may be
-// offered only to the host it was verified for.
+// offered only to the host it was verified for, and a server that ignores it is verified
+// like any other.
 @(test)
 a_session_does_not_vouch_for_another_host :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
@@ -186,6 +208,23 @@ a_session_does_not_vouch_for_another_host :: proc(t: ^testing.T) {
 	testing.expectf(t, first.io == .Ok && !first.resumed, "first connection: %v", first)
 	again := connect(t, ctx, "verify.larva.test", &cache)
 	testing.expectf(t, again.io == .Ok && again.resumed, "same host again: want a resumed one, got %v", again)
+	untrusted := server_ctx(t, UNTRUSTED_CERT)
+	defer SSL_CTX_free(untrusted)
+	full := connect(t, untrusted, "verify.larva.test", &cache)
+	testing.expectf(
+		t,
+		full.io == .Failed && full.verify == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY,
+		"same host, a server that ignores the session: want refused (verify 20), got %v",
+		full,
+	)
 	other := connect(t, ctx, "other.larva.test", &cache)
 	testing.expectf(t, other.io == .Failed, "another host, over the first one's session: want refused, got %v", other)
+
+	// An IP literal keeps and offers none. The wrong address comes before and after the
+	// right one: a session of either kind is there to be offered.
+	for host in ([]string{"192.0.2.2", "192.0.2.1", "192.0.2.2"}) {
+		ip := connect(t, ctx, host, &cache)
+		want: IO = .Ok if host == "192.0.2.1" else .Failed
+		testing.expectf(t, ip.io == want && !ip.resumed, "%s: want %v, not resumed, got %v", host, want, ip)
+	}
 }
