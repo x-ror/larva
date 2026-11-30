@@ -561,7 +561,7 @@ page_run_element_script :: proc(page: ^Page, source, source_name: string) -> boo
 	return true
 }
 
-// page_run_until ticks a live page until `cond` holds, its loop idles, `deadline_ms`
+// page_run_until ticks a live page until `cond` holds, its loop idles, `deadline`
 // passes, or the page ends.
 //
 // Params:

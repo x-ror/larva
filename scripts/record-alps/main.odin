@@ -6,7 +6,7 @@
 // takes ALPS — is printed as hex and the program exits. The recorder writes it to
 // tests/h2/, and pkg/profile's alps_settings is read off it.
 //
-//   odin run scripts/record-alps -collection:lava=. -- <cert.pem> <key.pem>
+//   odin run scripts/record-alps -- <cert.pem> <key.pem>
 //
 // Prints `port <n>` once listening, then `alps <hex>` (or `alps none` when the client
 // did not negotiate ALPS) after the handshake.
@@ -17,8 +17,8 @@ import "core:fmt"
 import "core:net"
 import "core:os"
 import "core:strings"
-import openssl "lava:pkg/tls"
 
+// The server half of BoringSSL: pkg/tls keeps its own bindings to itself.
 foreign import boringssl {
 	"../../.deps/boringssl/lib/libssl.a",
 	"../../.deps/boringssl/lib/libcrypto.a",
@@ -29,8 +29,11 @@ SSL_FILETYPE_PEM :: 1
 SSL_TLSEXT_ERR_OK :: 0
 SSL_TLSEXT_ERR_ALERT_FATAL :: 2
 
+SSL_CTX :: distinct rawptr
+SSL :: distinct rawptr
+
 Alpn_Select_Proc :: #type proc "c" (
-	ssl: openssl.SSL,
+	ssl: SSL,
 	out: ^[^]u8,
 	out_len: ^u8,
 	input: [^]u8,
@@ -40,18 +43,24 @@ Alpn_Select_Proc :: #type proc "c" (
 
 @(default_calling_convention = "c")
 foreign boringssl {
-	SSL_CTX_use_certificate_chain_file :: proc(ctx: openssl.SSL_CTX, file: cstring) -> c.int ---
-	SSL_CTX_use_PrivateKey_file :: proc(ctx: openssl.SSL_CTX, file: cstring, type: c.int) -> c.int ---
-	SSL_CTX_set_alpn_select_cb :: proc(ctx: openssl.SSL_CTX, cb: Alpn_Select_Proc, arg: rawptr) ---
-	SSL_accept :: proc(ssl: openssl.SSL) -> c.int ---
-	SSL_has_application_settings :: proc(ssl: openssl.SSL) -> c.int ---
-	SSL_get0_peer_application_settings :: proc(ssl: openssl.SSL, out_data: ^[^]u8, out_len: ^c.size_t) ---
+	TLS_method :: proc() -> rawptr ---
+	SSL_CTX_new :: proc(method: rawptr) -> SSL_CTX ---
+	SSL_new :: proc(ctx: SSL_CTX) -> SSL ---
+	SSL_free :: proc(ssl: SSL) ---
+	SSL_set_fd :: proc(ssl: SSL, fd: c.int) -> c.int ---
+	SSL_add_application_settings :: proc(ssl: SSL, proto: [^]u8, proto_len: c.size_t, settings: [^]u8, settings_len: c.size_t) -> c.int ---
+	SSL_CTX_use_certificate_chain_file :: proc(ctx: SSL_CTX, file: cstring) -> c.int ---
+	SSL_CTX_use_PrivateKey_file :: proc(ctx: SSL_CTX, file: cstring, type: c.int) -> c.int ---
+	SSL_CTX_set_alpn_select_cb :: proc(ctx: SSL_CTX, cb: Alpn_Select_Proc, arg: rawptr) ---
+	SSL_accept :: proc(ssl: SSL) -> c.int ---
+	SSL_has_application_settings :: proc(ssl: SSL) -> c.int ---
+	SSL_get0_peer_application_settings :: proc(ssl: SSL, out_data: ^[^]u8, out_len: ^c.size_t) ---
 }
 
 // select_h2 picks h2 and enables ALPS for it on this connection, with an empty
 // settings value of the server's own (the value Chrome sends does not depend on it).
 select_h2 :: proc "c" (
-	ssl: openssl.SSL,
+	ssl: SSL,
 	out: ^[^]u8,
 	out_len: ^u8,
 	input: [^]u8,
@@ -65,7 +74,7 @@ select_h2 :: proc "c" (
 		if string(list[i + 1:i + 1 + n]) == "h2" {
 			out^ = raw_data(list[i + 1:])
 			out_len^ = u8(n)
-			openssl.SSL_add_application_settings(ssl, raw_data(list[i + 1:]), 2, nil, 0)
+			SSL_add_application_settings(ssl, raw_data(list[i + 1:]), 2, nil, 0)
 			return SSL_TLSEXT_ERR_OK
 		}
 
@@ -81,7 +90,7 @@ main :: proc() {
 		os.exit(2)
 	}
 
-	ctx := openssl.SSL_CTX_new(openssl.TLS_method())
+	ctx := SSL_CTX_new(TLS_method())
 	cert := strings.clone_to_cstring(os.args[1])
 	key := strings.clone_to_cstring(os.args[2])
 
@@ -112,11 +121,11 @@ main :: proc() {
 			os.exit(1)
 		}
 
-		ssl := openssl.SSL_new(ctx)
-		openssl.SSL_set_fd(ssl, c.int(client))
+		ssl := SSL_new(ctx)
+		SSL_set_fd(ssl, c.int(client))
 
 		if SSL_accept(ssl) != 1 {
-			openssl.SSL_free(ssl)
+			SSL_free(ssl)
 			net.close(client)
 			continue
 		}

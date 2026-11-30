@@ -423,6 +423,35 @@ serve_reports_a_page_killed_by_its_cpu_budget :: proc(t: ^testing.T) {
 	}
 
 	defer serve_stop(s)
+
+	// Bounds the budget from above with a script that ends by itself: 10 s of it against
+	// 200 ms of CPU is killed or answers 200, and no assertion reads a clock. First, because
+	// /spin below never ends on its own: under a budget in the wrong unit it would hold the
+	// test (and serve_stop) until that budget ran out.
+	finite := render(
+		s.server.port,
+		origin.port,
+		"/a",
+		"&timeout=30000&script=const%20s=Date.now();while(Date.now()-s<10000){}_resolve(1)",
+	)
+	defer reply_destroy(&finite)
+
+	if !testing.expectf(
+		t,
+		finite.status != 200,
+		"10 s of script outlived a 200 ms CPU budget: %s",
+		describe(finite),
+	) {
+		return
+	}
+
+	testing.expectf(
+		t,
+		reply_header(finite, HEADER_ERROR) == "page_killed",
+		"10 s of script under a 200 ms CPU budget: want page_killed: %s",
+		describe(finite),
+	)
+
 	r := render(s.server.port, origin.port, "/spin", "&timeout=30000")
 	defer reply_destroy(&r)
 	testing.expectf(

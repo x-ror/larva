@@ -324,13 +324,23 @@ page_run_until_returns_at_the_deadline :: proc(t: ^testing.T) {
 
 // A deadline under a millisecond, or one already past, is a deadline: 0 alone is no bound.
 // The far timer is what a run that took either for no bound would wait out, to Idle.
+// A past one still buys exactly one tick, with the condition checked on both sides of it.
 @(test)
 page_run_until_bounds_a_tiny_and_a_past_deadline :: proc(t: ^testing.T) {
 	for deadline in ([]time.Duration{500 * time.Microsecond, -time.Second}) {
 		page: Page
 		open_web_page(t, &page, `setTimeout(() => {}, 2000);`)
-		stop := page_run_until(&page, cond_never, nil, deadline)
+		before := eventloop.iteration_count(page.loop)
+		calls := 0
+		stop := page_run_until(&page, cond_count_never, &calls, deadline)
+		ticks := eventloop.iteration_count(page.loop) - before
 		testing.expectf(t, stop == .Deadline, "deadline %v: stopped with %v, want Deadline", deadline, stop)
+
+		if deadline < 0 {
+			testing.expectf(t, ticks == 1, "deadline %v: the loop ticked %d time(s), want 1", deadline, ticks)
+			testing.expectf(t, calls == 2, "deadline %v: cond ran %d time(s), want 2", deadline, calls)
+		}
+
 		close_page(&page)
 	}
 }
@@ -615,6 +625,12 @@ cond_global_done :: proc(page: ^Page, user_data: rawptr) -> bool {
 cond_count_true :: proc(page: ^Page, user_data: rawptr) -> bool {
 	(cast(^int)user_data)^ += 1
 	return true
+}
+
+@(private = "file")
+cond_count_never :: proc(page: ^Page, user_data: rawptr) -> bool {
+	(cast(^int)user_data)^ += 1
+	return false
 }
 
 @(private = "file")

@@ -2892,6 +2892,16 @@
       "expect_detail": "stopped with Idle, want Deadline"
     },
     {
+      "name": "page_run_until_bounds_a_tiny_and_a_past_deadline dies when a past deadline returns without a tick",
+      "why": "A driver whose own budget is spent passes a negative deadline and is promised one tick; answered Deadline with none, the page makes no progress however often it calls.",
+      "class": "lifetime",
+      "source": "pkg/runtime/page.odin",
+      "find": "\tbounded := deadline != 0\n",
+      "replace": "\tbounded := deadline != 0\n\n\tif deadline < 0 {\n\t\treturn .Deadline\n\t}\n",
+      "gate": "odin:pkg/runtime:lava_runtime.page_run_until_bounds_a_tiny_and_a_past_deadline",
+      "expect_detail": "the loop ticked 0 time(s), want 1"
+    },
+    {
       "name": "page_run_until_deadline_survives_a_native_clear_of_its_wake dies when a cleared wake-up timer is not re-armed",
       "why": "Once the wake-up is cleared (natively: since #92 page JS cannot reach it), a tick blocked on a far timer sleeps through the deadline to it.",
       "class": "lifetime",
@@ -5348,6 +5358,16 @@
       "replace": "\t\t\tconn_fail(c, .Engine_Unavailable, job.message, job.rendered)",
       "gate": "odin:pkg/adapters:larva_adapters.serve_reports_a_page_killed_by_its_cpu_budget",
       "expect_detail": "want page_killed"
+    },
+    {
+      "name": "serve_reports_a_page_killed_by_its_cpu_budget dies when cpu_budget_ms is read as seconds",
+      "why": "The page's CPU budget is what ends one synchronous entry: read in the wrong unit, a spinning page holds its worker for 1000 times the bound the operator configured.",
+      "class": "lifetime",
+      "source": "pkg/adapters/serve.odin",
+      "find": "\t\tcpu_budget = time.Duration(s.cfg.cpu_budget_ms) * time.Millisecond,\n",
+      "replace": "\t\tcpu_budget = time.Duration(s.cfg.cpu_budget_ms) * time.Second,\n",
+      "gate": "odin:pkg/adapters:larva_adapters.serve_reports_a_page_killed_by_its_cpu_budget",
+      "expect_detail": "10 s of script outlived a 200 ms CPU budget"
     },
     {
       "name": "serve_allocations_pair_through_its_allocator dies when a request's decoded document is not freed",
