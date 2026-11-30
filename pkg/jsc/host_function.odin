@@ -191,8 +191,8 @@ when ODIN_OS == .Linux {
 			ctor != nil ? ctor : transmute(rawptr)fn,
 			nil,
 		)
-		// The function holds its own reference. Dropped under the lock: were this the
-		// last one to a string JSC has made an atom, freeing it edits the thread's atom
+		// What JSC keeps of the name holds its own reference. Dropped under the lock: were
+		// this the last one to a string JSC has made an atom, freeing it edits the thread's atom
 		// table, which is the VM's only while the lock is held.
 		JSStringRelease(js_name)
 		g_host_lock_dtor(&holder)
@@ -207,7 +207,7 @@ when ODIN_OS == .Linux {
 		buf: [128]byte
 
 		if len(name) < len(buf) {
-			copy(buf[:], name)
+			copy(buf[:len(buf) - 1], name) // the last byte stays the NUL
 			return JSStringCreateWithUTF8CString(cstring(&buf[0]))
 		}
 

@@ -10,8 +10,9 @@ import testutil "lava:pkg/testutil"
 // A name's characters are JSC's own allocation (bmalloc/libpas): neither an Odin tracking
 // allocator nor glibc's mallinfo2 sees them, so RSS is the count left, with names large
 // enough to show in it. Measured over the second NAME_CHURN_ROUNDS names (x86_64,
-// javascriptcoregtk 2.52.6): 4 to 24 KB in each of 5 runs, 68 MB with the names leaked
-// (one run). The slack sits far from both.
+// javascriptcoregtk 2.52.6): -4 to 164 KB in 100 runs, 25 each on 1, 2, 4
+// and 16 cores of a loaded machine; 68 MB with the names leaked, in each of 10 runs. The
+// slack sits far from both.
 @(private = "file")
 NAME_CHURN_LENGTH :: 64 * 1024
 @(private = "file")

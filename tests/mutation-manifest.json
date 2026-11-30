@@ -6003,14 +6003,14 @@
       "expect_detail": "their names were not freed"
     },
     {
-      "name": "host_function_keeps_its_name dies when a 128-byte name is left unterminated",
-      "why": "The stack buffer holds a name and its NUL; a name that fills it exactly is read past its end by JSStringCreateWithUTF8CString.",
+      "name": "host_function_keeps_its_name dies when a 128-byte name is put in the 128-byte buffer",
+      "why": "The buffer holds a name and its NUL: a name that fills it exactly loses its last byte.",
       "class": "lifetime",
       "source": "pkg/jsc/host_function.odin",
       "find": "\t\tif len(name) < len(buf) {\n",
       "replace": "\t\tif len(name) <= len(buf) {\n",
       "gate": "odin:pkg/jsc:jsc.host_function_keeps_its_name",
-      "expect_detail": "host_function_create declined"
+      "expect_detail": "reports another name"
     },
     {
       "name": "host_function_keeps_its_name dies when a long name is cloned into the caller's temp arena",
