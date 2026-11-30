@@ -38,7 +38,9 @@
 //                                  count the case, so a run of nothing is not a pass.
 //   dom:<case>                     the same for one tests/dom case (both its views)
 //                                  through scripts/run-dom-oracle.mjs.
-//   odin:<package>:<test.name>     one Odin test, single runner thread.
+//   odin:<package>:<test.name>     one Odin test, single runner thread; a package in
+//                                  scripts/leak-checked.mk is built with
+//                                  ODIN_TEST_FAIL_ON_BAD_MEMORY, as its make target is.
 //   node-test:<path>               a node:test file.
 //   make:<target>                  any Makefile target — for a gate that needs a
 //                                  real socket (the *-smoke targets) or a
@@ -63,13 +65,29 @@
 //   node scripts/run-mutations.mjs --changed       # only entries the diff can affect
 //   node scripts/run-mutations.mjs --shard=2/3     # the 2nd of 3 disjoint slices (CI fan-out)
 //   (CI: CHANGED on pull requests, three shards on master; both report and do not block
-//   until #191 closes — .github/workflows/ci.yml)
+//   until #191 closes — .github/workflows/ci.yml; the two #191 entries are quarantined)
 //   node scripts/run-mutations.mjs --report=x.tsv  # also write one TSV row per entry
 //   MUTATION_OPT=none|minimal|speed                # opt level of mutant builds (default none)
+//   MUTATION_ROOT=<dir>, --root=<dir>              # the tree to mutate (default: this repo)
+//   MUTATION_MANIFEST=<f>, --manifest=<f>          # the manifest (default tests/mutation-manifest.json)
+//   MUTATION_BASE=<rev>                            # --changed's base (default merge-base with
+//                                                  # origin/master); for the runner's fixture trees
+//   NODE_BIN=<path>                                # node for node-test:/web:/dom: gates (default this one)
+//   ODIN=<path>                                    # the Odin compiler for odin: gates (default odin)
 //   MUTATION_TIMEOUT_MS=N                          # default per-gate bound (default 120000)
 //   manifest timeout_ms                            # per-entry override (hang pins use 30000;
-//                                                  # cut at a baseline-scaled bound, lib/hang-bound.mjs)
+//                                                  # cut at a baseline-scaled bound, lib/hang-bound.mjs);
+//                                                  # on a web:/dom: entry, the oracle runner's per-case
+//                                                  # bound (CASE_TIMEOUT_SEC) instead
+//   manifest quarantine                            # "#N — reason": a miss is printed, not a failure
+//                                                  # (lib/mutation-quarantine.mjs)
 //   MUTATION_HANG_FLOOR_MS=N                       # the runner's own tests only (lib/hang-bound.mjs)
+//   MUTATION_MEMORY_MAX=8G|<n>[KMGT]|off           # cgroup memory cap per gate (default 8G), through
+//                                                  # systemd-run --user --scope; uncapped, with one
+//                                                  # line saying so, where that does not work. A gate
+//                                                  # the cap kills reports "killed by the memory cap",
+//                                                  # which only an expect_detail naming "memory cap"
+//                                                  # accepts (lib/mutation-cap.mjs)
 
 import {
   appendFileSync,
@@ -85,6 +103,18 @@ import { join, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VIEWS as DOM_VIEWS } from './lib/dom-oracle.mjs';
 import { entryTimeoutMs as hangBound, hangFloor } from './lib/hang-bound.mjs';
+import { LEAK_DEFINE, leakCheckedPackages } from './lib/leak-checked.mjs';
+import { quarantineError, quarantineIssue } from './lib/mutation-quarantine.mjs';
+import { selectChanged } from './lib/mutation-select.mjs';
+import {
+  CAP_KILLED,
+  capKillRecorded,
+  memoryMax,
+  probeScope,
+  scopeArgs,
+  settleScope,
+  stopScope,
+} from './lib/mutation-cap.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (name) => {
@@ -247,6 +277,11 @@ for (const [i, m] of manifest.mutations.entries()) {
       die(`mutation "${m.name}" names a "test" but its gate is not node-test:`);
     }
   }
+  // Optional `quarantine`: "<issue ref> — <reason>" (scripts/lib/mutation-quarantine.mjs).
+  if (m.quarantine !== undefined) {
+    const why = quarantineError(m.quarantine);
+    if (why) die(`mutation "${m.name}": ${why}`);
+  }
   // Both oracle runners read an empty argv as "every case", so a web:/dom: gate with
   // no case would silently widen back to the whole suite it exists to narrow.
   if (/^(?:web|dom):$/.test(m.gate)) {
@@ -268,20 +303,9 @@ if (selected.length === 0) die(`no mutation matches --filter=${filter}`);
 // The full gate is minutes because it rebuilds per entry; while iterating on one
 // file almost none of those entries can change their answer. `--changed` keeps an
 // entry only when the diff against the merge-base with the default branch touches
-// something that entry reads:
-//   * its `source`
-//   * its gate's own file (`node-test:` path) or, for `odin:`, any
-//     `*_test.odin` in the gate's package
-//   * the entry itself (new, or edited, relative to the manifest at the base)
-//   * for a `make:` gate, the Makefile — its recipe IS the gate
-//   * for an `odin:` test that reads data at run time, that data (ODIN_TEST_DATA)
-//   * for a `web:<case>`/`dom:<case>` gate, the case's own files (oracleCaseFiles:
-//     the case, its Chrome recording, its pinned Lava output, a page case's sidecar
-//     scripts), and every file of
-//     that suite that decides each case's verdict (ORACLE_SUITE_FILES: the runner,
-//     the libs it imports, known-gaps.txt)
-// and keeps EVERYTHING when the machinery changed (this runner, the build script),
-// since then no entry's previous verdict is evidence.
+// something that entry reads, and keeps EVERYTHING when the machinery changed. What
+// an entry reads, per gate kind, and the machinery are one table and one rule in
+// scripts/lib/mutation-select.mjs, tested there as a table of paths.
 //
 // The Makefile used to be machinery too, which made every Makefile edit a full run
 // (2427 s for 539 entries: one local run on 16 cores, PR #176's gate). Only a
@@ -289,14 +313,16 @@ if (selected.length === 0) die(`no mutation matches --filter=${filter}`);
 // calls node, and `web:`/`dom:` reach the Makefile only through `make build`, a
 // one-line call into scripts/build.sh, which stays machinery.
 //
-// What it cannot see: a shared helper a gate imports, or a `make:` target's
-// scripts. So this is the iteration and review form, not a replacement — the full
-// `make test-mutation` is still what proves the whole manifest.
+// What it cannot see: a shared helper a gate imports that the table does not name,
+// or a non-test source of a package another entry's test calls into. So this is the
+// iteration and review form, not a replacement — the full `make test-mutation` is
+// still what proves the whole manifest.
 //
 // The base is not a parameter. `--changed=HEAD` would select nothing and exit 0,
-// which is a bypass with a flag's name; MUTATION_BASE exists for the fixture trees
-// in run-mutations.test.mjs and is blocked for agents by runtime/gates/integrity.mjs
-// alongside MUTATION_ROOT and MUTATION_MANIFEST.
+// which is a bypass with a flag's name. MUTATION_BASE, like MUTATION_ROOT and
+// MUTATION_MANIFEST, exists for the fixture trees in run-mutations.test.mjs; nothing
+// stops a caller from setting them, so a run that does is not the gate CI runs (the
+// Makefile target and ci.yml set none of them).
 function git(argv, { tolerate = false } = {}) {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
@@ -323,68 +349,7 @@ function changedBase() {
   );
 }
 
-const MACHINERY = ['scripts/run-mutations.mjs', 'scripts/build.sh'];
-
-// What decides every case's verdict in an oracle suite, beyond the case's own files.
-// The DOM runner imports web-oracle.mjs too (judge, parseKnown), so it is in both.
-const ORACLE_SUITE_FILES = {
-  __proto__: null,
-  web: ['scripts/run-web-oracle.mjs', 'scripts/lib/web-oracle.mjs', 'tests/web/known-gaps.txt'],
-  dom: [
-    'scripts/run-dom-oracle.mjs',
-    'scripts/lib/dom-oracle.mjs',
-    'scripts/lib/web-oracle.mjs',
-    'tests/dom/known-gaps.txt',
-    // The runner holds corpus gap lines to the recorded corpus views.
-    'scripts/lib/html5lib-corpus.mjs',
-    'tests/dom/html5lib/chrome.jsonl',
-  ],
-};
-
-// The files an `odin:` test reads at run time (through #directory paths), beyond its
-// package's sources, keyed '<pkg>:<test>' as the gate names it. A path ending in '/'
-// claims everything under it. pkg/html's corpus test judges the html5lib corpus from
-// the .dat inputs, Chrome's recordings, the Lava pins and known-gaps.txt: a change to
-// any of them can flip its verdict while no *_test.odin changed.
-const ODIN_TEST_DATA = {
-  __proto__: null,
-  'pkg/html:larva_html.html5lib_corpus_matches_chrome': [
-    'tests/dom/html5lib/',
-    'tests/dom/known-gaps.txt',
-  ],
-};
-
-// A case's own files, named as its runner names them: run-web-oracle.mjs reads
-// cases/<case>.js and .expected and pins known/<case>.lava; run-dom-oracle.mjs reads
-// cases/<case>.html and .expected and pins one known/<case>.<view>.lava per view, with
-// the views from the lib it uses. Exact paths, never a prefix: dom case names carry
-// dots (x.page), so a prefix of x.page.tree.lava would also claim a case named x.
-function oracleCaseFiles(suite, name) {
-  if (suite === 'web') {
-    return [
-      `tests/web/cases/${name}.js`,
-      `tests/web/cases/${name}.expected`,
-      `tests/web/known/${name}.lava`,
-    ];
-  }
-  return [
-    `tests/dom/cases/${name}.html`,
-    `tests/dom/cases/${name}.expected`,
-    ...DOM_VIEWS.map((v) => `tests/dom/known/${name}.${v}.lava`),
-  ];
-}
-
-// A page case's sidecar scripts, cases/<case>.<x>.js (tests/dom/README.md: pageScript
-// serves them to Chrome, `lava page` reads them beside the case). <x> holds no dot, so
-// x.page.1.js is x.page's and never x's.
-function isDomSidecar(name, path) {
-  const prefix = `tests/dom/cases/${name}.`;
-  if (!path.startsWith(prefix) || !path.endsWith('.js')) return false;
-  const x = path.slice(prefix.length, -'.js'.length);
-  return x !== '' && !x.includes('.') && !x.includes('/');
-}
-
-function selectChanged(entries) {
+function changedEntries(entries) {
   const base = changedBase();
   const lines = (out) => out.split('\n').filter((l) => l !== '');
   // Base vs the WORKING TREE (committed, staged and unstaged), plus untracked files:
@@ -398,13 +363,6 @@ function selectChanged(entries) {
     ...lines(git(['ls-files', '--others', '--exclude-standard'])),
   ]);
   const short = base.slice(0, 7);
-  const hitMachinery = MACHINERY.filter((f) => changed.has(f));
-  if (hitMachinery.length > 0) {
-    console.log(
-      `mutation gate: --changed vs ${short}: ${hitMachinery.join(', ')} changed — running all ${entries.length}`,
-    );
-    return entries;
-  }
 
   // Entries as they stood at the base, to spot a new or edited one. A manifest
   // that did not exist there (or does not parse) makes every entry new.
@@ -423,36 +381,13 @@ function selectChanged(entries) {
     }
   }
 
-  const norm = (p) => p.replace(/\\/g, '/').replace(/^\.\//, '');
-  const makefileChanged = changed.has('Makefile');
-  const suiteChanged = {
-    __proto__: null,
-    web: ORACLE_SUITE_FILES.web.some((p) => changed.has(p)),
-    dom: ORACLE_SUITE_FILES.dom.some((p) => changed.has(p)),
-  };
-  const affected = (m) => {
-    if (changed.has(norm(m.source))) return true;
-    if (!before.has(JSON.stringify(m))) return true;
-    const [kind, ...rest] = m.gate.split(':');
-    if (kind === 'make') return makefileChanged;
-    if (kind === 'web' || kind === 'dom') {
-      if (suiteChanged[kind]) return true;
-      const name = rest.join(':');
-      if (oracleCaseFiles(kind, name).some((p) => changed.has(p))) return true;
-      if (kind === 'dom') for (const f of changed) if (isDomSidecar(name, f)) return true;
-      return false;
-    }
-    if (kind === 'node-test') return changed.has(norm(rest.join(':')));
-    if (kind === 'odin') {
-      const pkg = norm(rest[0]) + '/';
-      for (const f of changed) if (f.startsWith(pkg) && f.endsWith('_test.odin')) return true;
-      for (const d of ODIN_TEST_DATA[`${norm(rest[0])}:${rest.slice(1).join(':')}`] ?? []) {
-        for (const f of changed) if (d.endsWith('/') ? f.startsWith(d) : f === d) return true;
-      }
-    }
-    return false;
-  };
-  const kept = entries.filter(affected);
+  const { machinery, kept } = selectChanged(entries, { changed, before });
+  if (machinery.length > 0) {
+    console.log(
+      `mutation gate: --changed vs ${short}: ${machinery.join(', ')} changed — running all ${entries.length}`,
+    );
+    return kept;
+  }
   console.log(
     `mutation gate: --changed vs ${short}: ${changed.size} changed path(s), ` +
       `${kept.length} of ${entries.length} mutation(s) affected`,
@@ -461,7 +396,7 @@ function selectChanged(entries) {
 }
 
 if (changedOnly) {
-  selected = selectChanged(selected);
+  selected = changedEntries(selected);
   if (selected.length === 0) {
     // Exit 0, and say exactly what that 0 means. It is not "the manifest passed".
     console.log(
@@ -514,8 +449,11 @@ if (shardArg !== undefined) {
   }
 }
 
+// " [quarantined #N]" after a quarantined entry's verdict, "" otherwise.
+const qTag = (m) => (m.quarantine ? ` [quarantined ${quarantineIssue(m.quarantine)}]` : '');
+
 if (listOnly) {
-  for (const m of selected) console.log(`${m.gate}\n  ${m.name}\n  ${m.why}\n`);
+  for (const m of selected) console.log(`${m.gate}${qTag(m)}\n  ${m.name}\n  ${m.why}\n`);
   process.exit(0);
 }
 
@@ -524,9 +462,10 @@ if (listOnly) {
 // Every gate returns {ok, detail}. `ok: false` is RED, which under mutation is
 // what we want and on the baseline is a hard stop.
 // `timeout` bounds the gate's RUN; an odin: gate's compile keeps the default bound.
-function runGate(gate, test, timeout = GATE_TIMEOUT_MS) {
+// `caseMs`: a web:/dom: entry's timeout_ms, the oracle runner's own per-case bound.
+function runGate(gate, test, timeout = GATE_TIMEOUT_MS, caseMs = undefined) {
   const [kind, ...rest] = gate.split(':');
-  if (kind === 'web' || kind === 'dom') return gateOracle(kind, rest.join(':'), timeout);
+  if (kind === 'web' || kind === 'dom') return gateOracle(kind, rest.join(':'), timeout, caseMs);
   if (kind === 'odin') return gateOdin(rest[0], rest[1], timeout);
   if (kind === 'node-test') return gateNodeTest(rest.join(':'), test, timeout);
   if (kind === 'make') return gateMake(rest.join(':'), timeout);
@@ -579,13 +518,27 @@ const GATE_TIMEOUT_MS = positiveIntMs(process.env.MUTATION_TIMEOUT_MS, 120_000);
 const HANG_BOUNDS = { defaultMs: GATE_TIMEOUT_MS, floorMs: hangFloor(process.env) };
 const baselineMs = new Map(); // gate -> ms its green baseline took (run phase only)
 
+// A web:/dom: entry's timeout_ms bounds each lava run of its case (gateOracle), so the
+// gate itself keeps the default bound.
+function caseBoundMs(m) {
+  const oracle = /^(?:web|dom):/.test(m.gate);
+  return oracle && Number.isInteger(m.timeout_ms) && m.timeout_ms > 0 ? m.timeout_ms : undefined;
+}
+
 function entryTimeoutMs(m) {
   return hangBound(m, baselineMs.get(gateKey(m)), HANG_BOUNDS);
 }
 
 // The child in flight, if any. Its pid leads its own process group, which is what the
-// signal handler kills.
+// signal handler kills; `runningUnit` names its memory-cap scope, when it has one.
 let running = null;
+let runningUnit = null;
+
+// The memory cap every gate runs under (scripts/lib/mutation-cap.mjs): the MemoryMax=
+// value, or null when MUTATION_MEMORY_MAX=off or this machine cannot make a capped
+// scope. Decided once, after selection, by the probe at the start of the run.
+let CAP = null;
+let scopeSeq = 0;
 
 function killGroup(pid) {
   if (!pid || process.platform === 'win32') return;
@@ -601,20 +554,28 @@ const MAX_OUTPUT = 64 * 1024 * 1024;
 // Asynchronous, and that is what makes the runner interruptible: while a gate runs,
 // the event loop is free, so a SIGINT/SIGTERM/SIGHUP listener gets its turn. With
 // spawnSync it never did, and a registered listener only swallowed the signal (see the
-// handler below). Resolves with {status, stdout, stderr[, timedOut]} as spawnSync gave
-// them; it never rejects.
+// handler below). Resolves with {status, stdout, stderr[, timedOut | capKilled]} as
+// spawnSync gave them; it never rejects.
 //
 // detached: on POSIX the child is a new process-group leader, so a timeout kills the
 // whole group — node --test workers (isolation=process) stay in the group and would
 // otherwise orphan a for(;;){} spin.
+//
+// Under CAP the command runs in its own capped scope (`cap: false` opts out: git). The
+// scope does not change the group: systemd-run execs the command in place.
 function capture(bin, argv, opts = {}) {
   const env = { ...(opts.env ?? process.env) };
   delete env.NODE_TEST_CONTEXT;
   const timeout = opts.timeout ?? GATE_TIMEOUT_MS;
+  const unit =
+    CAP !== null && opts.cap !== false ? `lava-mutation-${process.pid}-${++scopeSeq}` : null;
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(bin, argv, {
+      const [file, args] = unit
+        ? ['systemd-run', [...scopeArgs(unit, CAP), bin, ...argv]]
+        : [bin, argv];
+      child = spawn(file, args, {
         cwd: opts.cwd,
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -625,6 +586,7 @@ function capture(bin, argv, opts = {}) {
       return;
     }
     running = child;
+    runningUnit = unit;
     const out = { stdout: [], stderr: [] };
     let size = 0;
     let timedOut = false;
@@ -634,12 +596,16 @@ function capture(bin, argv, opts = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (running === child) running = null;
+      if (running === child) {
+        running = null;
+        runningUnit = null;
+      }
       resolve(r);
     };
     const timer = setTimeout(() => {
       timedOut = true;
       killGroup(child.pid);
+      if (unit) stopScope(unit);
     }, timeout);
     for (const fd of ['stdout', 'stderr']) {
       child[fd].on('data', (d) => {
@@ -656,8 +622,21 @@ function capture(bin, argv, opts = {}) {
     child.on('close', (code, signal) => {
       const stdout = Buffer.concat(out.stdout).toString('utf8');
       const stderr = Buffer.concat(out.stderr).toString('utf8');
-      // A SIGKILL from outside (the OOM killer, a memory cap) reads as a timeout, as it
-      // did under spawnSync: the hang pins record that text.
+      // The cap first: its kill is a SIGKILL from outside like any other, and read as one
+      // below it scored as the timeout every hang pin records.
+      const result = unit && (code !== 0 || signal) ? settleScope(unit) : '';
+      if (result === 'oom-kill' && !timedOut && !overflow) {
+        killGroup(child.pid);
+        finish({
+          status: -1,
+          stdout,
+          stderr: `gate ${CAP_KILLED} (MemoryMax=${CAP})`,
+          capKilled: true,
+        });
+        return;
+      }
+      // Any other SIGKILL from outside (the system OOM killer, an uncapped run) reads as
+      // a timeout, as it did under spawnSync: the hang pins record that text.
       if (timedOut || signal === 'SIGKILL') {
         killGroup(child.pid);
         finish({ status: -1, stdout, stderr: `gate timed out after ${timeout}ms`, timedOut: true });
@@ -670,9 +649,10 @@ function capture(bin, argv, opts = {}) {
   });
 }
 
-// A timed-out gate is RED with a detail that says so, never a silent hang and never
-// a verdict about something else.
+// A timed-out or cap-killed gate is RED with a detail that says so, never a silent hang
+// and never a verdict about something else.
 function timedOut(r) {
+  if (r.capKilled) return { ok: false, detail: r.stderr, capKilled: true };
   return r.timedOut ? { ok: false, detail: r.stderr } : null;
 }
 
@@ -693,6 +673,18 @@ function timedOut(r) {
 // entry linked that mutant's (restoring the .c does not rebuild anything). Up to date,
 // the script is a stat and exits: 0.03 s, one run, 16 cores.
 const NATIVE_DEPS = join(ROOT, 'scripts', 'build-native-deps.sh');
+
+// A package the Makefile leak-checks is leak-checked here too (scripts/lib/leak-checked.mjs):
+// a test that leaks fails with core/testing's "Memory failure in `<pkg>.<test>` …"
+// [ERROR] line, which is what an entry pinning a leak records.
+let LEAK_CHECKED;
+try {
+  LEAK_CHECKED = new Set(leakCheckedPackages(ROOT));
+} catch (err) {
+  die(err.message);
+}
+
+const ODIN_TRACKER_LINE = /\[ERROR\] --- \[[^\]]*\] <\s*[\d.]+\w*\s*\/\s*[\d.]+\w*> </;
 
 async function gateOdin(pkg, testName, timeout) {
   if (existsSync(NATIVE_DEPS)) {
@@ -716,6 +708,7 @@ async function gateOdin(pkg, testName, timeout) {
       `-collection:lava=${ROOT}`,
       '-define:ODIN_TEST_THREADS=1',
       `-define:ODIN_TEST_NAMES=${testName}`,
+      ...(LEAK_CHECKED.has(pkg.replace(/\/+$/, '')) ? [LEAK_DEFINE] : []),
       `-out:${out}`,
     ],
     { timeout: GATE_TIMEOUT_MS },
@@ -743,7 +736,14 @@ async function gateOdin(pkg, testName, timeout) {
   // assert that fires has none of those lines, only "[FATAL] … runtime assertion:",
   // so [FATAL] is the fallback: first, it would shadow the signal summary, which a
   // caught signal also prints a [FATAL] line ahead of.
-  const lines = text.split('\n');
+  //
+  // core/testing's memory tracker lists every allocation still live when a test ends as
+  // an [ERROR] line, `<  cur/ peak> <total> (n/m) :: pkg.test`. Under the leak define (a
+  // leak-checked package) a test that panics or crashes leaves some, printed after the
+  // [FATAL] line that says why and ahead of the "Signal caught:" summary: read as the
+  // first [ERROR] they turned a panic or a segfault into an allocation size. They are
+  // never why; "Memory failure in `…`", the leak verdict, is a separate line.
+  const lines = text.split('\n').filter((l) => !ODIN_TRACKER_LINE.test(l));
   const err =
     lines.find(
       (l) => l.includes('[ERROR]') || l.includes('Error:') || l.includes('Signal caught:'),
@@ -810,10 +810,22 @@ function oracleDetail(r, fallback) {
 // `<suite> oracle: P pass, K known, F fail`; a run whose P + K is 0 judged nothing,
 // and a green baseline on it would make every mutation SURVIVED for a case nobody
 // ran — the same hole gateNodeTest closes for a test name that matches nothing.
-async function gateOracle(suite, name, timeout) {
+//
+// A web:/dom: entry's `timeout_ms` is handed to the oracle runner as its per-case bound
+// (CASE_TIMEOUT_SEC, default 30 s), not used as the gate's: a mutant case that prints
+// its verdict and then never ends was killed by the runner at 30 s, and the runner's
+// report — the `got:` line the entry records — is only there if the runner does the
+// killing. As the gate's bound it would cut the runner off first and leave "gate timed
+// out" instead (timers-delay-coercion's throwing-conversion entry: 30.5 s of a 760 s
+// full run, base 4b4b0f63, 16 cores).
+async function gateOracle(suite, name, timeout, caseMs) {
   const r = await capture(NODE_BIN, [join(ROOT, 'scripts', `run-${suite}-oracle.mjs`), name], {
     cwd: ROOT,
-    env: { ...mutantEnv(), LAVA_BIN: join(ROOT, 'bin', 'lava') },
+    env: {
+      ...mutantEnv(),
+      LAVA_BIN: join(ROOT, 'bin', 'lava'),
+      ...(caseMs === undefined ? {} : { CASE_TIMEOUT_SEC: String(caseMs / 1000) }),
+    },
     timeout,
   });
   const to = timedOut(r);
@@ -874,7 +886,10 @@ async function gateNodeTest(relPath, test, timeout) {
 // that escaped the repo read as clean and the runner then rewrote a file outside
 // it. Paired with the containment check in applyMutation.
 async function gitClean(relPaths) {
-  const r = await capture('git', ['status', '--porcelain', '--', ...relPaths], { cwd: ROOT });
+  const r = await capture('git', ['status', '--porcelain', '--', ...relPaths], {
+    cwd: ROOT,
+    cap: false,
+  });
   if (r.status !== 0) {
     die(`git status failed for [${relPaths.join(', ')}] (exit ${r.status}): ${r.stderr.trim()}`);
   }
@@ -1020,6 +1035,7 @@ function onSignal(sig) {
   for (const s of SIGNALS) process.removeAllListeners(s);
   console.error(`\nmutation gate: interrupted by ${sig} — stopping the gate, restoring sources`);
   if (running) killGroup(running.pid);
+  if (runningUnit) stopScope(runningUnit);
   reportUnrestored(restoreAll());
   if (mutatedNative && existsSync(NATIVE_DEPS)) {
     const n = spawnSync(NATIVE_DEPS, [], { cwd: ROOT, stdio: 'ignore', timeout: GATE_TIMEOUT_MS });
@@ -1083,6 +1099,9 @@ async function build({ restore = false } = {}) {
 async function buildMutant() {
   const r = await capture('make', ['build'], { cwd: ROOT, env: mutantEnv() });
   if (r.status === 0) return null;
+  // A build the memory cap killed is scored as a gate's cap kill (capKillRecorded), never
+  // as an ordinary red that an empty or loose expect_detail would accept.
+  if (r.capKilled) return { ok: false, detail: r.stderr, capKilled: true };
   return { ok: false, detail: failDetail(r, `make build exited ${r.status}`) };
 }
 
@@ -1123,8 +1142,27 @@ if (dirty) {
   );
 }
 
+// The cap is decided here, once: after --list and --changed have exited, so neither
+// pays the probe, and before the first gate. ONE line when it cannot apply.
+let capWanted;
+try {
+  capWanted = memoryMax(process.env);
+} catch (err) {
+  die(err.message);
+}
+if (capWanted !== null) {
+  const probe = probeScope();
+  if (probe.ok) {
+    CAP = capWanted;
+  } else {
+    console.log(
+      `mutation gate: no memory cap — \`systemd-run --user --scope\` does not work here (${probe.why}); gates run uncapped`,
+    );
+  }
+}
+const capLine = CAP ? `memory cap ${CAP} per gate` : 'no memory cap';
 console.log(
-  `mutation gate: ${selected.length} mutation(s), mutant builds at -o:${MUTATION_OPT}, hang floor ${HANG_BOUNDS.floorMs}ms\n`,
+  `mutation gate: ${selected.length} mutation(s), mutant builds at -o:${MUTATION_OPT}, hang floor ${HANG_BOUNDS.floorMs}ms, ${capLine}\n`,
 );
 
 // Where the minutes go, by gate kind — printed at the end. A run that got slow
@@ -1158,6 +1196,13 @@ function charge(m, ms) {
 
 let failures = 0;
 let checked = 0;
+// Quarantined entries that were not killed: printed and counted, never failures.
+const quarantinedMisses = [];
+// A non-kill: a failure of the run, or a quarantined entry's miss.
+function missed(m) {
+  if (m.quarantine) quarantinedMisses.push(m);
+  else failures++;
+}
 // Two different questions, previously conflated into one flag:
 //   needsBuild    — must bin/lava be built BEFORE the gate runs? `web:`/`dom:`
 //                   need that (the oracle runner only runs the binary), and so does
@@ -1211,7 +1256,7 @@ try {
       // skip: silently passing over it would quietly drop the coverage this gate
       // exists to guarantee, which is the same shape as the defects it catches.
       failures++;
-      console.log('STALE');
+      console.log(`STALE${qTag(m)}`);
       console.log(`           ${err.message}`);
       reportRow(m, 'STALE', 0, err.message);
       continue;
@@ -1219,30 +1264,39 @@ try {
     const t0 = Date.now();
     try {
       const built = buildsBinary(m) ? await buildMutant() : null;
-      const r = built ?? (await runGate(m.gate, m.test, entryTimeoutMs(m)));
+      const caseMs = caseBoundMs(m);
+      const r =
+        built ??
+        (await runGate(m.gate, m.test, caseMs ? GATE_TIMEOUT_MS : entryTimeoutMs(m), caseMs));
       const ms = Date.now() - t0;
       process.stdout.write(`${secs(ms)} `);
       if (r.ok) {
-        failures++;
-        console.log('SURVIVED');
-        reportRow(m, 'SURVIVED', ms, r.detail);
+        missed(m);
+        console.log(`SURVIVED${qTag(m)}`);
+        reportRow(m, `SURVIVED${qTag(m)}`, ms, r.detail);
         console.log(`           the gate still passes with this code broken.`);
         console.log(`           expected to catch: ${m.why}`);
         console.log(`           gate: ${m.gate}`);
-      } else if (m.expect_detail && !expectDetailMatches(m.expect_detail, r.detail)) {
+      } else if (
+        r.capKilled
+          ? !capKillRecorded(m.expect_detail, r.detail)
+          : m.expect_detail && !expectDetailMatches(m.expect_detail, r.detail)
+      ) {
         // Red, but not for the recorded reason — so this mutation is not pinning
         // what it claims to. Treated as a failure, because a mutation that breaks
-        // something unrelated proves nothing about the test it names.
-        failures++;
-        console.log('WRONG REASON');
-        reportRow(m, 'WRONG REASON', ms, r.detail);
+        // something unrelated proves nothing about the test it names. A cap kill
+        // counts only for an entry that records the cap (capKillRecorded): it says
+        // the mutant grew, not which assertion caught it.
+        missed(m);
+        console.log(`WRONG REASON${qTag(m)}`);
+        reportRow(m, `WRONG REASON${qTag(m)}`, ms, r.detail);
         console.log(
           `           expected the failure to mention: ${formatExpectDetail(m.expect_detail)}`,
         );
         console.log(`           got: ${r.detail.split('\n')[0]}`);
       } else {
-        reportRow(m, 'killed', ms, r.detail);
-        console.log(`killed (${r.detail.split('\n')[0]})`);
+        reportRow(m, `killed${qTag(m)}`, ms, r.detail);
+        console.log(`killed${qTag(m)} (${r.detail.split('\n')[0]})`);
       }
     } finally {
       charge(m, Date.now() - t0);
@@ -1300,12 +1354,25 @@ if (checked > 0) {
   for (const s of top) console.log(`  slowest: ${secs(s.ms)}  ${s.name}`);
   console.log('');
 }
+// Quarantined misses are named and counted on their own line, before the verdict, so
+// neither form of the verdict line can hide them.
+const qCount = quarantinedMisses.length;
+if (qCount > 0) {
+  const issues = [...new Set(quarantinedMisses.map((m) => quarantineIssue(m.quarantine)))];
+  console.log(
+    `mutation gate: ${qCount} quarantined mutation(s) not killed, not counted as failures (${issues.join(', ')}):\n` +
+      quarantinedMisses.map((m) => `  ${m.name}\n`).join(''),
+  );
+}
 if (failures > 0) {
   console.error(
-    `mutation gate FAILED: ${failures}/${checked} mutation(s) did not do their job —\n` +
+    `mutation gate FAILED: ${failures}/${checked - qCount} mutation(s) did not do their job —\n` +
       `either the test survived the break (it is asserting something else), or the\n` +
       `manifest entry no longer matches the code it describes.`,
   );
   process.exit(1);
 }
-console.log(`mutation gate ok: ${checked}/${checked} test(s) died as recorded.`);
+console.log(
+  `mutation gate ok: ${checked - qCount}/${checked - qCount} test(s) died as recorded` +
+    (qCount > 0 ? `; ${qCount} quarantined not killed.` : '.'),
+);

@@ -91,10 +91,9 @@ both of which shipped in #320:
   trusting a leak check: anything allocated under `runtime.default_context()`
   (net connections, for one) never reaches a caller-installed tracking
   allocator, and the runner does not fail on leaks by default
-  (`ODIN_TEST_FAIL_ON_BAD_MEMORY` is false) — except for the packages in the
-  Makefile's `LEAK_CHECKED_PKGS` (pkg/html, pkg/http, pkg/http/cookie, pkg/tls,
-  pkg/http/proxy), whose targets and `make test-one` pass the define. An `odin:`
-  mutation gate never does.
+  (`ODIN_TEST_FAIL_ON_BAD_MEMORY` is false) — except for the packages in
+  scripts/leak-checked.mk's `LEAK_CHECKED_PKGS`, whose targets, `make test-one` and
+  `odin:` mutation gates all pass the define.
 
 Where a process-global observation is the only real signal (open fds, for
 instance), it belongs in the serial gate — `/proc/self/fd` is meaningless under

@@ -24,11 +24,24 @@
     "  gate    how to observe red; see GATE KINDS in scripts/run-mutations.mjs",
     "  expect_detail  substring the RED output must contain; '' is a visible opt-out",
     "          — the assertion message or the got: line, never the test's own name",
+    "          A gate the memory cap killed (scripts/lib/mutation-cap.mjs: each gate runs",
+    "          under MemoryMax, default 8G) reports 'killed by the memory cap'; that counts",
+    "          only for an entry whose expect_detail names 'memory cap', never for '' or",
+    "          for any other text the detail happens to contain.",
     "  test    (optional, node-test: gates only) the exact name of the ONE test that",
     "          must kill this mutation; the gate then runs only that test",
     "  rebuild (optional, true) build bin/lava before this entry's gate: for a node-test:",
     "          gate that spawns bin/lava (tests/stdio). web:/dom: gates build without it;",
-    "          make: gates build through their own `build` prerequisite."
+    "          make: gates build through their own `build` prerequisite.",
+    "  timeout_ms (optional) this entry's bound in ms. A hang pin (expect_detail accepts",
+    "          'timed out') is cut sooner, at a bound scaled from its gate's green",
+    "          baseline (scripts/lib/hang-bound.mjs). On a web:/dom: entry it is the",
+    "          oracle runner's per-case bound (CASE_TIMEOUT_SEC) instead, so the runner",
+    "          still reports the got: line it kills the case with.",
+    "  quarantine (optional) '<issue ref> — <reason>' for an entry known to be flaky:",
+    "          it still runs and prints its verdict, tagged, but a SURVIVED or WRONG",
+    "          REASON of it does not fail the run (a STALE one still does). The issue",
+    "          reference (#N or an /issues/N URL) is required."
   ],
   "mutations": [
     {
@@ -76,8 +89,8 @@
       "why": "Inverting this branch makes every surviving mutation read as a kill, which is the exact P0 a review found: a gate whose value is its honesty, with nothing checking that honesty.",
       "class": "gate",
       "source": "scripts/run-mutations.mjs",
-      "find": "      if (r.ok) {\n        failures++;\n        console.log('SURVIVED');",
-      "replace": "      if (false) {\n        failures++;\n        console.log('SURVIVED');",
+      "find": "      if (r.ok) {\n        missed(m);\n        console.log(`SURVIVED${qTag(m)}`);",
+      "replace": "      if (false) {\n        missed(m);\n        console.log(`SURVIVED${qTag(m)}`);",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a mutation the gate does not notice is reported SURVIVED, exit 1",
       "expect_detail": "a gate that stayed green was not reported SURVIVED"
@@ -87,7 +100,7 @@
       "why": "This branch IS 82d8a0e. Without it a mutation that breaks something unrelated is reported as killed, which is how a mis-escaped replacement once looked like it worked.",
       "class": "gate",
       "source": "scripts/run-mutations.mjs",
-      "find": "      } else if (m.expect_detail && !expectDetailMatches(m.expect_detail, r.detail)) {",
+      "find": "      } else if (\n        r.capKilled\n          ? !capKillRecorded(m.expect_detail, r.detail)\n          : m.expect_detail && !expectDetailMatches(m.expect_detail, r.detail)\n      ) {",
       "replace": "      } else if (false) {",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "red for an UNRECORDED reason is WRONG REASON, not a kill",
@@ -109,8 +122,8 @@
       "why": "A manifest entry that no longer describes the code must fail; skipping it drops the coverage the gate exists to guarantee.",
       "class": "gate",
       "source": "scripts/run-mutations.mjs",
-      "find": "      failures++;\n      console.log('STALE');",
-      "replace": "      console.log('STALE');",
+      "find": "      failures++;\n      console.log(`STALE${qTag(m)}`);",
+      "replace": "      console.log(`STALE${qTag(m)}`);",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a find that no longer matches is STALE and fails — never a skip",
       "expect_detail": "a STALE entry did not fail the run"
@@ -744,9 +757,9 @@
       "name": "the runner's own tests die when a machinery change stops widening --changed to every entry",
       "why": "A changed runner or build script means no earlier verdict is evidence; without the widening --changed runs only the entries whose own paths moved and reports a narrow pass for a changed gate.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "const MACHINERY = ['scripts/run-mutations.mjs', 'scripts/build.sh'];",
-      "replace": "const MACHINERY = [];",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  const machinery = MACHINERY.filter((f) => changed.has(f));",
+      "replace": "  const machinery = [];",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed runs everything when the build machinery changed",
       "expect_detail": "a build-script change must select every entry"
@@ -777,8 +790,8 @@
       "name": "the runner's own tests die when --changed stops reading an odin: gate's package test files",
       "why": "An odin: gate names a test, not a file; without the package's *_test.odin standing in for it, editing the test an entry runs never selects that entry.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "      for (const f of changed) if (f.startsWith(pkg) && f.endsWith('_test.odin')) return true;\n",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  if (f.endsWith('_test.odin') && dirname(f) === pkg) return true;\n",
       "replace": "",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed keeps an odin: entry when a *_test.odin in its package changed",
@@ -810,7 +823,7 @@
       "name": "the runner's own tests die when --changed stops selecting an entry by its source",
       "why": "The source is the code a mutation patches; an edit to it is the most direct way an entry's verdict can change, and without this line --changed skips it.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
+      "source": "scripts/lib/mutation-select.mjs",
       "find": "    if (changed.has(norm(m.source))) return true;\n",
       "replace": "",
       "gate": "node-test:scripts/run-mutations.test.mjs",
@@ -821,7 +834,7 @@
       "name": "the runner's own tests die when --changed stops selecting a new or edited manifest entry",
       "why": "A freshly recorded mutation has never been shown to kill; skipping it because its source is untouched lets an entry that pins nothing merge unrun.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
+      "source": "scripts/lib/mutation-select.mjs",
       "find": "    if (!before.has(JSON.stringify(m))) return true;\n",
       "replace": "",
       "gate": "node-test:scripts/run-mutations.test.mjs",
@@ -832,7 +845,7 @@
       "name": "the runner's own tests die when --changed stops selecting an entry by its gate file",
       "why": "Editing the test an entry runs can make it stop pinning anything; without this line that edit selects nothing.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
+      "source": "scripts/lib/mutation-select.mjs",
       "find": "if (kind === 'node-test') return changed.has(norm(rest.join(':')));",
       "replace": "if (kind === 'node-test') return false;",
       "gate": "node-test:scripts/run-mutations.test.mjs",
@@ -1063,9 +1076,9 @@
       "name": "the runner's own tests die when a Makefile change selects every entry again",
       "why": "Only make: gates read a Makefile recipe; treating the Makefile as machinery re-runs all ~540 entries for every Makefile edit.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "const MACHINERY = ['scripts/run-mutations.mjs', 'scripts/build.sh'];",
-      "replace": "const MACHINERY = ['scripts/run-mutations.mjs', 'scripts/build.sh', 'Makefile'];",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  'scripts/build.sh',\n",
+      "replace": "  'scripts/build.sh',\n  'Makefile',\n",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed: a Makefile change adds only the make: entries",
       "expect_detail": "a Makefile change must not select non-make: entries"
@@ -1074,8 +1087,8 @@
       "name": "the runner's own tests die when a Makefile change stops selecting the make: entries",
       "why": "A make: gate's recipe is its gate; a Makefile edit that no entry notices lets --changed pass a smoke target it never ran.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "    if (kind === 'make') return makefileChanged;\n",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "      if (makefileChanged) return true;\n",
       "replace": "",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed: a Makefile change adds only the make: entries",
@@ -1097,7 +1110,7 @@
       "why": "A run whose survivors leave no row reads, in the TSV a baseline is compared on, as entries that never ran rather than as entries that failed.",
       "class": "gate",
       "source": "scripts/run-mutations.mjs",
-      "find": "        reportRow(m, 'SURVIVED', ms, r.detail);\n",
+      "find": "        reportRow(m, `SURVIVED${qTag(m)}`, ms, r.detail);\n",
       "replace": "",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a mutation the gate does not notice is reported SURVIVED, exit 1",
@@ -1108,7 +1121,7 @@
       "why": "A WRONG REASON verdict missing from the TSV hides a mutation that is not pinning what it names.",
       "class": "gate",
       "source": "scripts/run-mutations.mjs",
-      "find": "        reportRow(m, 'WRONG REASON', ms, r.detail);\n",
+      "find": "        reportRow(m, `WRONG REASON${qTag(m)}`, ms, r.detail);\n",
       "replace": "",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "red for an UNRECORDED reason is WRONG REASON, not a kill",
@@ -1118,7 +1131,7 @@
       "name": "the runner's own tests die when --changed stops reading a web: case's own files",
       "why": "An edit to a case or its recording can change that entry's verdict; unselected, CHANGED=1 passes a PR that weakened the case its mutation relies on.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
+      "source": "scripts/lib/mutation-select.mjs",
       "find": "      `tests/web/cases/${name}.js`,\n      `tests/web/cases/${name}.expected`,\n",
       "replace": "",
       "gate": "node-test:scripts/run-mutations.test.mjs",
@@ -1129,7 +1142,7 @@
       "name": "the runner's own tests die when --changed stops reading a dom: case's per-view pins",
       "why": "A dom known gap is pinned per view (<case>.<view>.lava); a re-pinned view changes that entry's verdict.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
+      "source": "scripts/lib/mutation-select.mjs",
       "find": "    ...DOM_VIEWS.map((v) => `tests/dom/known/${name}.${v}.lava`),\n",
       "replace": "",
       "gate": "node-test:scripts/run-mutations.test.mjs",
@@ -1140,7 +1153,7 @@
       "name": "the runner's own tests die when --changed matches an oracle case's files by prefix",
       "why": "dom case names carry dots, so a prefix match hands x.page's pin to a case named x and selects entries the diff cannot affect.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
+      "source": "scripts/lib/mutation-select.mjs",
       "find": "      if (oracleCaseFiles(kind, name).some((p) => changed.has(p))) return true;",
       "replace": "      if ([...changed].some((p) => p.startsWith(`tests/${kind}/known/${name}.`) || oracleCaseFiles(kind, name).includes(p))) return true;",
       "gate": "node-test:scripts/run-mutations.test.mjs",
@@ -1151,7 +1164,7 @@
       "name": "the runner's own tests die when --changed stops widening to a suite whose runner, libs or known-gaps changed",
       "why": "The runner, its libs and known-gaps.txt decide every case's verdict in the suite; unselected, a PR weakening them reruns none of the entries that rely on them.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
+      "source": "scripts/lib/mutation-select.mjs",
       "find": "      if (suiteChanged[kind]) return true;\n",
       "replace": "",
       "gate": "node-test:scripts/run-mutations.test.mjs",
@@ -1162,7 +1175,7 @@
       "name": "the runner's own tests die when --changed forgets that the dom runner imports web-oracle.mjs",
       "why": "judge and parseKnown live in web-oracle.mjs, so an edit there changes dom verdicts too.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
+      "source": "scripts/lib/mutation-select.mjs",
       "find": "    'scripts/lib/dom-oracle.mjs',\n    'scripts/lib/web-oracle.mjs',\n",
       "replace": "    'scripts/lib/dom-oracle.mjs',\n",
       "gate": "node-test:scripts/run-mutations.test.mjs",
@@ -1185,8 +1198,8 @@
       "why": "build() writes <root>/bin/lava; an inherited LAVA_BIN has the oracle judge a binary no mutant was built into, so every web:/dom: entry reads SURVIVED.",
       "class": "gate",
       "source": "scripts/run-mutations.mjs",
-      "find": "LAVA_BIN: join(ROOT, 'bin', 'lava') }",
-      "replace": "LAVA_BIN: process.env.LAVA_BIN ?? join(ROOT, 'bin', 'lava') }",
+      "find": "      LAVA_BIN: join(ROOT, 'bin', 'lava'),\n",
+      "replace": "      LAVA_BIN: process.env.LAVA_BIN ?? join(ROOT, 'bin', 'lava'),\n",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "a web: gate judges the tree’s bin/lava, never an inherited LAVA_BIN",
       "expect_detail": "the oracle must judge the tree’s bin/lava, not an inherited LAVA_BIN"
@@ -1928,7 +1941,7 @@
       "source": "pkg/html/shim/larva_html.c",
       "find": "\treturn v != NULL ? v : &empty;",
       "replace": "\treturn v;",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.attr_without_a_value_is_present",
       "expect_detail": "valueless src: want (\"\", true) got (\"\", false)"
     },
     {
@@ -1938,7 +1951,7 @@
       "source": "pkg/html/parser.odin",
       "find": "\tif need > cap(p.written.buf) && non_zero_reserve(",
       "replace": "\tif false && need > cap(p.written.buf) && non_zero_reserve(",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.refused_write_leaves_nothing_behind",
       "expect_detail": "refused write left 4 bytes behind"
     },
     {
@@ -1958,7 +1971,7 @@
       "source": "pkg/html/select.odin",
       "find": "\tif out.allocator.procedure == nil {\n\t\tout.allocator = context.allocator",
       "replace": "\tif false {\n\t\tout.allocator = context.allocator",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.query_all_grows_out_in_the_callers_allocator",
       "expect_detail": "out is not bound to the caller's allocator"
     },
     {
@@ -1968,7 +1981,7 @@
       "source": "pkg/html/select.odin",
       "find": "found, &fc) && fc.err == nil",
       "replace": "found, &fc)",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.query_all_reports_a_refused_allocation",
       "expect_detail": "query_all reported success with 32 of 500 matches"
     },
     {
@@ -2054,7 +2067,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\t\t} else if coding not_in accepted {",
       "replace": "\t\t\t} else if false && coding not_in accepted {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "insecure-br: Chrome failed it, got None"
     },
     {
@@ -2064,7 +2077,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tcase unknown, known_count == 0:",
       "replace": "\tcase known_count == 0:",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "stack-17-then-unknown: want the body Chrome decoded, got Decoding"
     },
     {
@@ -2074,7 +2087,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif .Name in flags {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "gzip-all-header-fields"
     },
     {
@@ -2084,7 +2097,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\t\tif strm.avail_in == 0 && len(rest) == 0 && strm.avail_out > 0 {\n\t\t\t\treturn .None",
       "replace": "\t\t\tif strm.avail_in == 0 && len(rest) == 0 && strm.avail_out > 0 {\n\t\t\t\treturn .Decoding",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "gzip-truncated: want the body Chrome decoded, got Decoding"
     },
     {
@@ -2094,8 +2107,8 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\terr := inflate(input, ZLIB_DEFLATE, out)",
       "replace": "\terr := inflate(input, RAW_DEFLATE, out)",
-      "gate": "make:test-http-odin",
-      "expect_detail": "deflate/deflate-zlib, pool busy true: want None, got Decoding"
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
+      "expect_detail": "deflate-zlib: want the body Chrome decoded, got Decoding"
     },
     {
       "name": "decodes_as_chrome_does dies when zstd_decode accepts a window over 8 MiB",
@@ -2104,7 +2117,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "ZSTD_WINDOW_LOG_MAX :: 23",
       "replace": "ZSTD_WINDOW_LOG_MAX :: 27",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "zstd-window-16m: Chrome failed it, got None"
     },
     {
@@ -2114,8 +2127,8 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\tdelete(body^)\n",
       "replace": "\n",
-      "gate": "make:test-http-odin",
-      "expect_detail": "leak"
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
+      "expect_detail": "Memory failure in `larva_http.decodes_as_chrome_does`"
     },
     {
       "name": "decoded_size_is_capped dies when decode_content trusts a stream that ends as it fills the sink",
@@ -2124,7 +2137,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\tif err == .None && out.n > max_body {",
       "replace": "\t\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decoded_size_is_capped",
       "expect_detail": "max 19: want Body_Too_Large, got None"
     },
     {
@@ -2134,7 +2147,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tcase known_count > MAX_CONTENT_CODINGS:\n\t\treturn {}, .Refused",
       "replace": "\tcase known_count > MAX_CONTENT_CODINGS:\n\t\treturn {}, .Identity",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "stack-11: Chrome failed it, got None"
     },
     {
@@ -2144,7 +2157,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "MAX_CONTENT_CODINGS :: 10",
       "replace": "MAX_CONTENT_CODINGS :: 11",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "stack-11: Chrome failed it, got None"
     },
     {
@@ -2154,7 +2167,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\t\t\tunknown = true",
       "replace": "\t\t\t\treturn {}, .Identity",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "insecure-unknown-then-br: Chrome failed it, got None"
     },
     {
@@ -2164,7 +2177,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "\t\tif frame_start && !zstd_frame_is_current(input[in_buf.pos:]) {",
       "replace": "\t\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "zstd-legacy-v07: Chrome failed it, got None"
     },
     {
@@ -2174,7 +2187,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "\t\tframe_start = ret == 0",
       "replace": "\t\tframe_start = false",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "zstd-then-legacy-v07: Chrome failed it, got None"
     },
     {
@@ -2184,7 +2197,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": " || magic & ~u32(0xF) == ZSTD_SKIPPABLE_MAGIC",
       "replace": "",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "skippable"
     },
     {
@@ -2204,7 +2217,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\tif s.n >= s.limit {",
       "replace": "\t\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decoded_output_past_max_body_is_refused",
       "expect_detail": "timed out",
       "timeout_ms": 30000
     },
@@ -2235,7 +2248,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tlimit := max_body + 1 if max_body < max(int) else max_body",
       "replace": "\tlimit := max_body + 1",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decoded_size_is_capped",
       "expect_detail": "max 9223372036854775807: want None, got Body_Too_Large"
     },
     {
@@ -2245,7 +2258,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "(ret == 0 || out_buf.pos < out_buf.size)",
       "replace": "(out_buf.pos < out_buf.size)",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.zstd_that_fills_the_buffer_does_not_grow_it",
       "expect_detail": "output grew: "
     },
     {
@@ -2265,7 +2278,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif err != .Decoding || out.n > 0 {",
       "replace": "\tif true {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "deflate-raw: want the body Chrome decoded, got Decoding"
     },
     {
@@ -2275,7 +2288,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\treturn inflate(input, ZLIB_DEFLATE, out, header[:])",
       "replace": "\treturn inflate(input, RAW_DEFLATE, out)",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "deflate-raw-trailing-junk: Chrome failed it, got None"
     },
     {
@@ -2285,7 +2298,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "\t\tcase .Success, .Needs_More_Input:\n\t\t\treturn .None",
       "replace": "\t\tcase .Success:\n\t\t\treturn .None\n\t\tcase .Needs_More_Input:\n\t\t\treturn .Decoding",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "br-truncated: want the body Chrome decoded, got Decoding"
     },
     {
@@ -2295,7 +2308,7 @@
       "source": "pkg/http/content_coding_linux.odin",
       "find": "\t\tif ZSTD_isError(ret) != 0 {\n\t\t\treturn .Decoding",
       "replace": "\t\tif ZSTD_isError(ret) != 0 {\n\t\t\treturn .None",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "zstd-window-16m: Chrome failed it, got None"
     },
     {
@@ -2305,7 +2318,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif .Extra in flags {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "gzip-all-header-fields"
     },
     {
@@ -2315,7 +2328,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif .Comment in flags {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "gzip-all-header-fields"
     },
     {
@@ -2325,7 +2338,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif .Hcrc in flags {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "gzip-all-header-fields"
     },
     {
@@ -2335,7 +2348,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif len(name) > len(LOCALHOST) && ascii_equal_fold(name[len(name) - len(LOCALHOST):], LOCALHOST) {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.accept_encoding_follows_the_secure_context",
       "expect_detail": "http://app.localhost:18080/: want"
     },
     {
@@ -2345,7 +2358,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\treturn ip6 == net.IP6_Loopback",
       "replace": "\t\treturn false",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.accept_encoding_follows_the_secure_context",
       "expect_detail": "http://[::1]:18080/: want"
     },
     {
@@ -2355,7 +2368,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tname := strings.trim_suffix(host, \".\")",
       "replace": "\tname := host",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.accept_encoding_follows_the_secure_context",
       "expect_detail": "http://localhost.:18080/: want"
     },
     {
@@ -2365,7 +2378,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\tif cap(body) - len(body) > len(body) / 4 {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decoded_body_keeps_little_spare_capacity",
       "expect_detail": "bytes kept for a 65536-byte body"
     },
     {
@@ -2385,7 +2398,7 @@
       "source": "pkg/http/decode_linux.odin",
       "find": "\tif requester == nil {\n\t\tdelete(body)\n",
       "replace": "\tif requester == nil {\n",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "Memory failure in `larva_http.small_single_coding_bodies_decode_on_the_loop_thread`"
     },
     {
@@ -2395,7 +2408,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\tif err != .None {\n\t\treset_response(t)",
       "replace": "\tif err != .None {\n",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.fetch_decodes_the_response_body",
       "expect_detail": [
         "failed, yet status",
         "a failed fetch kept a response"
@@ -2408,7 +2421,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\tif !folded && t.follow && is_redirect(status) {",
       "replace": "\tif false {",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.fetch_decodes_the_response_body",
       "expect_detail": "fetch br/br: want 1 redirect, got 0"
     },
     {
@@ -2418,7 +2431,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\treturn n < INLINE_DECODE_MAX && chain.n == 1 && chain.codings[0] in Codings{.Gzip, .Deflate, .Zstd}",
       "replace": "\treturn false",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/gzip, pool busy true: want None, got Timeout"
     },
     {
@@ -2428,7 +2441,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": " && chain.codings[0] in Codings{.Gzip, .Deflate, .Zstd}",
       "replace": "",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "br/br, pool busy true: want Timeout, got None"
     },
     {
@@ -2438,7 +2451,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "INLINE_DECODE_MAX :: 2 * 1024",
       "replace": "INLINE_DECODE_MAX :: 4 * 1024",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/inline-input-over, pool busy true: want Timeout, got None"
     },
     {
@@ -2448,8 +2461,8 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\tfinish(t, .Cancelled)",
       "replace": "",
-      "gate": "make:test-http-odin",
-      "expect_detail": "on_done: 0 calls, None"
+      "gate": "odin:pkg/http:larva_http.destroying_the_loop_cancels_a_fetch_in_flight",
+      "expect_detail": "not started: want Cancelled from destroy, got None"
     },
     {
       "name": "destroying_the_loop_cancels_a_fetch_in_flight dies when the timer has no dispose",
@@ -2458,8 +2471,8 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "t, on_loop_closed)",
       "replace": "t)",
-      "gate": "make:test-http-odin",
-      "expect_detail": "on_done: 0 calls, None"
+      "gate": "odin:pkg/http:larva_http.destroying_the_loop_cancels_a_fetch_in_flight",
+      "expect_detail": "not started: want Cancelled from destroy, got None"
     },
     {
       "name": "destroying_the_loop_cancels_a_fetch_in_flight dies when decode_dispose keeps the body",
@@ -2468,7 +2481,7 @@
       "source": "pkg/http/decode_linux.odin",
       "find": "\tallocator := job.body.allocator\n\tdelete(job.body)\n",
       "replace": "\tallocator := job.body.allocator\n",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.destroying_the_loop_cancels_a_fetch_in_flight",
       "expect_detail": "destroying_the_loop_cancels_a_fetch_in_flight` with 1 leak"
     },
     {
@@ -2478,7 +2491,7 @@
       "source": "pkg/http/content_coding.odin",
       "find": "\t\tcase zlib.STREAM_END:\n\t\t\treturn .None",
       "replace": "\t\tcase zlib.STREAM_END:\n\t\t\tif window == ZLIB_DEFLATE && (strm.avail_in > 0 || len(rest) > 0) {\n\t\t\t\treturn .Decoding\n\t\t\t}\n\t\t\treturn .None",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.decodes_as_chrome_does",
       "expect_detail": "deflate-zlib-trailing-junk: want the body Chrome decoded, got Decoding"
     },
     {
@@ -2488,7 +2501,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\treturn n < INLINE_DECODE_MAX && chain.n == 1 &&",
       "replace": "\treturn n < INLINE_DECODE_MAX &&",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "deflate,gzip/stack-deflate-gzip, pool busy true: want Timeout, got None"
     },
     {
@@ -2498,7 +2511,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "chain.codings[0] in Codings{.Gzip, .Deflate, .Zstd}",
       "replace": "chain.codings[0] in Codings{.Gzip, .Deflate}",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "zstd/zstd, pool busy true: want None, got Timeout"
     },
     {
@@ -2508,7 +2521,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\t\t\t\tcap := min(INLINE_OUTPUT_MAX, t.max_body)",
       "replace": "\t\t\t\tcap := t.max_body",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/limit-gzip, pool busy true: want Timeout, got None"
     },
     {
@@ -2518,7 +2531,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\t\t\t\tdecoded = err != .Body_Too_Large || cap == t.max_body",
       "replace": "\t\t\t\tdecoded = true",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/limit-gzip, pool busy true: want Timeout, got Body_Too_Large"
     },
     {
@@ -2528,7 +2541,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "\tif t.timer == 0 {\n\t\tdelete(t.resp.headers)",
       "replace": "\tif false {\n\t\tdelete(t.resp.headers)",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.fetch_from_an_on_done_run_by_destroy_is_refused",
       "expect_detail": "a fetch from inside destroy: want Cancelled, got None"
     },
     {
@@ -2538,7 +2551,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "INLINE_OUTPUT_MAX :: 16 * 1024",
       "replace": "INLINE_OUTPUT_MAX :: 63 * 1024",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/inline-output-over, pool busy true: want Timeout, got None"
     },
     {
@@ -2548,7 +2561,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "INLINE_OUTPUT_MAX :: 16 * 1024",
       "replace": "INLINE_OUTPUT_MAX :: 64",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/inline-input-under, pool busy true: want None, got Timeout"
     },
     {
@@ -2558,7 +2571,7 @@
       "source": "pkg/http/transfer_linux.odin",
       "find": "INLINE_DECODE_MAX :: 2 * 1024",
       "replace": "INLINE_DECODE_MAX :: 256",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/http:larva_http.small_single_coding_bodies_decode_on_the_loop_thread",
       "expect_detail": "gzip/inline-input-under, pool busy true: want None, got Timeout"
     },
     {
@@ -2886,7 +2899,8 @@
       "find": "\t\t\tif !eventloop.timer_is_live(loop, wake) {\n",
       "replace": "\t\t\tif wake == 0 {\n",
       "gate": "odin:pkg/runtime:lava_runtime.page_run_until_deadline_survives_a_native_clear_of_its_wake",
-      "expect_detail": "the cleared wake-up was not re-armed"
+      "expect_detail": "the cleared wake-up was not re-armed",
+      "quarantine": "#191 — survived once on CI (PR run 46274782992) while killed in every local run; timing-dependent"
     },
     {
       "name": "page_run_script_runs_once dies when a second top-level script is accepted",
@@ -3039,7 +3053,8 @@
       "find": "\tn, ok := web_to_number(ctx, arguments[1], op, exception)\n",
       "replace": "\tn, ok := jsc.JSValueToNumber(ctx, arguments[1], nil), true\n",
       "gate": "web:timers-delay-coercion",
-      "expect_detail": "got:  \"valueOf,after,throwing valueOf no throw,Symbol no throw,BigInt no throw,setInterval BigInt no throw\""
+      "expect_detail": "got:  \"valueOf,after,throwing valueOf no throw,Symbol no throw,BigInt no throw,setInterval BigInt no throw\"",
+      "timeout_ms": 5000
     },
     {
       "name": "due_timer_is_queued_between_tasks dies when due timers are looked for once per turn",
@@ -4074,7 +4089,7 @@
       "source": "pkg/html/node.odin",
       "find": "\tif node_type(node) != .Element {\n\t\treturn nil\n\t}\n\n\treturn Attr((cast(^Lxb_Element)node).first_attr)",
       "replace": "\treturn Attr((cast(^Lxb_Element)node).first_attr)",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.tree_read_on_the_wrong_node_kind_is_empty",
       "expect_detail": "answered an attribute list"
     },
     {
@@ -4094,7 +4109,7 @@
       "source": "pkg/html/parser.odin",
       "find": "\t// The parse is over before this returns: pump answers .Done and write refuses.\n\tp.ended = true",
       "replace": "\t// The parse is over before this returns: pump answers .Done and write refuses.\n\tp.ended = false",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.a_fragment_parses_in_its_context",
       "expect_detail": "write accepted after a fragment parse"
     },
     {
@@ -4114,7 +4129,7 @@
       "source": "pkg/html/shim/larva_html.c",
       "find": "\tLARVA_OFF(\"node.user\", lxb_dom_node_t, user),\n",
       "replace": "",
-      "gate": "make:test-html-odin",
+      "gate": "odin:pkg/html:larva_html.layout_mirror_matches_the_shim",
       "expect_detail": "node.user: the mirror has it, the shim does not check it"
     },
     {
@@ -4928,7 +4943,8 @@
         "Signal caught: Segmentation_Fault",
         "Signal caught: Unhandled_Trap",
         "odin test exited -1"
-      ]
+      ],
+      "quarantine": "#191 — survived 1 of 3 full CI runs (run 46267081161) while killed in every local run; the test detects the use-after-free probabilistically"
     },
     {
       "name": "storage-named dies when the named setter ignores the receiver",
@@ -6233,16 +6249,6 @@
       "expect_detail": "\"svg foreignObject\": context named \"foreignobject\""
     },
     {
-      "name": "test-html-odin dies when destroy keeps the parser input buffer",
-      "why": "make test-html-odin runs with ODIN_TEST_FAIL_ON_BAD_MEMORY, so a leak in pkg/html fails the target; the corpus test parses 1784 documents through destroy. Without the flag the runner only reports the leak and passes.",
-      "class": "lifetime",
-      "source": "pkg/html/parser.odin",
-      "find": "\tdelete(p.input.buf)\n",
-      "replace": "",
-      "gate": "make:test-html-odin",
-      "expect_detail": "Memory failure in `larva_html."
-    },
-    {
       "name": "the DOM oracle runner leaves corpus gaps to the corpus test",
       "why": "The html5lib cases are no longer files in tests/dom/cases; held to that directory, their 128 known-gaps.txt entries would each fail as an orphan and make test-dom could never pass.",
       "class": "gate",
@@ -6257,9 +6263,9 @@
       "name": "--changed dies when a page case sidecar script stops selecting its dom: entry",
       "why": "A page case runs its cases/<case>.<x>.js scripts; a diff that changes only one of them changes the case, and --changed must still run its entries (carry-in from #179).",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "      if (kind === 'dom') for (const f of changed) if (isDomSidecar(name, f)) return true;\n",
-      "replace": "",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "      return kind === 'dom' && touches((f) => isDomSidecar(name, f));",
+      "replace": "      return false;",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed keeps a dom: page case's entry when its sidecar script changed",
       "expect_detail": "a page case was not selected when its sidecar script changed"
@@ -6268,9 +6274,9 @@
       "name": "--changed dies when the corpus data stops selecting the corpus test",
       "why": "pkg/html html5lib_corpus_matches_chrome reads the .dat inputs, chrome.jsonl, lava-pins.jsonl and known-gaps.txt at run time; a re-recording or a .dat update is exactly the diff that can flip it, and no *_test.odin changes with it.",
       "class": "gate",
-      "source": "scripts/run-mutations.mjs",
-      "find": "d.endsWith('/') ? f.startsWith(d) : f === d",
-      "replace": "false",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "      return touches((f) => packageClaims(pkg, f) || data.some((c) => under(f, c)));",
+      "replace": "      return touches((f) => packageClaims(pkg, f));",
       "gate": "node-test:scripts/run-mutations.test.mjs",
       "test": "--changed keeps the html5lib corpus test's entries when the corpus data changed",
       "expect_detail": "tests/dom/html5lib/chrome.jsonl did not select exactly the entries that read it"
@@ -6629,10 +6635,10 @@
       "why": "The gate is its own process group, so the signal that stops the runner never reaches it; unkilled, it keeps running against the mutant after the runner is gone.",
       "class": "gate",
       "source": "scripts/run-mutations.mjs",
-      "find": "  if (running) killGroup(running.pid);\n  reportUnrestored(restoreAll());",
-      "replace": "  reportUnrestored(restoreAll());",
+      "find": "  if (running) killGroup(running.pid);\n",
+      "replace": "",
       "gate": "node-test:scripts/run-mutations.signal.test.mjs",
-      "test": "SIGTERM mid-gate restores the source, kills the gate and re-raises",
+      "test": "SIGTERM mid-gate restores the source, kills the gate and re-raises (uncapped)",
       "expect_detail": "SIGTERM left the mutant's gate running"
     },
     {
@@ -7368,9 +7374,9 @@
     },
     {
       "name": "make-test-one.test.mjs dies when a package is dropped from LEAK_CHECKED_PKGS",
-      "why": "A package dropped from the list keeps running its tests, just without failing on a leak; a check that reads the list from the Makefile follows the drop and cannot see it.",
+      "why": "A package dropped from the list keeps running its tests, just without failing on a leak; a check that reads the list from scripts/leak-checked.mk (the Makefile and the mutation gate do) follows the drop and cannot see it.",
       "class": "gate",
-      "source": "Makefile",
+      "source": "scripts/leak-checked.mk",
       "find": "LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls pkg/http/proxy",
       "replace": "LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls",
       "gate": "node-test:scripts/make-test-one.test.mjs",
@@ -8065,7 +8071,7 @@
       "source": "pkg/tls/tls.odin",
       "find": "\tSSL_CTX_set_grease_enabled(ctx, c.int(p.grease))\n",
       "replace": "",
-      "gate": "make:test-http-odin",
+      "gate": "odin:pkg/tls:lava_tls.clienthello_matches_chrome_158",
       "expect_detail": "first cipher is not GREASE"
     },
     {
@@ -8097,6 +8103,294 @@
       "replace": "",
       "gate": "odin:pkg/runtime:lava_runtime.cpu_budget_is_cleared_on_release",
       "expect_detail": "the kill survived release"
+    },
+    {
+      "name": "attr_without_a_value_is_present dies when destroy keeps the parser input buffer",
+      "why": "pkg/html is leak-checked (scripts/leak-checked.mk), in its make target and its odin: gates alike, so a parser that keeps its input buffer past destroy fails the first test that parses a document; without the define the runner only reports the leak and passes.",
+      "class": "lifetime",
+      "source": "pkg/html/parser.odin",
+      "find": "\tdelete(p.input.buf)\n",
+      "replace": "",
+      "gate": "odin:pkg/html:larva_html.attr_without_a_value_is_present",
+      "expect_detail": "Memory failure in `larva_html.attr_without_a_value_is_present`"
+    },
+    {
+      "name": "mutation-select's table dies when an odin: package claims its subpackages' test files",
+      "why": "A string-prefix package match made a package claim the packages nested under it: before #189 an event-loop test edit selected every pkg/runtime entry (184 selected where 36 belonged; audit F9).",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  if (f.endsWith('_test.odin') && dirname(f) === pkg) return true;",
+      "replace": "  if (f.endsWith('_test.odin') && f.startsWith(pkg + '/')) return true;",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: a nested package test file (pkg/http/cookie/jar_test.odin) selects cookie, http make",
+      "expect_detail": "pkg/http/cookie/jar_test.odin selected the wrong entries"
+    },
+    {
+      "name": "mutation-select's table dies when a make: gate sees only the Makefile",
+      "why": "Before the inputs table, editing the test file a make: recipe runs selected none of its entries (audit F2), so CHANGED=1 passed a weakened assertion unseen.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "      if (makefileChanged) return true;\n      const inputs",
+      "replace": "      return makefileChanged;\n      const inputs",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: a pkg/http test file (pkg/http/content_coding_test.odin) selects http make, http odin",
+      "expect_detail": "pkg/http/content_coding_test.odin selected the wrong entries"
+    },
+    {
+      "name": "mutation-select's table dies when a make: target with no inputs row is dropped",
+      "why": "A target the table does not describe must ride along on every diff; dropping it selects too little and reports a pass nobody earned.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "      if (inputs === undefined) return true;",
+      "replace": "      if (inputs === undefined) return false;",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed keeps a make: entry whose target has no inputs row, on any diff",
+      "expect_detail": "a make: target with no inputs row was dropped"
+    },
+    {
+      "name": "mutation-select's table dies when a package's compiled-in data outside it is ignored",
+      "why": "pkg/http's tests #load tests/headers; without ODIN_PACKAGE_DATA a recorded header set change selected none of the entries it can flip (audit F2).",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  return (ODIN_PACKAGE_DATA[pkg] ?? []).some((c) => under(f, c));",
+      "replace": "  return false;",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: a recorded header set (tests/headers/chrome-158-linux.h2.json) selects http make, http odin, h2 smoke",
+      "expect_detail": "tests/headers/chrome-158-linux.h2.json selected the wrong entries"
+    },
+    {
+      "name": "mutation-select's table dies when a machinery change no longer selects everything",
+      "why": "A changed runner or build script means no earlier verdict is evidence; without the machinery rule such a change ran only the entries naming it.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "  if (machinery.length > 0) return { machinery, kept: entries };",
+      "replace": "",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "--changed: machinery scripts/lib/hang-bound.mjs (scripts/lib/hang-bound.mjs) selects runtime, cookie, http make, http odin, h2 smoke, corpus, html other, html make, node, web",
+      "expect_detail": "scripts/lib/hang-bound.mjs selected the wrong entries"
+    },
+    {
+      "name": "the cap tests die when MUTATION_MEMORY_MAX=off is not read as no cap",
+      "why": "`off` is the documented way to run uncapped; without it the only escape from a cap that misfires is an invalid value, which stops the run.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "  if (raw === 'off') return null;\n",
+      "replace": "",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "MUTATION_MEMORY_MAX: unset is the 8G default, off is no cap, a size is taken, a typo throws",
+      "expect_detail": "MUTATION_MEMORY_MAX=off: want a size"
+    },
+    {
+      "name": "the cap tests die when any substring of a cap kill's detail satisfies an entry",
+      "why": "A cap kill says the mutant grew, not which assertion caught it; an entry recording '' or 'killed' would score a runaway mutant as killed as recorded.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "  return alts.some((s) => s.includes(CAP_WORDS) && detail.includes(s));",
+      "replace": "  return alts.some((s) => detail.includes(s));",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a cap kill satisfies only an expect_detail that names the memory cap",
+      "expect_detail": "accepted a cap kill"
+    },
+    {
+      "name": "the cap tests die when a failed systemd probe still caps the gates",
+      "why": "Where systemd-run --user --scope does not work (CI runners without a user manager) every capped gate fails to start, so the whole run would die at its first baseline instead of running uncapped.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (probe.ok) {\n    CAP = capWanted;",
+      "replace": "  if (true) {\n    CAP = capWanted;",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "without a working systemd-run the run goes on uncapped and says so once",
+      "expect_detail": "want one line saying the run is uncapped"
+    },
+    {
+      "name": "the runner tests die when an odin: gate stops building a leak-checked package with the leak define",
+      "why": "Without FAIL_ON_BAD_MEMORY core/testing only reports a leak, so every entry pinning a leak in pkg/http or pkg/html would pass its gate and read SURVIVED — or, recorded as WRONG REASON, push it back to a whole make: target.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      ...(LEAK_CHECKED.has(",
+      "replace": "      ...(!LEAK_CHECKED.has(",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate in a leak-checked package fails on a leak; one outside it does not",
+      "expect_detail": "a leak-checked package's gate was built without the leak define"
+    },
+    {
+      "name": "leak-checked.test dies when a leak list without its line reads as no package",
+      "why": "A mangled scripts/leak-checked.mk read as an empty list would silently drop leak checking from every odin: gate while the Makefile (which would fail on it) is never asked.",
+      "class": "gate",
+      "source": "scripts/lib/leak-checked.mjs",
+      "find": "  if (!m) throw new Error(",
+      "replace": "  if (!m) return [];\n  if (!m) throw new Error(",
+      "gate": "node-test:scripts/lib/leak-checked.test.mjs",
+      "test": "a file without the line throws rather than reading as an empty list",
+      "expect_detail": "a malformed leak list read as no package"
+    },
+    {
+      "name": "the runner tests die when a quarantined survivor counts as a failure",
+      "why": "Quarantine exists so two flaky entries stop holding the whole mutation job non-blocking; counted as failures they fail every run they flake in, and the summary no longer names them apart.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (m.quarantine) quarantinedMisses.push(m);\n  else failures++;",
+      "replace": "  failures++;",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a quarantined survivor is printed and counted apart, and does not fail the run",
+      "expect_detail": "the summary did not count the quarantined survivor apart"
+    },
+    {
+      "name": "the runner tests die when quarantine shelters every survivor",
+      "why": "A quarantine is per entry; one that swallowed any non-kill would make the whole gate as non-blocking as continue-on-error did.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  if (m.quarantine) quarantinedMisses.push(m);",
+      "replace": "  if (true) quarantinedMisses.push(m);",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a quarantine covers only its own entry: another survivor still fails the run",
+      "expect_detail": "wrong failure count"
+    },
+    {
+      "name": "the runner tests die when a quarantine without an issue reference is accepted",
+      "why": "A quarantine nothing tracks is a silent deletion of the entry from the gate.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    if (why) die(`mutation \"${m.name}\": ${why}`);",
+      "replace": "    if (false) die(`mutation \"${m.name}\": ${why}`);",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a quarantine with no issue reference is refused",
+      "expect_detail": [
+        "was accepted",
+        "a refused quarantine still ran a gate"
+      ]
+    },
+    {
+      "name": "the runner tests die when a web: entry's timeout_ms no longer reaches the oracle runner",
+      "why": "Without it a web: mutant case that prints its verdict and never ends waits out the oracle runner's 30 s default per entry, and as the gate bound instead it would cut the runner off before it reports the got: line the entry records.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      ...(caseMs === undefined ? {} : { CASE_TIMEOUT_SEC: String(caseMs / 1000) }),",
+      "replace": "      ...{},",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a web: entry's timeout_ms reaches the oracle runner as its case bound, the mutant run only",
+      "expect_detail": "did not reach the oracle runner as CASE_TIMEOUT_SEC"
+    },
+    {
+      "name": "the runner tests die when an odin: gate reads the memory tracker's [ERROR] line as why a test died",
+      "why": "Under the leak define a panicking or crashing test also lists its live allocations as [ERROR] lines; taken as the detail, every panic and segfault pin in a leak-checked package read WRONG REASON.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "  const lines = text.split('\\n').filter((l) => !ODIN_TRACKER_LINE.test(l));",
+      "replace": "  const lines = text.split('\\n');",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "an odin: gate reads past the memory tracker's [ERROR] lines to why the test died",
+      "expect_detail": "the tracker's line was read as why"
+    },
+    {
+      "name": "the cap tests die when a cap kill reads as a timeout again",
+      "why": "Read as any outside SIGKILL, a cap kill is \"timed out\", which every hang pin records: a runaway mutant would score as the hang it is not.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      if (result === 'oom-kill' && !timedOut && !overflow) {",
+      "replace": "      if (false) {",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a gate the cap kills is reported as killed by the memory cap, and its scope reset",
+      "expect_detail": "a cap kill was not reported as one"
+    },
+    {
+      "name": "the cap tests die when the gates stop running in a capped scope",
+      "why": "The cap exists so a runaway mutant takes down its gate, not the machine; a gate spawned outside its scope has no cap whatever the header says.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "    CAP !== null && opts.cap !== false ? `lava-mutation-${process.pid}-${++scopeSeq}` : null;",
+      "replace": "    null;",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a gate the cap kills is reported as killed by the memory cap, and its scope reset",
+      "expect_detail": "want the gates' builds and runs scoped"
+    },
+    {
+      "name": "the cap tests die when a cap-killed scope is left failed",
+      "why": "A scope the kernel OOM-killed in stays loaded and failed until reset; a run left lava-mutation-* units piling up in the user manager.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "  if (state.ActiveState === 'failed') {",
+      "replace": "  if (false) {",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a gate the cap kills is reported as killed by the memory cap, and its scope reset",
+      "expect_detail": "the cap-killed scope was left failed"
+    },
+    {
+      "name": "the cap tests die when a cap kill satisfies any text of its detail",
+      "why": "Matched as plain text, an entry recording \"killed\" would take a cap kill as killed as recorded; only an entry naming the memory cap may.",
+      "class": "gate",
+      "source": "scripts/run-mutations.mjs",
+      "find": "        r.capKilled\n          ? !capKillRecorded(m.expect_detail, r.detail)",
+      "replace": "        false\n          ? !capKillRecorded(m.expect_detail, r.detail)",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a cap kill does not satisfy an expect_detail that is only a substring of its detail",
+      "expect_detail": "a cap kill satisfied \"killed\""
+    },
+    {
+      "name": "mutation-select's table dies when a packages row drifts from its make recipe",
+      "why": "A package the target tests but the row omits: edits to its tests stop selecting the target's entries, and CHANGED=1 passes them unseen.",
+      "class": "gate",
+      "source": "scripts/lib/mutation-select.mjs",
+      "find": "'pkg/tls', 'pkg/http/proxy'] },",
+      "replace": "'pkg/tls'] },",
+      "gate": "node-test:scripts/lib/mutation-select.test.mjs",
+      "test": "a MAKE_GATE_INPUTS packages row names exactly the packages its recipe tests",
+      "expect_detail": "disagrees with its recipe"
+    },
+    {
+      "class": "gate",
+      "name": "the runner tests die when a STALE quarantined entry stops failing the run",
+      "why": "Quarantine covers a flaky verdict, not rot: counted as a quarantined miss, an entry whose find no longer matches would exit 0 forever.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      failures++;\n      console.log(`STALE${qTag(m)}`);",
+      "replace": "      missed(m);\n      console.log(`STALE${qTag(m)}`);",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a STALE quarantined entry still fails the run",
+      "expect_detail": "a STALE quarantined entry did not fail the run"
+    },
+    {
+      "class": "gate",
+      "name": "mutation-quarantine.test dies when any number reads as an issue reference",
+      "why": "A quarantine nothing tracks is a silent deletion of the entry from the gate; \"see 191\" must not pass for #191.",
+      "source": "scripts/lib/mutation-quarantine.mjs",
+      "find": "const ISSUE_REF = /(?:^|[^\\w/])#(\\d+)\\b|\\/issues\\/(\\d+)\\b/;",
+      "replace": "const ISSUE_REF = /#?(\\d+)()/;",
+      "gate": "node-test:scripts/lib/mutation-quarantine.test.mjs",
+      "test": "a quarantine with no issue, or not a string, is refused",
+      "expect_detail": "\"see 191\" was accepted"
+    },
+    {
+      "class": "gate",
+      "name": "the cap tests die when the scope is asked for a misspelt Result",
+      "why": "systemctl show leaves an unknown property out of its answer, so a misspelt Result reads every cap kill as the timeout every hang pin records.",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "['--user', 'show', '-p', 'ActiveState', '-p', 'Result', `${unit}.scope`]",
+      "replace": "['--user', 'show', '-p', 'ActiveState', '-p', 'Reslt', `${unit}.scope`]",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a gate the cap kills is reported as killed by the memory cap, and its scope reset",
+      "expect_detail": "a cap kill was not reported as one"
+    },
+    {
+      "class": "gate",
+      "name": "the cap tests die when the scope is asked for without its .scope suffix",
+      "why": "systemctl reads a bare unit name as <name>.service, which is not loaded and answers success, so every cap kill would read as a timeout.",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "['--user', 'show', '-p', 'ActiveState', '-p', 'Result', `${unit}.scope`]",
+      "replace": "['--user', 'show', '-p', 'ActiveState', '-p', 'Result', `${unit}`]",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a gate the cap kills is reported as killed by the memory cap, and its scope reset",
+      "expect_detail": "a cap kill was not reported as one"
+    },
+    {
+      "class": "gate",
+      "name": "the runner tests die when a cap-killed mutant build reads as an ordinary red",
+      "why": "Scored as an ordinary red, a build the cap killed satisfies an empty or loose expect_detail and a runaway build reads KILLED.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "would accept.\n  if (r.capKilled) return { ok: false, detail: r.stderr, capKilled: true };\n",
+      "replace": "would accept.\n",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a mutant build the memory cap kills is scored as a cap kill, not an ordinary red",
+      "expect_detail": "a cap-killed mutant build was scored as an ordinary red"
     }
   ]
 }

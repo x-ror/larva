@@ -22,6 +22,18 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { RUNNER, SOURCE, entry, sourceOf, withTree } from './lib/run-mutations-fixture.mjs';
+import { probeScope } from './lib/mutation-cap.mjs';
+
+// Where a capped scope can be made, the runner puts every gate in one by default
+// (scripts/lib/mutation-cap.mjs), so the cases below run with the wrapper active and the
+// signal path must reach a gate inside it; each SIGTERM/SIGINT case checks the gate
+// really ran in a scope. The uncapped variant keeps the path a machine without a user
+// systemd takes.
+const CAPPED = process.platform === 'linux' && probeScope().ok;
+// In a scope of THAT runner's (lava-mutation-<runner pid>-<n>): these tests may run inside
+// a gate of an outer mutation run, whose own scope every process here is in.
+const inCapScope = (pid, runner) =>
+  readFileSync(`/proc/${pid}/cgroup`, 'utf8').includes(`lava-mutation-${runner}-`);
 
 // A gate that is green on the clean source and, on the mutant, writes its pid to $MARK
 // and then waits far longer than any test: the runner is signalled while it waits.
@@ -41,6 +53,7 @@ function start(dir, env) {
   delete base.MUTATION_OPT;
   delete base.LAVA_OPT;
   delete base.MUTATION_HANG_FLOOR_MS;
+  delete base.MUTATION_MEMORY_MAX;
   delete base.NODE_TEST_CONTEXT;
   const child = spawn(
     process.execPath,
@@ -99,22 +112,35 @@ const pgidOf = (pid) => {
 };
 
 describe('a signalled run', { concurrency: true, skip: process.platform !== 'linux' }, () => {
-  for (const sig of ['SIGTERM', 'SIGINT']) {
-    test(`${sig} mid-gate restores the source, kills the gate and re-raises`, async () => {
+  const variants = [
+    { suffix: '', env: {}, scoped: CAPPED },
+    { suffix: ' (uncapped)', env: { MUTATION_MEMORY_MAX: 'off' }, scoped: false },
+  ];
+  for (const [sig, { suffix, env, scoped }] of ['SIGTERM', 'SIGINT'].flatMap((s) =>
+    variants.map((v) => [s, v]),
+  )) {
+    test(`${sig} mid-gate restores the source, kills the gate and re-raises${suffix}`, async () => {
       await withTree([entry({ gate: 'node-test:fx/slow.test.mjs' })], {}, async (dir) => {
         writeFileSync(join(dir, 'fx', 'slow.test.mjs'), SLOW_GATE);
         execFileSync('git', ['add', '-A'], { cwd: dir });
         execFileSync('git', ['commit', '-qm', 'slow gate'], { cwd: dir });
         const mark = join(dir, '..', `${dir.split('/').pop()}.mark`);
         try {
-          const run = start(dir, { MARK: mark });
+          const run = start(dir, { MARK: mark, ...env });
           const pid = await gatePid(mark, run);
+          const inScope = inCapScope(pid, run.child.pid);
           run.child.kill(sig);
           const { status, signal, out } = await run.done;
           const orphan = !(await goneWithin(pid, 2_000));
           if (orphan) process.kill(pid, 'SIGKILL');
           assert.equal(sourceOf(dir), SOURCE, `${sig} left the mutant in the tree:\n${out}`);
           assert.ok(!orphan, `${sig} left the mutant's gate running (pid ${pid}):\n${out}`);
+          // Checked after the run is over, so a failure here cannot leave it running.
+          assert.equal(
+            inScope,
+            scoped,
+            scoped ? 'the gate did not run in a capped scope' : 'an uncapped gate ran in a scope',
+          );
           // Re-raised, so a parent (make, CI, a shell) sees death by that signal.
           assert.deepEqual(
             { status, signal },
@@ -128,6 +154,43 @@ describe('a signalled run', { concurrency: true, skip: process.platform !== 'lin
       });
     });
   }
+
+  test(
+    "SIGTERM stops a gate's process that left its group, with the scope",
+    { skip: CAPPED ? false : 'no capped scope here (systemd-run --user --scope)' },
+    async () => {
+      // A gate can start a process in a session of its own (setsid, a daemonizing
+      // server): the group kill misses it, the scope does not.
+      const ESCAPES =
+        "import { spawn } from 'node:child_process';\n" +
+        "import { writeFileSync } from 'node:fs';\n" +
+        "import { VALUE } from './src.mjs';\n" +
+        "if (VALUE !== 'expected') {\n" +
+        "  const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600_000)'], {\n" +
+        "    detached: true, stdio: 'ignore' });\n" +
+        '  c.unref();\n' +
+        '  writeFileSync(process.env.MARK, String(c.pid));\n' +
+        '  setTimeout(() => {}, 600_000);\n' +
+        '}\n';
+      await withTree([entry({ gate: 'node-test:fx/escapes.test.mjs' })], {}, async (dir) => {
+        writeFileSync(join(dir, 'fx', 'escapes.test.mjs'), ESCAPES);
+        execFileSync('git', ['add', '-A'], { cwd: dir });
+        execFileSync('git', ['commit', '-qm', 'escaping gate'], { cwd: dir });
+        const mark = join(dir, '..', `${dir.split('/').pop()}.mark`);
+        try {
+          const run = start(dir, { MARK: mark });
+          const pid = await gatePid(mark, run);
+          run.child.kill('SIGTERM');
+          const { out } = await run.done;
+          const orphan = !(await goneWithin(pid, 2_000));
+          if (orphan) process.kill(pid, 'SIGKILL');
+          assert.ok(!orphan, `a process that left the gate's group outlived SIGTERM:\n${out}`);
+        } finally {
+          rmSync(mark, { force: true });
+        }
+      });
+    },
+  );
 
   test('a signal during a C mutation leaves the native archives built from the restored source', async () => {
     // The normal path rebuilds them after the last entry; a run stopped mid-entry would

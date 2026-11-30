@@ -42,6 +42,7 @@ import {
   sourceOf,
   withTree,
   odinStub,
+  fakeSystemd,
 } from './lib/run-mutations-fixture.mjs';
 
 // --report's rows, split into fields; [] when the file was never written.
@@ -380,6 +381,36 @@ process.exitCode = broken ? 1 : 0;
     );
   });
 
+  test("a web: entry's timeout_ms reaches the oracle runner as its case bound, the mutant run only", async () => {
+    // The real runner kills a case's lava at CASE_TIMEOUT_SEC (default 30 s) and still
+    // reports the got: line; a mutant case that never ends waited all 30 s of it.
+    const oracle = fakeOracle('web').replace(
+      "appendFileSync('bin/oracle.log',",
+      "appendFileSync('bin/oracle.log', 'case bound ' + (process.env.CASE_TIMEOUT_SEC ?? 'unset') + ' ' +",
+    );
+    await withOracleTree(
+      'web',
+      [
+        entry({
+          gate: 'web:the-case',
+          expect_detail: 'got:  "THE-MUTANT-OUTPUT"',
+          timeout_ms: 2500,
+        }),
+      ],
+      async (dir, env) => {
+        const { status, out } = await runClean(dir, [], env);
+        assert.equal(
+          oracleLog(dir),
+          'case bound unset web the-case\ncase bound 2.5 web the-case\n',
+          'the entry timeout_ms did not reach the oracle runner as CASE_TIMEOUT_SEC',
+        );
+        assert.match(out, /killed \(FAIL the-case/);
+        assert.equal(status, 0, out);
+      },
+      oracle,
+    );
+  });
+
   test('a red web: gate reports the first differing line, not only the case name', async () => {
     // The runner prints a mismatch as `FAIL <case>` then the first differing line and
     // the mutant's stderr, then a summary table. The verdict kept `FAIL <case>` and the
@@ -435,6 +466,35 @@ process.exitCode = broken ? 1 : 0;
         );
         assert.match(out, /killed \(FAIL a-case\.page/);
         assert.equal(status, 0, out);
+        assert.equal(sourceOf(dir), SOURCE);
+      },
+    );
+  });
+
+  test('a mutant build the memory cap kills is scored as a cap kill, not an ordinary red', async () => {
+    // Through the stand-in systemd: the mutant's `make build` dies as a cap kill does.
+    // Scored as an ordinary red, the visible opt-out (expect_detail '') took it as KILLED.
+    await withOracleTree(
+      'web',
+      [entry({ gate: 'web:the-case', expect_detail: '' })],
+      async (dir, env) => {
+        writeFileSync(
+          join(dir, 'Makefile'),
+          'build:\n\t@mkdir -p bin && if grep -q BROKEN fx/src.mjs; then ' +
+            'touch "$$FAKE_SYSTEMD/$$FAKE_UNIT.oom"; kill -KILL $$$$; fi; cp fx/src.mjs bin/lava\n',
+        );
+        const sd = fakeSystemd(dir);
+        const { status, out } = await runClean(dir, [], {
+          ...env,
+          ...sd.env,
+          MUTATION_MEMORY_MAX: '64M',
+        });
+        assert.match(
+          out,
+          /WRONG REASON\n.*\n\s+got: gate killed by the memory cap/,
+          `a cap-killed mutant build was scored as an ordinary red:\n${out}`,
+        );
+        assert.equal(status, 1, out);
         assert.equal(sourceOf(dir), SOURCE);
       },
     );
@@ -803,6 +863,82 @@ process.exitCode = broken ? 1 : 0;
     });
   });
 
+  // A gate that never goes red: every mutation of the fixture survives it.
+  const BLIND = 'node-test:fx/blind.test.mjs';
+  const blindTree = (mutations, fn) =>
+    withTree(mutations, {}, async (dir) => {
+      writeFileSync(
+        join(dir, 'fx', 'blind.test.mjs'),
+        "import test from 'node:test';\ntest('blind', () => {});\n",
+      );
+      execFileSync('git', ['add', '-A'], { cwd: dir });
+      execFileSync('git', ['commit', '-qm', 'blind gate'], { cwd: dir });
+      return fn(dir);
+    });
+
+  test('a quarantined survivor is printed and counted apart, and does not fail the run', async () => {
+    const q = entry({ gate: BLIND, quarantine: '#191 — survives on 4 cores only' });
+    await blindTree([q], async (dir) => {
+      const { status, out } = await runClean(dir);
+      assert.match(out, /\.\.\. [\d.]+s SURVIVED \[quarantined #191\]/, 'no quarantine tag');
+      assert.match(
+        out,
+        /1 quarantined mutation\(s\) not killed, not counted as failures \(#191\):\n {2}fixture dies/,
+        `the summary did not count the quarantined survivor apart:\n${out}`,
+      );
+      assert.match(out, /mutation gate ok: 0\/0 test\(s\) died as recorded; 1 quarantined/);
+      assert.equal(status, 0, `a quarantined survivor failed the run:\n${out}`);
+      assert.equal(sourceOf(dir), SOURCE);
+    });
+  });
+
+  test('a quarantine covers only its own entry: another survivor still fails the run', async () => {
+    const q = entry({ name: 'quarantined one', gate: BLIND, quarantine: '#191 — flaky' });
+    const plain = entry({ name: 'plain one', gate: BLIND });
+    await blindTree([q, plain], async (dir) => {
+      const { status, out } = await runClean(dir);
+      assert.match(out, /mutation gate FAILED: 1\/1 mutation/, `wrong failure count:\n${out}`);
+      assert.match(out, /1 quarantined mutation\(s\) not killed/);
+      assert.equal(status, 1, `a plain survivor beside a quarantined one passed:\n${out}`);
+    });
+  });
+
+  test('a STALE quarantined entry still fails the run', async () => {
+    // Quarantine covers a flaky verdict, not rot: a find that no longer matches would
+    // otherwise sit in the summary as "quarantined not killed" with exit 0 forever.
+    const q = entry({ find: 'NOT IN THE SOURCE', quarantine: '#191 — flaky' });
+    await withTree([q], {}, async (dir) => {
+      const { status, out } = await runClean(dir);
+      assert.match(out, /STALE \[quarantined #191\]/);
+      assert.match(
+        out,
+        /mutation gate FAILED: 1\//,
+        `a STALE quarantined entry did not fail the run:\n${out}`,
+      );
+      assert.equal(status, 1, out);
+    });
+  });
+
+  test('a quarantined entry that is killed reads as killed, tagged', async () => {
+    await withTree([entry({ quarantine: 'x-ror/larva/issues/191 — flaky' })], {}, async (dir) => {
+      const { status, out } = await runClean(dir);
+      assert.match(out, /killed \[quarantined #191\] \(/);
+      assert.match(out, /mutation gate ok: 1\/1 test\(s\) died as recorded\./);
+      assert.equal(status, 0, out);
+    });
+  });
+
+  test('a quarantine with no issue reference is refused', async () => {
+    for (const quarantine of ['flaky on CI', '', 'see 191', 42]) {
+      await withTree([entry({ quarantine })], {}, async (dir) => {
+        const { status, out } = await runClean(dir);
+        assert.equal(status, 1, `quarantine ${JSON.stringify(quarantine)} was accepted:\n${out}`);
+        assert.match(out, /quarantine/);
+        assert.doesNotMatch(out, /baseline/, 'a refused quarantine still ran a gate');
+      });
+    }
+  });
+
   test('every mutation runs — one failure does not abort the rest', async () => {
     await withTree(
       [entry({ name: 'first' }), entry({ name: 'second', find: 'NOPE' })],
@@ -971,7 +1107,8 @@ test('second is second', () => {
     const { dir, git, base } = makeTwoSourceTree([
       entry(),
       otherEntry({ name: 'an oracle entry', gate: 'web:some-case' }),
-      otherEntry({ name: 'a make entry', gate: 'make:gate' }),
+      // A target with an inputs row: one without is kept on any diff.
+      otherEntry({ name: 'a make entry', gate: 'make:test-bench-pages-smoke' }),
     ]);
     try {
       writeFileSync(join(dir, 'Makefile'), 'build:\n\ttrue\n');
@@ -1217,6 +1354,58 @@ test('second is second', () => {
     );
   });
 
+  test('an odin: gate in a leak-checked package fails on a leak; one outside it does not', async () => {
+    // The stand-in compiler builds a test that "leaks" on the mutant and prints what
+    // core/testing prints for it only when built with FAIL_ON_BAD_MEMORY, as the real
+    // runner does. pkg/a is on the tree's leak list, pkg/b is not.
+    const leak = (pkg) =>
+      entry({
+        name: `${pkg} leak entry`,
+        gate: `odin:${pkg}:main.t`,
+        expect_detail: 'Memory failure in `main.t`',
+      });
+    await withTree([leak('pkg/a'), leak('pkg/b')], {}, async (dir) => {
+      mkdirSync(join(dir, 'scripts'), { recursive: true });
+      writeFileSync(
+        join(dir, 'scripts', 'leak-checked.mk'),
+        '# fixture\nLEAK_CHECKED_PKGS := pkg/x pkg/a\n',
+      );
+      execFileSync('git', ['add', '-A'], { cwd: dir });
+      execFileSync('git', ['commit', '-qm', 'leak list'], { cwd: dir });
+      // What core/testing prints for a leak under the define, as the built test.
+      const leaky = join(dir, 'leaky.sh');
+      writeFileSync(
+        leaky,
+        "#!/bin/sh\necho '[ERROR] Memory failure in `main.t` with 1 leak and 0 bad frees.'\nexit 1\n",
+      );
+      const odin = join(dir, 'odin-leak-stub.sh');
+      writeFileSync(
+        odin,
+        '#!/bin/sh\nfail=\nfor a in "$@"; do case "$a" in\n' +
+          '  -out:*) out="${a#-out:}" ;;\n' +
+          '  -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true) fail=1 ;;\n' +
+          'esac; done\nmkdir -p "$(dirname "$out")"\n' +
+          'if [ -n "$fail" ] && grep -q BROKEN fx/src.mjs; then cp "$(dirname "$0")/leaky.sh" "$out"\n' +
+          `else printf '%s\\n' '#!/bin/sh' 'echo "All tests were successful."' > "$out"; fi\n` +
+          'chmod +x "$out"\n',
+      );
+      chmodSync(odin, 0o755);
+      const { status, out } = await runClean(dir, [], { ODIN: odin });
+      assert.match(
+        out,
+        /pkg\/a leak entry\n\s+\.\.\. [\d.]+s killed \(\[ERROR\] Memory failure/,
+        `a leak-checked package's gate was built without the leak define:\n${out}`,
+      );
+      assert.match(
+        out,
+        /pkg\/b leak entry\n\s+\.\.\. [\d.]+s SURVIVED/,
+        `a package off the leak list was built with the leak define:\n${out}`,
+      );
+      assert.equal(status, 1, out);
+      assert.equal(sourceOf(dir), SOURCE);
+    });
+  });
+
   test('an odin: gate links native archives built from the source it is judging', async () => {
     // pkg/html's tests link the C shim's archive, which scripts/build-native-deps.sh
     // rebuilds when the .c is newer. `odin build` never does: without that step first, a
@@ -1253,6 +1442,53 @@ test('second is second', () => {
         assert.equal(status, 0, out);
       },
     );
+  });
+
+  test("an odin: gate reads past the memory tracker's [ERROR] lines to why the test died", async () => {
+    // Under the leak define (a leak-checked package) a test that panics or crashes still
+    // has allocations live, and core/testing lists each as an [ERROR] line — after the
+    // [FATAL] line that says why, ahead of the "Signal caught:" summary. Read as the
+    // first [ERROR], the detail was an allocation size, and both kinds of entry read
+    // WRONG REASON (jar_uses_only_its_allocator's panic, the html shim's segfault).
+    const TRACKER = '[ERROR] --- [t] <  87.40KiB/ 173.31KiB> < 116.36KiB> (   22/  304) :: main.t';
+    const cases = [
+      ['[FATAL] --- [c.odin:384:p()] panic: mem: panic allocator, .Alloc called', null],
+      [
+        '[FATAL] --- [t] Caught signal to stop test #0 main.t for: Segmentation_Fault.',
+        ' - main.t \tSignal caught: Segmentation_Fault',
+      ],
+    ];
+    for (const [fatal, summary] of cases) {
+      const want = summary ? 'Signal caught: Segmentation_Fault' : 'panic allocator, .Alloc called';
+      await withTree([entry({ gate: 'odin:pkg:main.t', expect_detail: want })], {}, async (dir) => {
+        // The built test, as a file: the lines carry characters a shell line would eat.
+        const died = join(dir, 'died.sh');
+        writeFileSync(
+          died,
+          '#!/bin/sh\ncat <<"EOF"\n' +
+            [fatal, TRACKER, summary ?? ''].join('\n') +
+            '\nEOF\nexit 1\n',
+        );
+        const odin = join(dir, 'odin-died-stub.sh');
+        writeFileSync(
+          odin,
+          '#!/bin/sh\nfor a in "$@"; do case "$a" in -out:*) out="${a#-out:}" ;; esac; done\n' +
+            'mkdir -p "$(dirname "$out")"\n' +
+            'if grep -q BROKEN "$(dirname "$0")/fx/src.mjs"; then cp "$(dirname "$0")/died.sh" "$out"\n' +
+            `else printf '%s\\n' '#!/bin/sh' 'echo "All tests were successful."' > "$out"; fi\n` +
+            'chmod +x "$out"\n',
+        );
+        chmodSync(odin, 0o755);
+        const { status, out } = await runClean(dir, [], { ODIN: odin });
+        // Read as why, the tracker's line gave WRONG REASON with it as the got: line.
+        assert.match(
+          out,
+          /\.\.\. [\d.]+s killed \(/,
+          `the tracker's line was read as why the test died:\n${out}`,
+        );
+        assert.equal(status, 0, out);
+      });
+    }
   });
 
   test('an odin: gate reports a runtime assertion by its [FATAL] line', async () => {
