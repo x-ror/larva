@@ -5820,6 +5820,16 @@
       "expect_detail": "FAIL h2: served 0 HTTP/2 streams, want 10"
     },
     {
+      "name": "test-fetch-html-smoke dies when lava takes an origin its trust store does not know",
+      "why": "Every other run names the CA the tests trust; lava once started by trusting it whatever SSL_CERT_FILE said, and only a run under another store can see that.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tSSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, nil)\n",
+      "replace": "",
+      "gate": "make:test-fetch-html-smoke",
+      "expect_detail": "FAIL SSL_CERT_FILE: exit 0"
+    },
+    {
       "name": "request_headers_match_chrome_158 dies when fetch()'s field order is not Chrome's",
       "why": "A server that fingerprints header order reads User-Agent before Sec-CH-UA-Platform as a non-Chrome client on every fetch() and XHR.",
       "class": "parity",
@@ -7878,7 +7888,7 @@
       "why": "An untagged test init runs in lava: one replaced the trust store with the test CA at startup.",
       "class": "gate",
       "source": "scripts/lib/odin-graph-check.mjs",
-      "find": "isTest && INIT_PROC.test(source) && !TEST_TAG.test(source)",
+      "find": "isTest && INIT_PROC.test(source) && !testOnly(source)",
       "replace": "false",
       "gate": "node-test:scripts/check-odin-graph.test.mjs",
       "test": "test-init: a test file's init proc without #+test",

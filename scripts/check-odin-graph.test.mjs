@@ -100,6 +100,25 @@ test("test-init: a test file's init proc without #+test", () => {
     );
     assert.deepEqual(run('#+test\n', attr), [], `a tagged ${attr} was reported`);
   }
+  for (const attr of [
+    '@(\n\tinit,\n)',
+    '@(private) @(init)',
+    'when true {\n\t@(init)',
+    '/* c */ @ (init)',
+  ]) {
+    assert.deepEqual(run('', attr), ['test-init pkg/low/x_test.odin'], `${attr} was missed`);
+  }
+  // A tag below the package clause, or in a comment, is not one.
+  assert.deepEqual(
+    run('', 'X :: `\n#+test\n`\n@(init)'),
+    ['test-init pkg/low/x_test.odin'],
+    'a tag below the package clause counted',
+  );
+  assert.deepEqual(
+    run('/*\n#+test\n*/\n', '@(init)'),
+    ['test-init pkg/low/x_test.odin'],
+    'a tag in a comment counted',
+  );
   assert.deepEqual(run('', '@(private = "file")'), []);
   // A production file's init is production's.
   assert.deepEqual(check({ 'pkg/low/x.odin': src('', '@(init)') }), []);
