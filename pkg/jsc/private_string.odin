@@ -123,16 +123,16 @@ when ODIN_OS == .Linux {
 		}
 	}
 
-	// string_bridge_latched_off reports whether ensure_resolved reached a
-	// DEFINITIVE negative verdict on this thread — a missing symbol or an ABI
-	// self-test mismatch, as opposed to a transient allocation failure inside a
-	// later call. host_function.odin consults it: create_raw builds its name
-	// through this bridge, so once the bridge is latched off every host-probe
+	// string_layout_latched_off reports whether ensure_resolved reached a
+	// DEFINITIVE negative verdict on the string layout on this thread — a missing
+	// symbol or an ABI mismatch, as opposed to a transient allocation failure inside
+	// a later call. host_function.odin consults it: create_raw passes its name
+	// through string_as_wtf, so once the layout is latched off every host-probe
 	// retry is doomed and ensure_host should latch its own flag instead of
 	// re-probing on every injection.
-	string_bridge_latched_off :: proc() -> bool {
+	string_layout_latched_off :: proc() -> bool {
 		ensure_resolved()
-		return !g_ok
+		return !g_read_ok
 	}
 
 	// self_test round-trips known 8-bit and 16-bit content through the private
@@ -508,28 +508,21 @@ when ODIN_OS == .Linux {
 		return chars[:length], true
 	}
 
-	// wtf_string_impl_from_ascii builds a bare WTF::StringImpl* (refcount 1) from
-	// ASCII text, for passing as `const WTF::String&` to other private-ABI calls
-	// (a String is one StringImpl*). The caller's ref is deliberately never
-	// dereffed — callees take their own refs, so hand this only to bounded,
-	// process-lifetime uses (e.g. host function names).
+	// string_as_wtf borrows `str` as a `const WTF::String&` for other private-ABI calls:
+	// a pointer to the String inside it (a String is one StringImpl*). Valid while the
+	// caller holds `str`; a callee that keeps the string takes its own reference. nil when
+	// the OpaqueJSString layout is unverified, or `str` holds no string (what
+	// JSStringCreateWithUTF8CString returns for invalid UTF-8).
 	@(private)
-	wtf_string_impl_from_ascii :: proc(s: string) -> (impl: rawptr, ok: bool) {
+	string_as_wtf :: proc(str: JSStringRef) -> ^rawptr {
 		ensure_resolved()
 
-		if !g_ok || len(s) == 0 {
-			return nil, false
+		if !g_read_ok || str == nil {
+			return nil
 		}
 
-		span: Wtf_Span8
-		g_create8(&impl, c.size_t(len(s)), &span)
-
-		if impl == nil || span.data == nil || int(span.size) != len(s) {
-			return nil, false
-		}
-
-		copy(span.data[:len(s)], s)
-		return impl, true
+		slot := (^rawptr)(uintptr(str) + OPAQUE_STRING_IMPL_OFFSET)
+		return slot^ != nil ? slot : nil
 	}
 
 	// string_alloc8 allocates an n-character 8-bit (Latin-1) JSC string and

@@ -2,6 +2,7 @@ package jsc
 
 import "core:c"
 import "core:os"
+import "core:strings"
 
 // Native functions registered through JSC's internal host-call convention
 // instead of the C API's callback objects. A C-API callback
@@ -156,15 +157,23 @@ when ODIN_OS == .Linux {
 		arity: int,
 		ctor: rawptr = nil,
 	) -> JSObjectRef {
-		impl, name_ok := wtf_string_impl_from_ascii(name)
+		c_name, err := strings.clone_to_cstring(name, context.temp_allocator)
 
-		if !name_ok {
+		if err != nil {
 			return nil
 		}
 
 		vm := JSContextGetGroup(ctx)
 
 		if vm == nil {
+			return nil
+		}
+
+		js_name := JSStringCreateWithUTF8CString(c_name)
+		wtf_name := string_as_wtf(js_name)
+
+		if wtf_name == nil {
+			JSStringRelease(js_name)
 			return nil
 		}
 
@@ -176,13 +185,17 @@ when ODIN_OS == .Linux {
 			vm,
 			rawptr(ctx),
 			c.uint(arity),
-			&impl,
+			wtf_name,
 			transmute(rawptr)fn,
 			0,
 			0,
 			ctor != nil ? ctor : transmute(rawptr)fn,
 			nil,
 		)
+		// The function holds its own reference. Dropped under the lock: were this the
+		// last one to a string JSC has made an atom, freeing it edits the thread's atom
+		// table, which is the VM's only while the lock is held.
+		JSStringRelease(js_name)
 		g_host_lock_dtor(&holder)
 		return JSObjectRef(fptr)
 	}
@@ -193,7 +206,7 @@ when ODIN_OS == .Linux {
 	// g_host_checked latches only on a DEFINITIVE verdict — a symbol this JSC does
 	// not export, or a probe/self-test mismatch. Those are facts about the linked
 	// library and cannot change for the life of the process. A TRANSIENT failure
-	// (create_raw returning nil because a WTF allocation failed) proves nothing and
+	// (create_raw returning nil because an allocation failed) proves nothing and
 	// leaves the flag unset, so the next injection retries: CLAUDE.md §4, and the
 	// same rule the sibling private_string.odin states explicitly at string_alloc8
 	// ("Transient create/tryCreate failures return ok=false for this call only —
@@ -254,17 +267,17 @@ when ODIN_OS == .Linux {
 		fn := create_raw(ctx, "__lava_hostcall_probe", host_probe, 2)
 
 		if fn == nil {
-			// Two distinct causes, only one transient. create_raw builds its name
-			// through the private string bridge; if THAT probe latched off (missing
-			// symbol / ABI self-test mismatch — the same JSC-upgrade scenario as the
+			// Two distinct causes, only one transient. create_raw passes its name
+			// through the private string layout; if THAT probe latched off (missing
+			// symbol / ABI mismatch — the same JSC-upgrade scenario as the
 			// dlsym miss above), every retry is doomed, so latch: definitive.
-			if string_bridge_latched_off() {
-				debug_log("hostfn: create_raw nil (string bridge latched off)")
+			if string_layout_latched_off() {
+				debug_log("hostfn: create_raw nil (string layout latched off)")
 				g_host_checked = true
 				return
 			}
 
-			// Otherwise a WTF string-impl or GC-cell allocation failed. Nothing about
+			// Otherwise a name or GC-cell allocation failed. Nothing about
 			// the ABI was disproved, so do NOT latch — this call falls back, the next
 			// injection tries again. Neither arm here is pinnable by an in-repo test
 			// (both need a fault injected inside JSC itself); accepted untested.
@@ -308,6 +321,8 @@ when ODIN_OS == .Linux {
 	// callers must fall back to JSObjectMakeFunctionWithCallback.
 	//
 	// Params:
+	//   name           UTF-8; becomes `.name`. Cut at an embedded NUL; invalid UTF-8 gives
+	//                  ok=false.
 	//   ctor           What `new` runs: nil reuses `fn` (the long-standing default),
 	//                  otherwise this native, which finds new.target in the frame's
 	//                  `this` slot (JSC passes it there to a native constructor).

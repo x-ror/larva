@@ -210,10 +210,10 @@ runner_churn_with_retirement_keeps_fds_flat_and_rss_bounded :: proc(t: ^testing.
 		// The warm-up has retired VMs several times, so first-touch growth is behind it.
 		retire_churn_to(&runner, &c, RETIRE_CHURN_WARMUP)
 		fds_warm := testutil.fd_census()
-		rss_warm := int(os_process_rss_bytes())
+		rss_warm := int(testutil.process_rss_bytes())
 		retire_churn_to(&runner, &c, RETIRE_CHURN_PAGES)
 		fds_end := testutil.fd_census()
-		rss_end := int(os_process_rss_bytes())
+		rss_end := int(testutil.process_rss_bytes())
 		_, created, retired := vm_pool_stats(&runner.pool)
 		kept := len(runner.pool.vms)
 		page_runner_destroy(&runner)

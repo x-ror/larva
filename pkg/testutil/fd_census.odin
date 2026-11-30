@@ -1,12 +1,12 @@
 // Package testutil holds what the Odin tests of more than one package share: today the
 // descriptor census and the runner's thread count, which both pkg/runtime's and
-// pkg/adapters' tests read. Tests live in the package they test, and Odin has no way
+// pkg/adapters' tests read, and the process's RSS, which pkg/runtime's and pkg/jsc's do. Tests live in the package they test, and Odin has no way
 // for one package's *_test.odin files to see another's, so a shared helper needs a
 // package of its own. It is a leaf (core: imports only) and only *_test.odin files
 // import it, so nothing outside the tests reaches it; a helper one package's tests use
 // stays in that package's own test files.
 //
-// Linux-only: the census reads /proc/self/fd.
+// Linux-only: they read /proc/self.
 #+build linux
 package testutil
 

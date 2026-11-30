@@ -23,7 +23,8 @@ Layering (never blur it):
 | Test helpers             | `pkg/testutil`         | what several packages' Odin tests share; tests import it    |
 
 Which package may import which is `LAYERS` in `scripts/lib/odin-graph-check.mjs`;
-`make check` fails on an import outside it, and on an allowed edge nothing uses.
+`make check` fails on an import outside it, on an allowed edge nothing uses, and on
+an `@(init)` or `@(fini)` in a test file without `#+test` (§6).
 Adding an edge is a structural change.
 
 ---
@@ -426,6 +427,9 @@ behavior is unverified, not passing.
 - An assertion inside a callback or a promise reaction needs a sentinel that fails the
   test when the callback never ran.
 - A test never reads a source file to assert on its text.
+- A `_test.odin` file with an `@(init)` or `@(fini)` proc is tagged `#+test`: `odin build`
+  compiles test files too, so without the tag the proc runs in `lava` (#207). Other test
+  files stay untagged, because `make check` does not type-check a tagged one.
 - A sleep is a last resort, and carries a comment saying what it waits for and why
   no signal exists.
 - A recorded mutation's `expect_detail` is the failing assertion's message (or an
