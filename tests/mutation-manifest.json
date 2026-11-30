@@ -5820,6 +5820,16 @@
       "expect_detail": "FAIL h2: served 0 HTTP/2 streams, want 10"
     },
     {
+      "name": "test-fetch-html-smoke dies when lava takes an origin its trust store does not know",
+      "why": "Every other run names the CA the tests trust; lava once started by trusting it whatever SSL_CERT_FILE said, and only a run under another store can see that.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tSSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, nil)\n",
+      "replace": "",
+      "gate": "make:test-fetch-html-smoke",
+      "expect_detail": "FAIL SSL_CERT_FILE: exit 0"
+    },
+    {
       "name": "request_headers_match_chrome_158 dies when fetch()'s field order is not Chrome's",
       "why": "A server that fingerprints header order reads User-Agent before Sec-CH-UA-Platform as a non-Chrome client on every fetch() and XHR.",
       "class": "parity",
@@ -7874,6 +7884,17 @@
       "expect_detail": "a test import kept the edge alive"
     },
     {
+      "name": "check-odin-graph fixtures die when a test file's init proc needs no #+test",
+      "why": "An untagged test init runs in lava: one replaced the trust store with the test CA at startup.",
+      "class": "gate",
+      "source": "scripts/lib/odin-graph-check.mjs",
+      "find": "isTest && INIT_PROC.test(source) && !testOnly(source)",
+      "replace": "false",
+      "gate": "node-test:scripts/check-odin-graph.test.mjs",
+      "test": "test-init: a test file's init proc without #+test",
+      "expect_detail": "an untagged @(init) was not reported"
+    },
+    {
       "name": "check-odin-graph CLI dies when violations exit 0",
       "why": "make check reads only the exit status.",
       "class": "gate",
@@ -8113,6 +8134,86 @@
       "replace": "\tcase SSL_ERROR_ZERO_RETURN:\n\t\treturn .Failed\n",
       "gate": "odin:pkg/http:larva_http.tls_body_to_close_ends_with_a_close_notify",
       "expect_detail": "close_notify: None TLS"
+    },
+    {
+      "name": "handshake_refuses_a_certificate_it_cannot_verify dies when the peer is not verified",
+      "why": "Any certificate would do: whoever is on the path reads and rewrites every https page and its cookies.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tSSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, nil)\n",
+      "replace": "",
+      "gate": "odin:pkg/tls:lava_tls.handshake_refuses_a_certificate_it_cannot_verify",
+      "expect_detail": "an untrusted certificate at verify.larva.test: want Failed (verify 20), got Ok"
+    },
+    {
+      "name": "handshake_refuses_a_certificate_it_cannot_verify dies when the host name is not checked",
+      "why": "Any site's valid certificate would do for any other: a certificate for a domain of one's own is free.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": " || SSL_set1_host(ssl, chost) != 1",
+      "replace": "",
+      "gate": "odin:pkg/tls:lava_tls.handshake_refuses_a_certificate_it_cannot_verify",
+      "expect_detail": "a trusted certificate at other.larva.test: want Failed (verify 62), got Ok"
+    },
+    {
+      "name": "handshake_refuses_a_certificate_it_cannot_verify dies when an IP literal is not checked",
+      "why": "https://<ip>/ takes another path through new_client than a name; without its check any trusted certificate would do there.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "if X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), chost) != 1 {",
+      "replace": "if false {",
+      "gate": "odin:pkg/tls:lava_tls.handshake_refuses_a_certificate_it_cannot_verify",
+      "expect_detail": "a trusted certificate at 192.0.2.2: want Failed (verify 64), got Ok"
+    },
+    {
+      "name": "a_session_does_not_vouch_for_another_host dies when a host is offered any host's session",
+      "why": "A resumed handshake carries no certificate: a session offered to another host lets the two share one verification.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tif sess, ok := cache.sessions[host]; ok {\n\t\tSSL_set_session",
+      "replace": "\tfor _, sess in cache.sessions {\n\t\tSSL_set_session",
+      "gate": "odin:pkg/tls:lava_tls.a_session_does_not_vouch_for_another_host",
+      "expect_detail": "another host, over the first one's session: want refused, got"
+    },
+    {
+      "name": "a_session_does_not_vouch_for_another_host dies when a resumption turns verification off",
+      "why": "A resumed handshake has no certificate to verify, which is not a reason to stop verifying: whoever is on the path ignores the ticket and answers with a certificate of their own.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "\t\tSSL_set_session(ssl, sess)\n",
+      "replace": "\t\tSSL_set_session(ssl, sess)\n\t\tSSL_CTX_set_verify(g_tls_ctx, 0, nil)\n",
+      "gate": "odin:pkg/tls:lava_tls.a_session_does_not_vouch_for_another_host",
+      "expect_detail": "same host, a server that ignores the session: want refused (verify 20), got"
+    },
+    {
+      "name": "a_session_does_not_vouch_for_another_host dies when an IP literal is offered a host's session",
+      "why": "An IP literal has no name to key a session by: offered any, it is verified against nothing.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "\tif host_is_ip(host) {\n",
+      "replace": "\tif host_is_ip(host) {\n\t\tif cache != nil {\n\t\t\tfor _, sess in cache.sessions {\n\t\t\t\tSSL_set_session(ssl, sess)\n\t\t\t}\n\t\t}\n\n",
+      "gate": "odin:pkg/tls:lava_tls.a_session_does_not_vouch_for_another_host",
+      "expect_detail": "192.0.2.2: want Failed, not resumed, got"
+    },
+    {
+      "name": "a_host_that_cannot_be_checked_gets_no_connection dies when a refused address is not a setup failure",
+      "why": "core:net and BoringSSL disagree on what an address is; ignoring BoringSSL's refusal leaves a connection whose certificate is checked against no host.",
+      "class": "security",
+      "source": "pkg/tls/tls.odin",
+      "find": "X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), chost) != 1",
+      "replace": "X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), chost) == 99",
+      "gate": "odin:pkg/tls:lava_tls.a_host_that_cannot_be_checked_gets_no_connection",
+      "expect_detail": "192.0.2.9.: client_init made a connection"
+    },
+    {
+      "name": "tls_verifies_the_url_host_through_a_tunnel dies when the certificate is checked against a fixed host",
+      "why": "Checked against what the socket is connected to, every origin behind a proxy would pass with a certificate for the proxy.",
+      "class": "security",
+      "source": "pkg/http/transfer_linux.odin",
+      "find": "uintptr(t.fd), t.url.host,",
+      "replace": "uintptr(t.fd), \"127.0.0.1\",",
+      "gate": "odin:pkg/http:larva_http.tls_verifies_the_url_host_through_a_tunnel",
+      "expect_detail": "https://other.larva.test: want TLS, got None"
     },
     {
       "name": "cpu_budget_is_cleared_on_release dies when vm_acquire keeps the kill",

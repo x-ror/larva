@@ -15,7 +15,8 @@
 // h2-only TLS origin (node:http2, allowHTTP1 off), which a client that did not offer
 // h2 by ALPN could not reach at all. lava trusts that origin's certificate through
 // SSL_CERT_FILE, pointed at pkg/http's test CA; the HTTP/2 side counts the streams it
-// served, so a pass cannot come from any other protocol.
+// served, so a pass cannot come from any other protocol. One run more, under an empty
+// trust store, must be refused.
 //
 // Not in `make test`: it binds 127.0.0.1 ports, as test-fetch-smoke does. Needs
 // bin/lava and node (zlib for gzip, brotli and zstd), not Chrome.
@@ -136,6 +137,27 @@ for (const { job, run } of results) {
     }
   }
 }
+// The trust store is the operator's: under an empty one, no page.
+// Every run above names the CA the tests trust, so a lava that trusted it whatever
+// SSL_CERT_FILE says would pass them all.
+const [strictName, strictCoding] = CHECKS[0];
+const servedBefore = h2Streams;
+const strict = await run(
+  LAVA,
+  ['fetch', `https://127.0.0.1:${h2port}/go/${strictName}/${strictCoding}`],
+  { env: { ...process.env, SSL_CERT_FILE: '/dev/null' }, timeoutMs: 15_000 },
+);
+const strictErr = strict.stderr.toString('utf8');
+// The TLS refusal and nothing else: a crash or a usage error serves no page either.
+if (strict.status !== 1 || !/^lava fetch: TLS$/m.test(strictErr) || h2Streams !== servedBefore) {
+  failed++;
+  const streams = h2Streams - servedBefore;
+  console.log(
+    `FAIL SSL_CERT_FILE: exit ${strict.status}, ${streams} streams, want a TLS refusal\n${strictErr}`,
+  );
+} else {
+  console.log('PASS SSL_CERT_FILE: under an empty trust store the origin is refused');
+}
 server.close();
 h2server.close();
 // Two streams per check (the redirect and the page), each on its own connection.
@@ -143,6 +165,6 @@ if (h2Streams !== 2 * CHECKS.length) {
   failed++;
   console.log(`FAIL h2: served ${h2Streams} HTTP/2 streams, want ${2 * CHECKS.length}`);
 }
-const total = ORIGINS.length * CHECKS.length;
+const total = ORIGINS.length * CHECKS.length + 1;
 console.log(`fetch html smoke: ${total - failed} pass, ${failed} fail`);
 process.exit(failed ? 1 : 0);

@@ -121,6 +121,21 @@ export function odinImports(source) {
   return out;
 }
 
+// `odin build` compiles a _test.odin file like any other; what it leaves out is a file
+// tagged #+test. Unreferenced procedures are dropped, but an init proc is called at
+// startup: one that set SSL_CERT_FILE for pkg/http's tests ran in lava, which then trusted
+// the test CA and ignored the operator's.
+//
+// Matched anywhere, comments included: a false hit costs a tag, a miss costs the above.
+// Not seen: a global whose initializer calls something (`@(require) g := f()`).
+const INIT_PROC = /@\s*\([^)]*\b(?:init|fini)\b|@\s*(?:init|fini)\b/;
+
+// Whether the file is tagged #+test: the tag counts only above the package clause.
+function testOnly(source) {
+  const head = source.slice(0, Math.max(source.search(/^package\b/m), 0));
+  return /^#\+test\s*$/m.test(head.replace(/\/\*[\s\S]*?\*\//g, ''));
+}
+
 /** Every violation in the tree at `root`: `{ rule, where, msg }`. */
 export function checkOdinGraph(root, layers = LAYERS) {
   const violations = [];
@@ -139,7 +154,11 @@ export function checkOdinGraph(root, layers = LAYERS) {
   for (const file of files) {
     const pkg = packageOf(file);
     const isTest = file.endsWith('_test.odin');
-    for (const { path, line } of odinImports(readFileSync(join(root, file), 'utf8'))) {
+    const source = readFileSync(join(root, file), 'utf8');
+    if (isTest && INIT_PROC.test(source) && !testOnly(source)) {
+      add('test-init', file, '@(init)/@(fini) in a test file without #+test runs in every build');
+    }
+    for (const { path, line } of odinImports(source)) {
       const where = `${file}:${line}`;
       // No collection is a relative path, which reaches a package under a name the
       // table cannot see.

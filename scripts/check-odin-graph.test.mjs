@@ -83,6 +83,47 @@ test('relative: an import without a collection', () => {
   assert.deepEqual(check({ 'pkg/high/x.odin': src }), ['relative pkg/high/x.odin:2']);
 });
 
+test("test-init: a test file's init proc without #+test", () => {
+  const src = (tag, attr) => `#+build linux\n${tag}package low\n\n${attr}\nf :: proc() {}\n`;
+  const run = (tag, attr) => check({ 'pkg/low/x_test.odin': src(tag, attr) });
+  for (const attr of [
+    '@(init)',
+    '@(init, private = "file")',
+    '@(private = "file", init)',
+    '@init',
+    '@(fini)',
+  ]) {
+    assert.deepEqual(
+      run('', attr),
+      ['test-init pkg/low/x_test.odin'],
+      `an untagged ${attr} was not reported`,
+    );
+    assert.deepEqual(run('#+test\n', attr), [], `a tagged ${attr} was reported`);
+  }
+  for (const attr of [
+    '@(\n\tinit,\n)',
+    '@(private) @(init)',
+    'when true {\n\t@(init)',
+    '/* c */ @ (init)',
+  ]) {
+    assert.deepEqual(run('', attr), ['test-init pkg/low/x_test.odin'], `${attr} was missed`);
+  }
+  // A tag below the package clause, or in a comment, is not one.
+  assert.deepEqual(
+    run('', 'X :: `\n#+test\n`\n@(init)'),
+    ['test-init pkg/low/x_test.odin'],
+    'a tag below the package clause counted',
+  );
+  assert.deepEqual(
+    run('/*\n#+test\n*/\n', '@(init)'),
+    ['test-init pkg/low/x_test.odin'],
+    'a tag in a comment counted',
+  );
+  assert.deepEqual(run('', '@(private = "file")'), []);
+  // A production file's init is production's.
+  assert.deepEqual(check({ 'pkg/low/x.odin': src('', '@(init)') }), []);
+});
+
 test('stale: an edge no source uses, a test file not counting', () => {
   const overrides = {
     'pkg/high/high.odin': 'package high\n',

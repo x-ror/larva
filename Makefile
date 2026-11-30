@@ -134,7 +134,8 @@ check: check-odin-graph check-cli check-runtime
 	$(ODIN) check scripts/record-alps
 
 # Which package may import which (scripts/lib/odin-graph-check.mjs, LAYERS): the compiler
-# rejects an import cycle and nothing else.
+# rejects an import cycle and nothing else. Also that a test file's @(init) carries #+test,
+# without which it runs in lava.
 check-odin-graph:
 	node scripts/check-odin-graph.mjs
 
