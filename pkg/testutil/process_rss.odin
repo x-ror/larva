@@ -1,16 +1,15 @@
 #+build linux
-package lava_runtime
+package testutil
 
 import "core:os"
 import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 
-// os_process_rss_bytes backs process.memoryUsage().rss: the resident page count from
-// /proc/self/statm times the page size. 0 when /proc is unreadable — memoryUsage
-// reports a number either way. The node:os natives it used to sit beside are gone
-// with the Node profile; process stays until the surface itself does.
-os_process_rss_bytes :: proc() -> u64 {
+// process_rss_bytes is this process's resident set: the resident page count from
+// /proc/self/statm times the page size, 0 when it cannot be read. Process-wide, so like
+// fd_census it means something on one runner thread only.
+process_rss_bytes :: proc() -> u64 {
 	data, err := os.read_entire_file("/proc/self/statm", context.temp_allocator)
 
 	if err != os.ERROR_NONE || len(data) == 0 {

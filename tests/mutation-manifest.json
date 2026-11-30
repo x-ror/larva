@@ -5993,6 +5993,36 @@
       "expect_detail": "host_throw claimed it raised a nil exception"
     },
     {
+      "name": "host_function_churn_frees_the_names dies when create_raw keeps its reference to the name",
+      "why": "Every page makes host functions, and a name whose reference is never dropped outlives the page, its VM and the runtime: 25 strings a page before this was fixed (create_raw calls in bench/pages, 8 pages against 16).",
+      "class": "lifetime",
+      "source": "pkg/jsc/host_function.odin",
+      "find": "\t\tJSStringRelease(js_name)\n\t\tg_host_lock_dtor(&holder)\n",
+      "replace": "\t\tg_host_lock_dtor(&holder)\n",
+      "gate": "odin:pkg/jsc:jsc.host_function_churn_frees_the_names",
+      "expect_detail": "their names were not freed"
+    },
+    {
+      "name": "host_function_keeps_its_name dies when a 128-byte name is put in the 128-byte buffer",
+      "why": "The buffer holds a name and its NUL: a name that fills it exactly loses its last byte.",
+      "class": "lifetime",
+      "source": "pkg/jsc/host_function.odin",
+      "find": "\t\tif len(name) < len(buf) {\n",
+      "replace": "\t\tif len(name) <= len(buf) {\n",
+      "gate": "odin:pkg/jsc:jsc.host_function_keeps_its_name",
+      "expect_detail": "reports another name"
+    },
+    {
+      "name": "host_function_keeps_its_name dies when a long name is cloned into the caller's temp arena",
+      "why": "The temp arena is freed once a tick, so a caller making many functions in one turn would grow it.",
+      "class": "lifetime",
+      "source": "pkg/jsc/host_function.odin",
+      "find": "strings.clone_to_cstring(name)\n",
+      "replace": "strings.clone_to_cstring(name, context.temp_allocator)\n",
+      "gate": "odin:pkg/jsc:jsc.host_function_keeps_its_name",
+      "expect_detail": "host_function_create declined"
+    },
+    {
       "name": "fetch_times_out_while_the_body_decodes fails instead of hanging when on_done never releases the busy pool",
       "why": "Until the gate is released every pool worker is parked and eventloop.run never returns; without the watchdog this mutation hung the suite (killed at 40 s, one local run).",
       "class": "gate",

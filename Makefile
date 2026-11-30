@@ -123,7 +123,7 @@ sdk-diff:
 	@ODIN=$(ODIN) node scripts/sdk-diff.mjs --to $(TO)
 
 check: check-odin-graph check-cli check-runtime
-	$(ODIN) check pkg/jsc -no-entry-point
+	$(ODIN) check pkg/jsc -no-entry-point -collection:lava=.
 	# bench/pages is report-only and nothing else compiles it; without this a runtime
 	# API change breaks it silently (#26 did, by making the CPU budget mandatory).
 	$(ODIN) check bench/pages -collection:lava=.
@@ -445,7 +445,7 @@ fmt:
 		for d in cmd/lava pkg/jsc pkg/runtime pkg/eventloop pkg/html pkg/http pkg/session pkg/tls pkg/profile pkg/adapters pkg/testutil bench/pages bench/html bench/jsc-vm; do $(ODINFMT) -w $$d >/dev/null; done; \
 	else echo 'make fmt: odinfmt not found; set ODINFMT=/path/to/odinfmt'; fi
 	$(ODIN) strip-semicolon cmd/lava -collection:lava=.
-	$(ODIN) strip-semicolon pkg/jsc -no-entry-point
+	$(ODIN) strip-semicolon pkg/jsc -no-entry-point -collection:lava=.
 	clang-format -i pkg/jsc/*.cpp pkg/html/shim/*.c
 	# Multi-line blocks after if/else/for and blank lines around if: no formatter does
 	# either (scripts/fmt-if.mjs). Run after odinfmt, whose convert_do makes the braces.
