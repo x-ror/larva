@@ -25,7 +25,7 @@ endif
 SOURCE ?= console.log('hello from Lava')
 FILE ?=
 
-.PHONY: test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-odin-graph check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation check-jsc check-native native-deps test test-all test-odin-serial test-odin test-cli-odin test-adapters-odin test-jsc-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve-smoke test-bench-pages-smoke bench-pages bench-html
+.PHONY: test-stdio test-web record-web test-dom record-dom help env sdk-diff test-one bootstrap-windows-deps build run eval check check-odin-graph check-cli check-runtime check-js fix-js check-md fix-md check-actions check-primordials test-scripts test-mutation test-mutation-cap check-jsc check-native native-deps test test-all test-odin-serial test-odin test-cli-odin test-adapters-odin test-jsc-odin test-eventloop-odin test-runtime-odin test-html-odin test-http-odin bench bench-gate fmt clean test-fetch-html-smoke test-page-fetch-h2-smoke test-serve-smoke test-bench-pages-smoke bench-pages bench-html
 
 help:
 	@printf '%s\n' 'Lava commands'
@@ -75,7 +75,8 @@ help:
 	@printf '%s\n' '  make test-dom           lava html tree/serialization vs Chrome recordings (tests/dom hand cases)'
 	@printf '%s\n' '  make record-dom [CASES=a b]  Re-record tests/dom cases in headless Chrome (html5lib-…: chrome.jsonl)'
 	@printf '%s\n' '  make test-scripts       node:test over scripts/ and runtime/ (also inside check-js)'
-	@printf '%s\n' '  make test-mutation      Mutation gate (CHANGED=1: only what the diff affects; FILTER=name; REPORT=x.tsv)'
+	@printf '%s\n' '  make test-mutation      Mutation gate (CHANGED=1: only what the diff affects; FILTER=name; REPORT=x.tsv; MUTATION_MEMORY_MAX=8G)'
+	@printf '%s\n' '  make test-mutation-cap  The memory cap against real cgroup OOM kills (opt-in; needs systemd-run --user)'
 	@printf '%s\n' ''
 	@printf '%s\n' 'Smokes (bind local ports)'
 	@printf '%s\n' '  make test-fetch-html-smoke  lava fetch (redirect, coding, charset) vs tests/dom recordings'
@@ -222,12 +223,25 @@ test-scripts:
 # the runner prints where the time went, by gate kind.
 #   make test-mutation FILTER=clone   # substring match on the entry name
 #   make test-mutation CHANGED=1      # only entries the diff vs origin/master can affect
+#                                     # (what each gate reads: scripts/lib/mutation-select.mjs)
 #   MUTATION_OPT=speed                # mutant builds default to -o:none; this restores the old cost
 #   node scripts/run-mutations.mjs --list
 #   MUTATION_TIMEOUT_MS=N             # default per-gate timeout ms (default 120000); hang pins use manifest timeout_ms
 #                                     # cut sooner at a baseline-scaled bound (scripts/lib/hang-bound.mjs)
 #   make test-mutation SHARD=2/3      # one of N disjoint slices (CI runs three side by side)
 #   make test-mutation REPORT=m.tsv   # also one TSV row per entry: index, name, gate, verdict, seconds, detail
+#   MUTATION_MEMORY_MAX=8G            # cgroup cap per gate via systemd-run --user --scope (default 8G;
+#                                     # off disables; uncapped, with one line, where systemd-run cannot)
+# A manifest entry may be quarantined ("#N — reason"): it runs and prints its verdict,
+# but a miss of it does not fail the run.
+# The memory cap's real-kernel cases (scripts/run-mutations.cap.test.mjs): each makes the
+# kernel OOM-kill a process in a 64M scope, which the desktop reports as low memory, so
+# the default suite drives those paths through a stand-in systemd instead and this target
+# is opt-in. Needs a working `systemd-run --user --scope`; the cases skip, saying so,
+# without one.
+test-mutation-cap:
+	MUTATION_REAL_CAP_TESTS=1 node --test scripts/run-mutations.cap.test.mjs
+
 test-mutation: build
 	@node scripts/run-mutations.mjs $(if $(FILTER),'--filter=$(FILTER)',) $(if $(CHANGED),--changed,) $(if $(SHARD),--shard=$(SHARD),) $(if $(REPORT),'--report=$(REPORT)',)
 
@@ -295,12 +309,9 @@ test-adapters-odin: native-deps
 test-jsc-odin: native-deps
 	$(ODIN) test pkg/jsc -collection:lava=.
 
-# The packages whose Odin tests fail on a leak or a bad free. core/testing only reports
-# one unless ODIN_TEST_FAIL_ON_BAD_MEMORY is set (a #config, so -define, not an
-# environment variable). Their own targets and `make test-one` both read this list, so a
-# test run alone is held to what its package's target holds it to: test-one without it
-# printed "+++ leak 64.00KiB" and then "The test was successful", rc 0.
-LEAK_CHECKED_PKGS := pkg/html pkg/http pkg/http/cookie pkg/tls pkg/http/proxy
+# LEAK_CHECKED_PKGS: the packages whose Odin tests fail on a leak or a bad free. Kept in
+# its own file because the mutation gate's odin: gates read the same list.
+include scripts/leak-checked.mk
 LEAK_DEFINE := -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 leak_define = $(if $(filter $(1),$(LEAK_CHECKED_PKGS)),$(LEAK_DEFINE))
 

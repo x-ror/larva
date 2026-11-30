@@ -121,7 +121,7 @@ make test-dom         # tests/dom hand cases (lava html) vs Chrome recordings
 make test-odin        # every package's Odin tests (cmd/lava, pkg/runtime, pkg/adapters, pkg/jsc)
 make test-fetch-html-smoke  # lava fetch end to end vs tests/dom recordings
 make test-odin-serial # the *_serial_test.odin tests on ONE runner thread (process-wide state)
-make test-mutation CHANGED=1  # recorded mutations this diff can affect (drop CHANGED for all)
+make test-mutation CHANGED=1  # recorded mutations this diff can affect (drop CHANGED for all); gates capped at 8G where systemd-run --user works (MUTATION_MEMORY_MAX)
 make bench-pages      # pages-per-thread throughput (report-only)
 ```
 
@@ -455,7 +455,11 @@ survives (`CHANGED=1` runs only the entries the diff against `origin/master` can
 affect — the form for iterating, for `/pr-gate`, and what CI runs on a pull request;
 the bare target is still what proves the whole manifest, and CI runs it in shards on
 every push to master). Both CI shapes report but do not block — a survivor is listed
-in the run's summary — until #191 closes (two CI-only intermittent survivors). Doing it by hand depends on remembering to, and that is exactly how the
+in the run's summary — until #191 closes. Its two CI-only intermittent survivors are
+quarantined in the manifest (`quarantine: "#191 — …"`: they still run and print their
+verdict, but a miss does not fail the runner, and the summary lists them apart);
+`continue-on-error` stays because #191 also tracks a gate baseline that went red on a
+clean tree, which quarantine does not cover. Doing it by hand depends on remembering to, and that is exactly how the
 three examples below got in — each passed, and each passed just as well with the
 code it claimed to pin deleted. The runner refuses to report unless the tree is
 clean, each `find` is unique, and every gate is green _before_ mutating; a stale
