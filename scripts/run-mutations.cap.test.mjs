@@ -10,6 +10,10 @@
 // the channels a real scope does — the gate's death by SIGKILL and the scope's Result as
 // `systemctl show` reports it. Each real cgroup OOM kill is a kernel OOM event (the
 // desktop warns about low memory), and every `make check-js` ran two.
+// The fakes take only the exact argv the runner needs (fakeSystemd's comment), so a
+// misspelt property, a unit without .scope or a dropped --scope fails here too; whether
+// real systemd still reads that argv the same way is checked only by the real-scope
+// cases below and the opt-in `make test-mutation-cap`.
 //
 // The real-kernel cases stay, opt-in: MUTATION_REAL_CAP_TESTS=1, or `make
 // test-mutation-cap`. They skip, and say why, otherwise — and also where a capped scope

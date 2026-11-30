@@ -161,23 +161,46 @@ export function runClean(dir, extra = [], env = {}) {
 export function fakeSystemd(root, { fail = false } = {}) {
   const dir = join(root, 'fakesd');
   mkdirSync(dir, { recursive: true });
+  // Strict on purpose: it takes only the argv the runner needs and refuses anything else,
+  // so a runner that drops --scope, misspells a property or names the unit without
+  // .scope fails here as it would fail on real systemd. Where real systemd is lenient
+  // (systemd 259, run against `true`: an unknown `-p` property is left out of
+  // `show`'s answer, a unit name without a suffix is read as <name>.service, which is
+  // not loaded and answers inactive/success), the fake answers the same.
   writeFileSync(
     join(dir, 'systemd-run'),
     '#!/bin/sh\n' +
       'echo "$*" >> "$FAKE_SYSTEMD/systemd-run.log"\n' +
       (fail ? 'echo "Failed to connect to bus: No medium found" >&2\nexit 1\n' : '') +
-      'unit=\nfor a; do shift; case "$a" in --unit=*) unit="${a#--unit=}" ;; --) break ;; esac; done\n' +
+      'case "$1 $2 $3 $5 $7 $8 $9" in\n' +
+      '  "--user --scope -q -p -p MemorySwapMax=0 --") ;;\n' +
+      '  *) echo "fake systemd-run: unexpected argv: $*" >&2; exit 1 ;;\n' +
+      'esac\n' +
+      'case "$4" in --unit=?*) ;; *) echo "fake systemd-run: no --unit: $*" >&2; exit 1 ;; esac\n' +
+      'case "$6" in MemoryMax=?*) ;; *) echo "fake systemd-run: no MemoryMax: $*" >&2; exit 1 ;; esac\n' +
+      'unit="${4#--unit=}"\nshift 9\n' +
       'FAKE_UNIT="$unit" exec "$@"\n',
   );
   writeFileSync(
     join(dir, 'systemctl'),
     '#!/bin/sh\n' +
       'echo "$*" >> "$FAKE_SYSTEMD/systemctl.log"\n' +
-      'for a; do last="$a"; done\nu="${last%.scope}"\n' +
+      'bad() { echo "fake systemctl: unexpected argv: $*" >&2; exit 1; }\n' +
+      '[ "$1" = --user ] || bad "$@"\n' +
+      'for a; do last="$a"; done\n' +
+      'case "$last" in *.scope) u="${last%.scope}" ;; *) u= ;; esac\n' +
       'case "$2" in\n' +
-      '  show) if [ -f "$FAKE_SYSTEMD/$u.oom" ]; then printf "ActiveState=failed\\nResult=oom-kill\\n";\n' +
-      '        else printf "ActiveState=inactive\\nResult=success\\n"; fi ;;\n' +
-      '  reset-failed) rm -f "$FAKE_SYSTEMD/$u.oom" ;;\n' +
+      '  show)\n' +
+      '    if [ -n "$u" ] && [ -f "$FAKE_SYSTEMD/$u.oom" ]; then st=failed; res=oom-kill; else st=inactive; res=success; fi\n' +
+      '    shift 2\n' +
+      '    while [ "$#" -gt 1 ]; do\n' +
+      '      [ "$1" = -p ] || bad show "$@"\n' +
+      '      case "$2" in ActiveState) echo "ActiveState=$st" ;; Result) echo "Result=$res" ;; esac\n' +
+      '      shift 2\n' +
+      '    done ;;\n' +
+      '  reset-failed) [ "$#" -eq 3 ] && [ -n "$u" ] || bad "$@"; rm -f "$FAKE_SYSTEMD/$u.oom" ;;\n' +
+      '  kill) [ "$#" -eq 5 ] && [ "$3 $4" = "-s SIGKILL" ] && [ -n "$u" ] || bad "$@" ;;\n' +
+      '  *) bad "$@" ;;\n' +
       'esac\n',
   );
   chmodSync(join(dir, 'systemd-run'), 0o755);

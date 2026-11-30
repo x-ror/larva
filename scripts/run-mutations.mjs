@@ -1099,6 +1099,9 @@ async function build({ restore = false } = {}) {
 async function buildMutant() {
   const r = await capture('make', ['build'], { cwd: ROOT, env: mutantEnv() });
   if (r.status === 0) return null;
+  // A build the memory cap killed is scored as a gate's cap kill (capKillRecorded), never
+  // as an ordinary red that an empty or loose expect_detail would accept.
+  if (r.capKilled) return { ok: false, detail: r.stderr, capKilled: true };
   return { ok: false, detail: failDetail(r, `make build exited ${r.status}`) };
 }
 

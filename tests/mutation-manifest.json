@@ -8306,6 +8306,61 @@
       "gate": "node-test:scripts/lib/mutation-select.test.mjs",
       "test": "a MAKE_GATE_INPUTS packages row names exactly the packages its recipe tests",
       "expect_detail": "disagrees with its recipe"
+    },
+    {
+      "class": "gate",
+      "name": "the runner tests die when a STALE quarantined entry stops failing the run",
+      "why": "Quarantine covers a flaky verdict, not rot: counted as a quarantined miss, an entry whose find no longer matches would exit 0 forever.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "      failures++;\n      console.log(`STALE${qTag(m)}`);",
+      "replace": "      missed(m);\n      console.log(`STALE${qTag(m)}`);",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a STALE quarantined entry still fails the run",
+      "expect_detail": "a STALE quarantined entry did not fail the run"
+    },
+    {
+      "class": "gate",
+      "name": "mutation-quarantine.test dies when any number reads as an issue reference",
+      "why": "A quarantine nothing tracks is a silent deletion of the entry from the gate; \"see 191\" must not pass for #191.",
+      "source": "scripts/lib/mutation-quarantine.mjs",
+      "find": "const ISSUE_REF = /(?:^|[^\\w/])#(\\d+)\\b|\\/issues\\/(\\d+)\\b/;",
+      "replace": "const ISSUE_REF = /#?(\\d+)()/;",
+      "gate": "node-test:scripts/lib/mutation-quarantine.test.mjs",
+      "test": "a quarantine with no issue, or not a string, is refused",
+      "expect_detail": "\"see 191\" was accepted"
+    },
+    {
+      "class": "gate",
+      "name": "the cap tests die when the scope is asked for a misspelt Result",
+      "why": "systemctl show leaves an unknown property out of its answer, so a misspelt Result reads every cap kill as the timeout every hang pin records.",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "['--user', 'show', '-p', 'ActiveState', '-p', 'Result', `${unit}.scope`]",
+      "replace": "['--user', 'show', '-p', 'ActiveState', '-p', 'Reslt', `${unit}.scope`]",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a gate the cap kills is reported as killed by the memory cap, and its scope reset",
+      "expect_detail": "a cap kill was not reported as one"
+    },
+    {
+      "class": "gate",
+      "name": "the cap tests die when the scope is asked for without its .scope suffix",
+      "why": "systemctl reads a bare unit name as <name>.service, which is not loaded and answers success, so every cap kill would read as a timeout.",
+      "source": "scripts/lib/mutation-cap.mjs",
+      "find": "['--user', 'show', '-p', 'ActiveState', '-p', 'Result', `${unit}.scope`]",
+      "replace": "['--user', 'show', '-p', 'ActiveState', '-p', 'Result', `${unit}`]",
+      "gate": "node-test:scripts/run-mutations.cap.test.mjs",
+      "test": "a gate the cap kills is reported as killed by the memory cap, and its scope reset",
+      "expect_detail": "a cap kill was not reported as one"
+    },
+    {
+      "class": "gate",
+      "name": "the runner tests die when a cap-killed mutant build reads as an ordinary red",
+      "why": "Scored as an ordinary red, a build the cap killed satisfies an empty or loose expect_detail and a runaway build reads KILLED.",
+      "source": "scripts/run-mutations.mjs",
+      "find": "would accept.\n  if (r.capKilled) return { ok: false, detail: r.stderr, capKilled: true };\n",
+      "replace": "would accept.\n",
+      "gate": "node-test:scripts/run-mutations.test.mjs",
+      "test": "a mutant build the memory cap kills is scored as a cap kill, not an ordinary red",
+      "expect_detail": "a cap-killed mutant build was scored as an ordinary red"
     }
   ]
 }

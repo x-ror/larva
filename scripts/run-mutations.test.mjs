@@ -42,6 +42,7 @@ import {
   sourceOf,
   withTree,
   odinStub,
+  fakeSystemd,
 } from './lib/run-mutations-fixture.mjs';
 
 // --report's rows, split into fields; [] when the file was never written.
@@ -470,6 +471,35 @@ process.exitCode = broken ? 1 : 0;
     );
   });
 
+  test('a mutant build the memory cap kills is scored as a cap kill, not an ordinary red', async () => {
+    // Through the stand-in systemd: the mutant's `make build` dies as a cap kill does.
+    // Scored as an ordinary red, the visible opt-out (expect_detail '') took it as KILLED.
+    await withOracleTree(
+      'web',
+      [entry({ gate: 'web:the-case', expect_detail: '' })],
+      async (dir, env) => {
+        writeFileSync(
+          join(dir, 'Makefile'),
+          'build:\n\t@mkdir -p bin && if grep -q BROKEN fx/src.mjs; then ' +
+            'touch "$$FAKE_SYSTEMD/$$FAKE_UNIT.oom"; kill -KILL $$$$; fi; cp fx/src.mjs bin/lava\n',
+        );
+        const sd = fakeSystemd(dir);
+        const { status, out } = await runClean(dir, [], {
+          ...env,
+          ...sd.env,
+          MUTATION_MEMORY_MAX: '64M',
+        });
+        assert.match(
+          out,
+          /WRONG REASON\n.*\n\s+got: gate killed by the memory cap/,
+          `a cap-killed mutant build was scored as an ordinary red:\n${out}`,
+        );
+        assert.equal(status, 1, out);
+        assert.equal(sourceOf(dir), SOURCE);
+      },
+    );
+  });
+
   test('a web: mutant that does not build is scored, and the run goes on', async () => {
     // build() throws on a failed `make build`. Thrown inside the loop, one entry whose
     // replacement does not compile ended the run with no verdict, no report row, and
@@ -870,6 +900,22 @@ process.exitCode = broken ? 1 : 0;
       assert.match(out, /mutation gate FAILED: 1\/1 mutation/, `wrong failure count:\n${out}`);
       assert.match(out, /1 quarantined mutation\(s\) not killed/);
       assert.equal(status, 1, `a plain survivor beside a quarantined one passed:\n${out}`);
+    });
+  });
+
+  test('a STALE quarantined entry still fails the run', async () => {
+    // Quarantine covers a flaky verdict, not rot: a find that no longer matches would
+    // otherwise sit in the summary as "quarantined not killed" with exit 0 forever.
+    const q = entry({ find: 'NOT IN THE SOURCE', quarantine: '#191 — flaky' });
+    await withTree([q], {}, async (dir) => {
+      const { status, out } = await runClean(dir);
+      assert.match(out, /STALE \[quarantined #191\]/);
+      assert.match(
+        out,
+        /mutation gate FAILED: 1\//,
+        `a STALE quarantined entry did not fail the run:\n${out}`,
+      );
+      assert.equal(status, 1, out);
     });
   });
 
