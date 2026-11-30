@@ -214,10 +214,11 @@ client_ctx :: proc() -> SSL_CTX {
 
 // new_client builds a per-request SSL bound to the connected socket `fd`, with SNI
 // and certificate hostname verification set to `host`, and the profile's per-connection
-// ClientHello settings. Returns nil on any setup failure. The returned SSL must be
-// freed with SSL_free, before `cache`, whose sessions it resumes from and adds to; nil
-// for a connection that must do neither. Every connection offers the profile's ALPN list and ALPS, so its
-// JA4 is Chrome's; pkg/http speaks HTTP/2 when the server picks h2.
+// ClientHello settings. Returns nil on any setup failure. The returned SSL is
+// client_init's Client's, freed by client_destroy before `cache`, whose sessions it resumes
+// from and adds to; nil for a connection that must do neither. Every connection offers
+// the profile's ALPN list and ALPS, so its JA4 is Chrome's; pkg/http speaks HTTP/2 when
+// the server picks h2.
 @(private)
 new_client :: proc(fd: uintptr, host: string, p: ^profile.TLS_Profile, cache: ^Session_Cache = nil) -> SSL {
 	// The shared context carries the default profile's ClientHello settings, so another

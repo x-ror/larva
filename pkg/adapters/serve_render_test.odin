@@ -425,9 +425,9 @@ serve_reports_a_page_killed_by_its_cpu_budget :: proc(t: ^testing.T) {
 	defer serve_stop(s)
 
 	// Bounds the budget from above with a script that ends by itself: 10 s of it against
-	// 200 ms of CPU is killed or answers 200, and no assertion reads a clock. First, because
-	// /spin below never ends on its own: under a budget in the wrong unit it would hold the
-	// test (and serve_stop) until that budget ran out.
+	// 200 ms of CPU must be killed, and a 200 means the budget was not enforced; no assertion
+	// reads a clock. First, because /spin below never ends on its own: under a budget in the
+	// wrong unit it would hold the test (and serve_stop) until that budget ran out.
 	finite := render(
 		s.server.port,
 		origin.port,

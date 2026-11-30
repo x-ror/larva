@@ -121,8 +121,8 @@ VM_Script :: struct {
 
 // Page_Limits are the limits a page runs under; 0 = no limit.
 //
-// entry_limit  Seconds. One synchronous entry into the VM (a script, a callback).
-//              Enforced by JSC's watchdog, which measures CPU time since the entry.
+// entry_limit  CPU time of one synchronous entry into the VM (a script, a callback).
+//              Enforced by JSC's watchdog, which measures it since the entry.
 // cpu_budget   Every entry summed over the page's life, measured on the
 //              thread's CPU clock (CLOCK_THREAD_CPUTIME_ID). Also clamps the watchdog
 //              to the remaining budget (re-armed once it shrinks by more than a tenth),

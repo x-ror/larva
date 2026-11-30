@@ -68,7 +68,7 @@ WAITING :: "setTimeout(() => {}, 200);"
 
 // Since #26 page_runner_open refuses a page without a CPU budget (.Invalid_Input), so
 // every page here carries one. Thread CPU over the page's whole life
-// (Page_Limits, vm_pool.odin) — 30, as in page_runner_alloc_test: far above what a
+// (Page_Limits, vm_pool.odin) — 30 s, as in page_runner_alloc_test: far above what a
 // trivial page uses, so it bounds a runaway without ever ending a page under test.
 BENCH_LIMITS :: lava.Page_Limits {
 	cpu_budget = 30 * time.Second,

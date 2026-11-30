@@ -311,8 +311,8 @@ runner_destroy_reports_live_pages_cancelled :: proc(t: ^testing.T) {
 // A runner page must carry a CPU budget, or the runner's one guarantee — a page that
 // spins is killed alone (docs/LARVA.md stage 1) — would hold only for callers who
 // remembered to ask. The budget specifically: an entry limit alone bounds one entry,
-// and a page of endless short callbacks lives forever under it. NaN and negative
-// budgets mean "none" to vm_set_cpu_budget, so they are refused too. The refusal
+// and a page of endless short callbacks lives forever under it. A negative
+// budget means "none" to vm_set_cpu_budget, so it is refused too. The refusal
 // happens before the page takes a loop or a VM, and is reported from the run loop —
 // never from inside page_runner_open.
 @(test)
