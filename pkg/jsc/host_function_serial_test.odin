@@ -62,7 +62,6 @@ host_function_churn_frees_the_names :: proc(t: ^testing.T) {
 
 			if i % 50 == 49 {
 				collect_garbage_now(ctx)
-				free_all(context.temp_allocator)
 			}
 		}
 		return true

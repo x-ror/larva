@@ -6003,6 +6003,26 @@
       "expect_detail": "their names were not freed"
     },
     {
+      "name": "host_function_keeps_its_name dies when a 128-byte name is left unterminated",
+      "why": "The stack buffer holds a name and its NUL; a name that fills it exactly is read past its end by JSStringCreateWithUTF8CString.",
+      "class": "lifetime",
+      "source": "pkg/jsc/host_function.odin",
+      "find": "\t\tif len(name) < len(buf) {\n",
+      "replace": "\t\tif len(name) <= len(buf) {\n",
+      "gate": "odin:pkg/jsc:jsc.host_function_keeps_its_name",
+      "expect_detail": "host_function_create declined"
+    },
+    {
+      "name": "host_function_keeps_its_name dies when a long name is cloned into the caller's temp arena",
+      "why": "The temp arena is freed once a tick, so a caller making many functions in one turn would grow it.",
+      "class": "lifetime",
+      "source": "pkg/jsc/host_function.odin",
+      "find": "strings.clone_to_cstring(name)\n",
+      "replace": "strings.clone_to_cstring(name, context.temp_allocator)\n",
+      "gate": "odin:pkg/jsc:jsc.host_function_keeps_its_name",
+      "expect_detail": "host_function_create declined"
+    },
+    {
       "name": "fetch_times_out_while_the_body_decodes fails instead of hanging when on_done never releases the busy pool",
       "why": "Until the gate is released every pool worker is parked and eventloop.run never returns; without the watchdog this mutation hung the suite (killed at 40 s, one local run).",
       "class": "gate",

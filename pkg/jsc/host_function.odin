@@ -157,19 +157,18 @@ when ODIN_OS == .Linux {
 		arity: int,
 		ctor: rawptr = nil,
 	) -> JSObjectRef {
-		c_name, err := strings.clone_to_cstring(name, context.temp_allocator)
-
-		if err != nil {
-			return nil
-		}
-
 		vm := JSContextGetGroup(ctx)
 
 		if vm == nil {
 			return nil
 		}
 
-		js_name := JSStringCreateWithUTF8CString(c_name)
+		js_name := name_string(name)
+
+		if js_name == nil {
+			return nil
+		}
+
 		wtf_name := string_as_wtf(js_name)
 
 		if wtf_name == nil {
@@ -198,6 +197,28 @@ when ODIN_OS == .Linux {
 		JSStringRelease(js_name)
 		g_host_lock_dtor(&holder)
 		return JSObjectRef(fptr)
+	}
+
+	// name_string makes a name's JSStringRef, which the caller releases; nil when an
+	// allocation failed. Neither path leaves anything in the caller's temp arena, which a
+	// caller making many functions in one turn would otherwise grow.
+	@(private = "file")
+	name_string :: proc(name: string) -> JSStringRef {
+		buf: [128]byte
+
+		if len(name) < len(buf) {
+			copy(buf[:], name)
+			return JSStringCreateWithUTF8CString(cstring(&buf[0]))
+		}
+
+		c_name, err := strings.clone_to_cstring(name)
+
+		if err != nil {
+			return nil
+		}
+
+		defer delete(c_name)
+		return JSStringCreateWithUTF8CString(c_name)
 	}
 
 	// ensure_host resolves the private-ABI symbols and validates the CallFrame

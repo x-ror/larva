@@ -130,6 +130,7 @@ when ODIN_OS == .Linux {
 	// through string_as_wtf, so once the layout is latched off every host-probe
 	// retry is doomed and ensure_host should latch its own flag instead of
 	// re-probing on every injection.
+	@(private)
 	string_layout_latched_off :: proc() -> bool {
 		ensure_resolved()
 		return !g_read_ok
