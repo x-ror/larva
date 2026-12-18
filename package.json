@@ -13,7 +13,7 @@
     "js:scripttests": "node --test 'scripts/**/*.test.mjs' 'runtime/**/*.test.mjs'"
   },
   "devDependencies": {
-    "acorn": "^8.19.0",
+    "acorn": "^8.19.2",
     "acorn-walk": "^8.3.5",
     "actionlint": "^2.0.6",
     "markdownlint-cli2": "^0.24.2"
